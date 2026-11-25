@@ -24,6 +24,7 @@ com.optionmgr
 ├── audit/             FEAT-005 审计记录：只追加，GET /api/audit-log（见下"修改、删除与审计"）
 ├── quote/             FEAT-016 自动行情（FEAT-052 起默认 Yahoo、CBOE 可切回，Finnhub 股价兜底、手动覆盖、Black-Scholes Greeks，见下"自动行情""Yahoo 行情"）
 ├── valuation/         FEAT-017 未实现盈亏与市值（见下"未实现盈亏"）；FEAT-018/019 Greeks；FEAT-023 按标的盈亏
+├── statistics/        FEAT-031 统计图表（只读，见下"统计图表"）
 ├── testsupport/       仅 `e2e` profile：POST /api/test-support/reset（见下"E2E 测试支持"）
 └── <feature>/         以后的功能，例如 position/
     ├── web/           @RestController + 请求/响应 DTO（record），只做参数校验和映射
@@ -222,6 +223,12 @@ com.optionmgr
 - **接入**：`valuation/service/UnderlyingSummaryService.summary(accountId)`（一个只读事务）读全部期权 / 股票持仓和**一个** `QuoteBook`，每行调用 `UnrealizedValuationService.option(...)` / `stock(...)`（与持仓接口行内同一方法）；已实现取 `PnlSummaryService.summary(accountId, null, null).bySymbol()`（即 `GET /api/pnl-summary` 不带日期的同一段代码），只用到有持仓的标的。`valuation/web/UnderlyingSummaryController`（`GET /api/positions/underlying-summary`，`AccountRef`，无参数，不受到期过滤）；`realized.option` / `stock` 复用 `PnlSummaryController.TypePart`，与 `pnl-summary.bySymbol[]` 行结构相同
 - **测试**：`valuation/domain/UnderlyingSummaryTest`（验收 1、5–8 数字、null 规则、两种排除的提示、各组之和 = `UnrealizedSummary` 合计）、`valuation/web/UnderlyingSummaryControllerTest`（需求场景下验收 1、3、5–8；与 `unrealized-summary` / `pnl-summary` / `option-positions` 一致；空账户、账户隔离、错误码）
 
+### 统计图表（FEAT-031）
+- **只读、实时计算、不存库**（无迁移、无新错误码）。新包 `statistics/`：`domain/StatisticsRange`（四种范围 → 美东起止日期、月份轴，Q273 / Q274）、`domain/RealizedStatistics`（图 A 月度与累计、图 C 排序、图 D 胜负 / 直方图 1-2-5 组宽、图 E 结束方式，HALF_UP）、`domain/PremiumStatistics`（图 B，Q280）、`domain/ExpirationWeeks`（图 F，周一至周日 + 已过期组，Q282 / Q283），全部纯 Java
+- **复用口径**：`statistics/service/StatisticsService` 的已实现记录 = `ClosedTradeService.all(accountId, 同范围 filter)`（即 `GET /api/closed-trades` 的行），月度和按标的数字由 `PnlSummary.of(...)` 计算（与 `GET /api/pnl-summary` 同一段代码）；图 B 读 `OptionTradeSpecifications.matching`（BTO / STO / BTC / STC + 同日期范围，按成交时间）；图 F 用 `OptionPositionService.currentPositions(accountId)`（持仓页同一重放，`frozenCash` / `asOfDate`）。`ALL` 范围不带日期读取，起点 = 最早记录所在月 1 日
+- **接入**：`statistics/web/StatisticsController`（`GET /api/statistics`、`GET /api/statistics/expiration-weeks`，参数 `AccountRef`，`ALL` 由解析器拒绝为 `ALL_ACCOUNTS_NOT_SUPPORTED`）；`StatisticsQuery` 解析 `range` / `startDate` / `endDate`（先 `BAD_REQUEST` 后 `VALIDATION_ERROR`）
+- **测试**：`statistics/domain/StatisticsDomainTest`（范围、月份轴、各图计算、直方图边界、周分组）、`statistics/web/StatisticsControllerTest`（场景 S 验收 1–10、与 pnl-summary / option-positions 一致、错误参数、账户独立、删除作废后变化、空账户）
+
 ### E2E 测试支持（`e2e` profile）
 - 用途：Playwright 套件只启动一个后端，每个测试前调用 `POST /api/test-support/reset` 得到干净的库，代替每个测试重启后端
 - 启用：`SPRING_PROFILES_ACTIVE=e2e` 或 `--spring.profiles.active=e2e`（例如 `java -jar build/libs/<boot jar> --spring.profiles.active=e2e`，或 `gradlew.bat bootRun --args="--spring.profiles.active=e2e"`）。不启用时 `testsupport` 的 bean（`TestSupportController`、`DatabaseResetService`，都标 `@Profile("e2e")`）不存在，路径返回 404
@@ -273,6 +280,7 @@ frontend/
     │   └── trade/        TradeEntryForm（录入交易，开仓 + 平仓）、ExpirationDatePicker（FEAT-009 到期日选择器：antd DatePicker，禁用后端返回的非交易日，表单值仍为 `YYYY-MM-DD` 字符串）、EditTradeModal（修改交易，FEAT-005）+ openTradeValidation、TradeConfirmation（开/平仓确认，含被平批次与已实现盈亏；导出 CoveredLotTable，作废结果共用）、tradeFormSupport（字段错误映射、保存后刷新、净额标签）；TradeFilterForm、TradeTable、tradeListFilters（FEAT-002 列表筛选与 URL 状态）；tradeLabels（方向文案、`isExpiryAction`、正负颜色，共用）
     │   ├── audit/        AuditTable（可展开修改前后）、auditSearch（审计页 URL 状态与校验）、auditLinks（各行"历史"链接）（FEAT-005）
     │   ├── pnl/          pnlSummarySearch（盈亏汇总页 URL 状态、月份范围交集、到已平仓页的链接）（FEAT-008）
+    │   ├── statistics/   FEAT-031 统计：StatisticsCharts（图 A–F + 数据表）、ChartCard（单图加载 / 错误 / 重试）、ChartErrorBoundary（单图错误边界）、statisticsSearch（URL 状态与校验）、statisticsLabels（文案、周标签、直方图区间、`plotNumber` 仅用于画图）
     │   ├── closed/       ClosedTradeTable（已平仓记录，可展开被平批次；FEAT-040 股票卖出行可展开被卖出批次，行 key = 类型 + id）（FEAT-006）、closedListFilters（FEAT-040：已平仓页 URL 状态 = 交易列表筛选 + `type`，校验、API 参数）
     │   ├── position/     PositionTable（可展开批次、平仓 / 作废按钮、到期待确认标签、空头 call 覆盖标签）、PositionCells（FEAT-021 从 PositionTable 抽出、与按标的页共用：`DirectionTag`、`SignedMoney`、`DteCell`（`testIdPrefix`，默认 `position`））、coverageLabels（FEAT-039 覆盖标签与悬停文案）、ClosePositionModal（平仓对话框，FEAT-004）、ExpirePositionModal（到期作废对话框，FEAT-012）+ expireLabels（方向、冻结文案，单个与批量作废共用）、BatchExpireModal + batchExpire（批量作废确认框、按钮条件、按合约匹配结果 / 失败项，FEAT-015）、AssignPositionModal + assignValidation（记录被指派对话框，FEAT-013）、ExercisePositionModal + exerciseValidation（记录行权对话框，FEAT-014）、positionLinks（合约 → 交易列表 URL，`tradesUrlForContract`，持仓和已平仓共用；`tradesUrlForAssignment` 被指派记录 / `tradesUrlForExercise` 行权记录 → 交易列表）、expiryFilter（FEAT-010：到期过滤 URL 状态、按 `dte` 匹配、空结果文案、`positionsUrlForExpiry`）（FEAT-003）
     │   ├── quote/        FEAT-016 行情：MarketDataBar（持仓页顶部行情提示 + 立即刷新）、QuoteCells（标的价 / 现价、Bid / Ask、Mark、报价时间单元格，含手动标签、清除、手动设置）、ManualQuoteModal（手动设置标的价 / Mark）、quoteLabels（文案、价格校验、刷新结果提示、冷却复查延时、覆盖错误拆分）、marketDataRefresh（`refreshQuotes`：失效期权 / 股票持仓与行情状态）
@@ -290,6 +298,7 @@ frontend/
 |------|------|------|
 | `/` | `HomePage` | FEAT-008 首页概览（只读）：现金卡（`CashSummaryCard`）、已实现盈亏卡与持仓卡（`GET /api/dashboard`；FEAT-040 已实现盈亏含股票，持仓卡"期权持仓 N 个" + "股票持仓 N 个标的"链接到 `/positions#stock-positions`；FEAT-010 "7 天内到期 / 已过期未处理 N 个"链接到 `/positions?expiry=7` / `?expiry=expired`，0 也是链接）、录入交易入口；底部一行后端状态（`GET /api/health`） |
 | `/pnl-summary` | `PnlSummaryPage` | FEAT-008 盈亏汇总：平仓 / 卖出日期范围（URL `startDate`/`endDate`）、总计（FEAT-040 另有小字"期权 N 笔 ±X · 股票 N 笔 ±X"）、按标的 / 按月两个表格（FEAT-040 列：笔数、期权、股票、合计；某类 0 笔显示 `—`；合计行用后端总计），标的/月份链接到 `/closed`（不带类型）（导航"盈亏汇总"） |
+| `/statistics` | `StatisticsPage` | FEAT-031 统计（只读，`React.lazy` 懒加载，图表库 `@ant-design/plots` 2.6.8）：URL `range`/`startDate`/`endDate`（与接口同名，默认近 12 个月）；图 A–E 来自一个 `GET /api/statistics`（key `['statistics','charts',params]`），图 F 来自 `GET /api/statistics/expiration-weeks`（key `['statistics','expiration-weeks']`，切换范围不重新请求）；每个图各自加载中 / 错误 + 重试 / 空状态 + 错误边界，图下有数据表；全部账户模式显示"统计需要选择一个账户" + 账户按钮（Q272）；`refreshAfterChange` 失效 `['statistics']`（导航"统计"，在"盈亏汇总"之后） |
 | `/trades` | `TradeListPage` | FEAT-002 交易列表：筛选 + 只读表格 + 分页；筛选/页码/每页条数都在 URL 查询参数里（导航"交易"） |
 | `/positions` | `PositionsPage` | FEAT-003 期权持仓：截至日期/持仓数/冻结合计 + 持仓表（可展开 FIFO 批次，合约链接到 `/trades` 筛选；FEAT-004 可平仓行有"平仓"按钮，打开平仓对话框；FEAT-012 可作废行有"作废"按钮，打开作废对话框，16:00–17:30 显示"到期待确认"；FEAT-013 空头 put 行（FEAT-041 起空头 call 行也）有"被指派"按钮，打开记录被指派对话框；FEAT-014 多头 call / put 行按 `exercisable` 有"行权"按钮，打开记录行权对话框）；下方 FEAT-011"股票持仓"卡片（`GET /api/stock-positions`，可展开批次，标的链接到 `/stocks?symbol=`，"卖出"到 `/stocks/new?type=SELL&symbol=`；FEAT-040 卡片 `id="stock-positions"`，地址带 `#stock-positions` 时在期权与股票部分都加载后滚动到该卡片）；FEAT-010 期权表上方"到期"过滤（`?expiry=expired|today|7|14|30`，其它值按"全部"），只按后端 `dte` 比较、保留后端顺序，过滤时显示"显示 M / N 个持仓"并隐藏股票部分（导航"持仓"） |
 | `/stocks` | `StockTradesPage` | FEAT-011 股票交易列表：筛选（标的、类型多选、美东日期范围）+ 表格（卖出行可展开被卖出批次，修改 / 删除 / 历史）+ 分页；筛选/页码/每页条数在 URL（`symbol`、`type`、`startDate`、`endDate`、`page`、`size`）（导航"股票"） |

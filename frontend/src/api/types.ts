@@ -1715,3 +1715,138 @@ export interface UnderlyingSummaryResponse {
   asOfDate: LocalDateString
   groups: UnderlyingSummaryGroup[]
 }
+
+// ---------------------------------------------------------------------------
+// FEAT-031 统计图表（第一批）
+// ---------------------------------------------------------------------------
+
+/** Time range of `GET /api/statistics` (Q273); absent = `LAST_12_MONTHS`. */
+export type StatisticsRange = 'THIS_YEAR' | 'LAST_12_MONTHS' | 'ALL' | 'CUSTOM'
+
+export interface StatisticsParams {
+  range: StatisticsRange
+  /** Only with `CUSTOM` (both required there). */
+  startDate?: LocalDateString
+  endDate?: LocalDateString
+}
+
+/** 图 A month (Q274): every month of the range, records or not. */
+export interface StatisticsRealizedMonth {
+  /** "YYYY-MM" (New York month). */
+  month: string
+  closedCount: number
+  realizedPnl: MoneyString
+  /** From 0 at the range start, this month included. */
+  cumulativeRealizedPnl: MoneyString
+}
+
+export interface StatisticsMonthlyRealized {
+  closedCount: number
+  realizedPnlTotal: MoneyString
+  months: StatisticsRealizedMonth[]
+}
+
+/** 图 B month (Q280). `paid` is positive (money paid out). */
+export interface StatisticsPremiumMonth {
+  month: string
+  tradeCount: number
+  received: MoneyString
+  paid: MoneyString
+  net: MoneyString
+}
+
+export interface StatisticsMonthlyPremium {
+  tradeCount: number
+  received: MoneyString
+  paid: MoneyString
+  net: MoneyString
+  months: StatisticsPremiumMonth[]
+}
+
+export type StatisticsExcludedReason = 'ASSIGNMENT' | 'EXERCISE'
+
+export interface StatisticsHistogramBin {
+  /** Integer strings, `[lower, upper)`. */
+  lower: string
+  upper: string
+  count: number
+}
+
+/** 图 D (Q275–Q278); `null` values are shown as `—`. */
+export interface StatisticsWinLoss {
+  includedCount: number
+  excludedCount: number
+  excluded: { reason: StatisticsExcludedReason; count: number }[]
+  winCount: number
+  lossCount: number
+  breakevenCount: number
+  /** Scale 1, e.g. "75.0". */
+  winRatePercent: string | null
+  averageWin: MoneyString | null
+  averageLoss: MoneyString | null
+  /** Scale 2, e.g. "1.13". */
+  winLossRatio: string | null
+  largestWin: MoneyString | null
+  largestLoss: MoneyString | null
+  histogram: {
+    binWidth: string | null
+    bins: StatisticsHistogramBin[]
+  }
+}
+
+export type StatisticsEndingType = 'CLOSE' | 'EXPIRE' | 'ASSIGN' | 'EXERCISE'
+
+export interface StatisticsEnding {
+  type: StatisticsEndingType
+  contracts: number
+  count: number
+  /** Scale 1; null when `totalContracts` = 0. */
+  percent: string | null
+}
+
+/** 图 E (Q281): always 4 items in fixed order. */
+export interface StatisticsEndings {
+  totalContracts: number
+  totalCount: number
+  byType: StatisticsEnding[]
+}
+
+/** Contract: `GET /api/statistics?range=&startDate=&endDate=` → 200 (charts A–E). */
+export interface StatisticsResponse {
+  range: StatisticsRange
+  /** Null only for `ALL` without any record. */
+  startDate: LocalDateString | null
+  endDate: LocalDateString
+  asOfDate: LocalDateString
+  monthlyRealized: StatisticsMonthlyRealized
+  monthlyPremium: StatisticsMonthlyPremium
+  /** Sorted by P&L descending, then symbol (draw in this order). */
+  bySymbol: PnlSymbolRow[]
+  winLoss: StatisticsWinLoss
+  endings: StatisticsEndings
+}
+
+export interface StatisticsWeekGroup {
+  positionCount: number
+  contracts: number
+  frozen: MoneyString
+}
+
+export interface StatisticsExpirationWeek extends StatisticsWeekGroup {
+  /** Monday. */
+  weekStart: LocalDateString
+  /** Sunday. */
+  weekEnd: LocalDateString
+}
+
+/** Contract: `GET /api/statistics/expiration-weeks` → 200 (chart F, Q282 / Q283). */
+export interface StatisticsExpirationWeeksResponse {
+  asOfDate: LocalDateString
+  positionCount: number
+  contracts: number
+  frozenTotal: MoneyString
+  /** Shown first; null when none. */
+  expiredUnprocessed: StatisticsWeekGroup | null
+  /** Weeks with positions, ascending by `weekStart`. */
+  weeks: StatisticsExpirationWeek[]
+}

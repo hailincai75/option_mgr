@@ -11,6 +11,7 @@ import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
 import { optionTradeQueryKeys } from '../../api/optionTrades'
+import { statisticsQueryKeys } from '../../api/statistics'
 import { stockPositionQueryKeys, stockTradeQueryKeys } from '../../api/stockTrades'
 import type { ClosingAction, OptionTrade } from '../../api/types'
 
@@ -89,6 +90,9 @@ export async function refreshAfterChange(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: stockPositionQueryKeys.all }),
     // FEAT-042: ad-hoc closure alerts count option positions, so they refresh with them.
     queryClient.invalidateQueries({ queryKey: adhocClosureAlertQueryKeys.all }),
+    // FEAT-031: both 统计 queries follow every trade, close, expiration / assignment / exercise,
+    // expiration adjustment, edit, delete and stock trade.
+    queryClient.invalidateQueries({ queryKey: statisticsQueryKeys.all }),
   ])
 }
 

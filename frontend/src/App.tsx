@@ -1,4 +1,5 @@
 import { Alert, Button, Layout, Menu, Spin, Typography } from 'antd'
+import { lazy, Suspense } from 'react'
 import { Link, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAccount } from './account/AccountContext'
 import { ALL_ACCOUNTS_READ_ONLY_HINT } from './account/allAccountsLabels'
@@ -19,6 +20,11 @@ import { StockTradeEntryPage } from './pages/StockTradeEntryPage'
 import { StockTradesPage } from './pages/StockTradesPage'
 import { TradeListPage } from './pages/TradeListPage'
 import { UnderlyingGroupsPage } from './pages/UnderlyingGroupsPage'
+
+// FEAT-031: the 统计 page (and the chart library) is loaded only when opened.
+const StatisticsPage = lazy(() =>
+  import('./pages/StatisticsPage').then((module) => ({ default: module.StatisticsPage })),
+)
 
 const NAV_ITEMS = [
   {
@@ -67,6 +73,15 @@ const NAV_ITEMS = [
     label: (
       <Link to="/pnl-summary" data-testid="nav-pnl-summary">
         盈亏汇总
+      </Link>
+    ),
+  },
+  // FEAT-031: 统计 charts, after 盈亏汇总.
+  {
+    key: '/statistics',
+    label: (
+      <Link to="/statistics" data-testid="nav-statistics">
+        统计
       </Link>
     ),
   },
@@ -199,6 +214,21 @@ export function App() {
             <Route path="strategies" element={<UnderlyingGroupsPage />} />
             <Route path="closed" element={<ClosedTradesPage />} />
             <Route path="pnl-summary" element={<PnlSummaryPage />} />
+            {/* FEAT-031 (Q272): the page itself shows the account buttons in 全部账户 mode. */}
+            <Route
+              path="statistics"
+              element={
+                <Suspense
+                  fallback={
+                    <div data-testid="statistics-page-loading" style={{ textAlign: 'center', padding: 48 }}>
+                      <Spin />
+                    </div>
+                  }
+                >
+                  <StatisticsPage />
+                </Suspense>
+              }
+            />
             <Route
               path="trades/new"
               element={
