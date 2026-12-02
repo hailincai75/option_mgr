@@ -4,6 +4,7 @@ import type { HTMLAttributes } from 'react'
 import type { StockSoldLot } from '../../api/types'
 import { formatInteger, formatMoney } from '../../utils/format'
 import { stockTimeText, stockTypeLabel } from './stockLabels'
+import { lotModeLabel } from './stockLots'
 
 const columns: ColumnsType<StockSoldLot> = [
   {
@@ -44,7 +45,31 @@ const columns: ColumnsType<StockSoldLot> = [
   },
 ]
 
-/** Lots a stock sale took shares from (FIFO order, backend values); rows `sold-lot-row`. */
+/**
+ * FEAT-054: "被卖出批次（指定）" / "交出的股票批次（FIFO）" — the saved lot mode in brackets
+ * (`testId` on the mode text, `data-lot-mode` = backend value; a missing mode reads FIFO).
+ */
+export function SoldLotsTitle({
+  title,
+  mode,
+  testId,
+}: {
+  title: string
+  mode: string | null | undefined
+  testId: string
+}) {
+  return (
+    <span>
+      {title}（
+      <span data-testid={testId} data-lot-mode={mode ?? 'FIFO'}>
+        {lotModeLabel(mode)}
+      </span>
+      ）
+    </span>
+  )
+}
+
+/** Lots a stock sale took shares from (lot time order, backend values); rows `sold-lot-row`. */
 export function SoldLotTable({ lots }: { lots: StockSoldLot[] }) {
   return (
     <Table<StockSoldLot>

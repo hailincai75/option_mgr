@@ -79,13 +79,16 @@ public class OptionTradeEditService {
     private final StockTradeRepository stockTrades;
     private final CoverageService coverage;
     private final CloseLotStore closeLots;
+    private final com.optionmgr.stock.service.StockSellLotStore sellLots;
     private final Clock clock;
 
     public OptionTradeEditService(OptionTradeRepository trades, OptionTradeService tradeService,
                                   CashLedgerService ledger, AuditService audit, StockTradeService stocks,
                                   StockTradeRepository stockTrades, CoverageService coverage, CloseLotStore closeLots,
+                                  com.optionmgr.stock.service.StockSellLotStore sellLots,
                                   Clock clock) {
         this.closeLots = closeLots;
+        this.sellLots = sellLots;
         this.coverage = coverage;
         this.stocks = stocks;
         this.stockTrades = stockTrades;
@@ -349,6 +352,7 @@ public class OptionTradeEditService {
                 before.put("proceeds", terms.proceeds());
                 before.put("soldCost", view.assignedSale() == null ? null : view.assignedSale().soldCost());
                 before.put("stockRealizedPnl", view.assignedSale() == null ? null : view.assignedSale().realizedPnl());
+                com.optionmgr.stock.service.StockLotAudit.put(before, view.assignedSale()); // FEAT-054
             } else {
                 AssignmentTerms terms = view.buyLeg().orElseThrow();
                 before.put("shares", terms.shares());
@@ -370,6 +374,7 @@ public class OptionTradeEditService {
             closeLots.delete(id); // FEAT-051: its lots become open again
         }
         if (lot != null) {
+            sellLots.delete(lot.getId()); // FEAT-054: a delivered sale's lots get their shares back
             stockTrades.delete(lot);
             stockTrades.flush();
         }
@@ -536,7 +541,7 @@ public class OptionTradeEditService {
         return stocks.assignedSaleCostEffects(accountId, symbol, records -> records.stream()
                 .filter(r -> removedStockId == null || r.id() != removedStockId)
                 .map(r -> amounts.containsKey(r.id())
-                        ? new StockRecord(r.id(), r.type(), r.tradedAt(), r.shares(), amounts.get(r.id()), r.note())
+                        ? r.withAmount(amounts.get(r.id()))
                         : r)
                 .toList());
     }

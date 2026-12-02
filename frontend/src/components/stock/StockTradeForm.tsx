@@ -3,8 +3,14 @@ import { Alert, Button, Card, Form, Input, Radio, Space, Typography } from 'antd
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { createStockTrade, stockTradeQueryKeys } from '../../api/stockTrades'
-import type { CreateStockTradeRequest, StockTrade, StockTradeType } from '../../api/types'
-import { nowLocalDateTimeNY } from '../../utils/format'
+import type {
+  CreateStockTradeRequest,
+  SelectedStockLot,
+  StockLotMode,
+  StockTrade,
+  StockTradeType,
+} from '../../api/types'
+import { formatInteger, nowLocalDateTimeNY } from '../../utils/format'
 import {
   NOTE_MAX_LENGTH,
   validateNote,
@@ -18,6 +24,15 @@ import {
   type SubmitError,
 } from '../trade/tradeFormSupport'
 import { stockAmountLabel, TRANSFER_IN_DATE_HINT, TRANSFER_IN_HINT } from './stockLabels'
+import { StockLotPicker } from './StockLotPicker'
+import { useNewOutflowLotChoices } from './useStockLotSelection'
+import {
+  completeLocalDateTime,
+  hasInvalidLotInput,
+  lotSharesTotal,
+  selectedLotsFrom,
+  type LotShareInputs,
+} from './stockLots'
 import { StockTradeConfirmation } from './StockTradeConfirmation'
 import {
   normalizeStockAmount,
@@ -65,7 +80,14 @@ function blankValues(prefill: { type?: StockTradeType; symbol?: string } = {}): 
   }
 }
 
-function toRequest(values: StockTradeFormValues): CreateStockTradeRequest | null {
+/**
+ * `selectedLots` null = FIFO (shares sent as typed); otherwise FEAT-054 指定批次: the lots are sent
+ * and shares left out (the backend takes their sum).
+ */
+function toRequest(
+  values: StockTradeFormValues,
+  selectedLots: SelectedStockLot[] | null,
+): CreateStockTradeRequest | null {
   const { type } = values
   if (type === undefined) return null
   return {
@@ -73,7 +95,7 @@ function toRequest(values: StockTradeFormValues): CreateStockTradeRequest | null
     // Sent as typed; the backend trims and upper-cases it.
     symbol: values.symbol,
     // Already validated as an integer within range, so Number() is exact.
-    shares: Number(values.shares.trim()),
+    ...(selectedLots === null ? { shares: Number(values.shares.trim()) } : { selectedLots }),
     amount: normalizeStockAmount(values.amount),
     ...(type === 'TRANSFER_IN'
       ? { tradeDate: values.tradeDate }
@@ -90,7 +112,9 @@ interface StockTradeFormProps {
 
 /**
  * 录入股票交易 (FEAT-011): 买入 / 卖出 / 转入. Only format checks run here; shares held, cash and
- * FIFO are the backend's. On success the backend result is shown and the form is cleared; on
+ * FIFO are the backend's. FEAT-054: a 卖出 with symbol and time shows "扣除批次" (backend lot
+ * choices at that time); in 指定批次 mode the shares input becomes the read-only "合计 N 股" of the
+ * per-lot inputs and the lots are sent instead of shares. On success the backend result is shown and the form is cleared; on
  * failure field errors go under their fields and other errors (422) are shown verbatim, input kept.
  */
 export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormProps) {
@@ -101,9 +125,35 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
   const type = Form.useWatch('type', form)
   const isTransfer = type === 'TRANSFER_IN'
 
+  // FEAT-054: lot choices once a sale has a valid symbol and a complete trade time.
+  const watchedSymbol: unknown = Form.useWatch('symbol', form)
+  const watchedTime: unknown = Form.useWatch('tradedAtLocal', form)
+  const lotSymbol =
+    type === 'SELL' && typeof watchedSymbol === 'string' && validateSymbol(watchedSymbol) === null
+      ? watchedSymbol.trim().toUpperCase()
+      : null
+  const lotTime = type === 'SELL' ? completeLocalDateTime(watchedTime) : null
+  const showLots = lotSymbol !== null && lotTime !== null
+  const choicesQuery = useNewOutflowLotChoices(lotSymbol, lotTime)
+  const [pickedMode, setPickedMode] = useState<StockLotMode>('FIFO')
+  const [lotInputs, setLotInputs] = useState<LotShareInputs>({})
+  const lotMode: StockLotMode = showLots ? pickedMode : 'FIFO'
+  const specified = lotMode === 'SPECIFIED'
+  const choices = choicesQuery.data?.lots
+  const selectedLots = selectedLotsFrom(choices ?? [], lotInputs)
+  const selectedTotal = lotSharesTotal(selectedLots)
+  const lotsBlocked =
+    specified &&
+    (choices === undefined || selectedTotal === 0 || hasInvalidLotInput(choices, lotInputs))
+
+  const resetLots = () => {
+    setPickedMode('FIFO')
+    setLotInputs({})
+  }
+
   const mutation = useMutation({
     mutationFn: (values: StockTradeFormValues) => {
-      const request = toRequest(values)
+      const request = toRequest(values, specified ? selectedLots : null)
       return request === null
         ? Promise.reject(new Error('请选择类型'))
         : createStockTrade(request)
@@ -112,6 +162,7 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
       setSaved(trade)
       form.resetFields()
       form.setFieldsValue(blankValues())
+      resetLots()
       await refreshAfterChange(queryClient)
       queryClient.setQueryData(stockTradeQueryKeys.detail(trade.id), trade)
     },
@@ -128,6 +179,7 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
     form.resetFields()
     form.setFieldsValue(blankValues())
     setSubmitError(null)
+    resetLots()
   }
 
   return (
@@ -187,14 +239,22 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
         <Form.Item label="标的" name="symbol" required rules={[toRule(validateSymbol)]}>
           <Input placeholder="例如 IXQZ、BRK.B" autoComplete="off" data-testid="stock-entry-symbol" />
         </Form.Item>
-        <Form.Item label="股数" name="shares" required rules={[toRule(validateShares)]}>
-          <Input
-            inputMode="numeric"
-            placeholder="例如 100"
-            autoComplete="off"
-            data-testid="stock-entry-shares"
-          />
-        </Form.Item>
+        {specified ? (
+          <Form.Item label="股数" extra="指定批次时股数 = 各批次扣除股数之和">
+            <strong data-testid="stock-entry-shares-total">
+              合计 {formatInteger(selectedTotal)} 股
+            </strong>
+          </Form.Item>
+        ) : (
+          <Form.Item label="股数" name="shares" required rules={[toRule(validateShares)]}>
+            <Input
+              inputMode="numeric"
+              placeholder="例如 100"
+              autoComplete="off"
+              data-testid="stock-entry-shares"
+            />
+          </Form.Item>
+        )}
         <Form.Item
           label={<span data-testid="stock-entry-amount-label">{stockAmountLabel(type)}</span>}
           name="amount"
@@ -230,6 +290,25 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
             <Input type="datetime-local" data-testid="stock-entry-time" />
           </Form.Item>
         )}
+        {showLots && (
+          <Form.Item>
+            <StockLotPicker
+              testIdPrefix="stock-entry"
+              mode={lotMode}
+              onModeChange={setPickedMode}
+              inputs={lotInputs}
+              onInputChange={(tradeId, value) => {
+                setLotInputs((current) => ({ ...current, [tradeId]: value }))
+              }}
+              lots={choices}
+              loading={choicesQuery.isFetching}
+              error={choicesQuery.error}
+              onRetry={() => {
+                void choicesQuery.refetch()
+              }}
+            />
+          </Form.Item>
+        )}
         <Form.Item label="备注" name="note" rules={[toRule(validateNote)]}>
           <Input.TextArea
             rows={2}
@@ -258,6 +337,7 @@ export function StockTradeForm({ initialType, initialSymbol }: StockTradeFormPro
               type="primary"
               htmlType="submit"
               loading={mutation.isPending}
+              disabled={lotsBlocked}
               data-testid="stock-entry-submit"
             >
               保存

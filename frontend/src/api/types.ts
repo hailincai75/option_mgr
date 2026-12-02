@@ -274,8 +274,10 @@ export interface OptionTradeExercise {
   soldCost: MoneyString | null
   /** Put: proceeds − soldCost (may be negative); null for a call. */
   stockRealizedPnl: MoneyString | null
-  /** Put: delivered stock lots (FIFO order); null for a call. */
+  /** Put: delivered stock lots (saved choice, lot time order); null for a call. */
   soldLots: StockSoldLot[] | null
+  /** FEAT-054 put: how the delivered lots were chosen; null for a call (optional: older fixtures). */
+  lotMode?: StockLotMode | null
   /** The generated stock record: EXERCISE_BUY (call) or EXERCISE_SELL (put). */
   stockTradeId: number
 }
@@ -302,8 +304,10 @@ export interface OptionTradeAssignment {
   soldCost?: MoneyString | null
   /** FEAT-041 call: proceeds − soldCost (may be negative); null for a put. */
   stockRealizedPnl?: MoneyString | null
-  /** FEAT-041 call: delivered stock lots (FIFO order); null for a put. */
+  /** FEAT-041 call: delivered stock lots (saved choice, lot time order); null for a put. */
   soldLots?: StockSoldLot[] | null
+  /** FEAT-054 call: how the delivered lots were chosen; null for a put. */
+  lotMode?: StockLotMode | null
   /** The generated stock record: ASSIGN_BUY (put) or ASSIGN_SELL (call, FEAT-041). */
   stockTradeId: number
 }
@@ -703,6 +707,8 @@ export interface CreateAssignmentRequest {
   assignmentDate: LocalDateString
   /** null / empty = "0.00"; ≥ 0, ≤ 2 decimals. */
   assignmentFee: MoneyString | null
+  /** FEAT-054: short call only; left out = FIFO. Sum must be contracts × multiplier. */
+  selectedLots?: SelectedStockLot[]
   /** At most 500 characters; null / blank = no note. */
   note: string | null
 }
@@ -730,6 +736,8 @@ export interface CreateExerciseRequest {
   exerciseDate: LocalDateString
   /** null / empty = "0.00"; ≥ 0, ≤ 2 decimals. */
   exerciseFee: MoneyString | null
+  /** FEAT-054: long put only; left out = FIFO. Sum must be contracts × multiplier. */
+  selectedLots?: SelectedStockLot[]
   /** At most 500 characters; null / blank = no note. */
   note: string | null
 }
@@ -814,8 +822,29 @@ export interface AuditSelectedLot {
   contracts: number
 }
 
-/** A value of an audit snapshot; FEAT-051 adds the `selectedLots` array on close snapshots. */
-export type AuditSnapshotValue = string | number | null | AuditSelectedLot[]
+/**
+ * FEAT-054: one entry of a stock sale snapshot's `selectedLots` (also the flat `selectedLots` of a
+ * deleted call ASG / put EXR), lot time order; no cost.
+ */
+export interface AuditStockSelectedLot {
+  tradeId: number
+  type: StockRecordType | (string & {})
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  tradeDate: LocalDateString | null
+  shares: number
+}
+
+/**
+ * A value of an audit snapshot; FEAT-051 adds the `selectedLots` array on close snapshots,
+ * FEAT-054 the stock-lot `selectedLots` (with `lotMode`) on stock sale / call ASG / put EXR ones.
+ */
+export type AuditSnapshotValue =
+  | string
+  | number
+  | null
+  | AuditSelectedLot[]
+  | AuditStockSelectedLot[]
 
 /** A full snapshot of the object (trade or transfer fields, see contract); display only. */
 export type AuditSnapshot = Record<string, AuditSnapshotValue>
@@ -996,6 +1025,8 @@ export interface ClosedStockRecord extends ClosedRecordBase {
   pricePerShare: PriceString
   coveredLots: null
   soldLots: ClosedSoldLot[]
+  /** FEAT-054: how the sold lots were chosen (optional: older fixtures). */
+  lotMode?: StockLotMode | null
   assignment: null
   /** FEAT-041: ASSIGN_SELL rows → the ASG record that generated it (来自被指派 #N); else null. */
   assignmentTradeId?: number | null
@@ -1188,8 +1219,13 @@ export interface StockTrade extends RowAccountFields {
   soldCost: MoneyString | null
   /** Only SELL / ASSIGN_SELL: amount − soldCost (profit +, loss −). */
   realizedPnl: MoneyString | null
-  /** Only SELL / ASSIGN_SELL. */
+  /** Only SELL / ASSIGN_SELL / EXERCISE_SELL: the saved lots (lot time order). */
   soldLots: StockSoldLot[] | null
+  /**
+   * FEAT-054: SELL / ASSIGN_SELL / EXERCISE_SELL → FIFO or SPECIFIED; other types null
+   * (optional: older fixtures).
+   */
+  lotMode?: StockLotMode | null
   /** FEAT-013 / FEAT-041: ASSIGN_BUY / ASSIGN_SELL → the ASG record that generated it; else null. */
   assignmentTradeId: number | null
   /**
@@ -1211,12 +1247,14 @@ export interface CreateStockTradeRequest {
   type: StockTradeType
   /** Sent as typed; the backend trims and upper-cases it. */
   symbol: string
-  /** Integer 1–10,000,000. */
-  shares: number
+  /** Integer 1–10,000,000. FEAT-054: left out when SELL sends `selectedLots` (= their sum). */
+  shares?: number
   /** > 0, ≤ 2 decimals. */
   amount: MoneyString
   tradedAtLocal?: LocalDateTimeString
   tradeDate?: LocalDateString
+  /** FEAT-054: SELL only; left out = FIFO. */
+  selectedLots?: SelectedStockLot[]
   note: string | null
 }
 
@@ -1225,10 +1263,15 @@ export interface CreateStockTradeRequest {
  * not sent. Time field by the record's type; null note clears it.
  */
 export interface UpdateStockTradeRequest {
-  shares: number
+  /** FEAT-054: left out for a SELL in SPECIFIED mode (= sum of `selectedLots`). */
+  shares?: number
   amount: MoneyString
   tradedAtLocal?: LocalDateTimeString
   tradeDate?: LocalDateString
+  /** FEAT-054 (Q301): SELL only; the edit dialog always sends it for a sale. */
+  lotMode?: StockLotMode
+  /** FEAT-054: SPECIFIED only (FIFO must not send it). */
+  selectedLots?: SelectedStockLot[]
   note: string | null
 }
 
@@ -1850,3 +1893,51 @@ export interface StatisticsExpirationWeeksResponse {
   /** Weeks with positions, ascending by `weekStart`. */
   weeks: StatisticsExpirationWeek[]
 }
+
+// ---------------------------------------------------------------------------
+// FEAT-054 股票按批次选择
+// ---------------------------------------------------------------------------
+
+/** How a stock outflow (sell / call assignment / put exercise) chose its lots (页面 FIFO / 指定). */
+export type StockLotMode = 'FIFO' | 'SPECIFIED'
+
+/** Request `selectedLots[]` item: a lot (its stock record id) and the shares taken from it. */
+export interface SelectedStockLot {
+  tradeId: number
+  /** Integer 1–10,000,000. */
+  shares: number
+}
+
+/** Contract: `GET /api/stock-trades/lot-choices` / `/{id}/lot-choices` → `lots[]` (FIFO order). */
+export interface StockLotChoice {
+  tradeId: number
+  type: StockRecordType | (string & {})
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  /** Only TRANSFER_IN lots (page shows the date only). */
+  tradeDate: LocalDateString | null
+  remainingShares: number
+  /** Scale 2. */
+  remainingCost: MoneyString
+  /** remainingCost ÷ remainingShares, HALF_UP 4 decimals, display only (Q88). */
+  costPerShare: PriceString
+  /** The earliest lot (页面"FIFO 默认"). */
+  fifoDefault: boolean
+  /** Only `/{id}/lot-choices`: shares the edited sale currently takes from this lot; else null. */
+  selectedShares: number | null
+}
+
+/** Contract: `GET /api/stock-trades/lot-choices` and `/{id}/lot-choices` → 200. */
+export interface StockLotChoicesResponse {
+  symbol: string
+  /** Only `/{id}/lot-choices`. */
+  sellTradeId: number | null
+  /** Only `/{id}/lot-choices`: the sale's saved mode. */
+  lotMode: StockLotMode | null
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  lots: StockLotChoice[]
+}
+
+/** FEAT-054 error code (HTTP 422; `message` is user-facing Chinese, shown verbatim). */
+export const STOCK_LOTS_INVALID = 'STOCK_LOTS_INVALID'

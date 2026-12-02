@@ -64,6 +64,8 @@ public class ClosedTradeController {
                                       BigDecimal closeNetAmount, BigDecimal closeNetPerContract,
                                       BigDecimal pricePerShare, BigDecimal realizedPnl, String note,
                                       List<CoveredLotResponse> coveredLots, List<SoldLotResponse> soldLots,
+                                      /* FEAT-054: stock rows: FIFO / SPECIFIED; null on option rows */
+                                      com.optionmgr.stock.domain.LotMode lotMode,
                                       /* FEAT-013: ASG rows only (shares, stock cost or (FEAT-041) proceeds, generated record id) */
                                       AssignedStockResponse assignment,
                                       /* FEAT-041: ASSIGN_SELL stock rows: the call assignment (option trade id); null otherwise */
@@ -139,7 +141,7 @@ public class ClosedTradeController {
                 c.label(), t.getAction().name(), f.closedDirection(), t.getContracts(), t.getMultiplier(), null,
                 f.openingNetTotal(), f.openingNetPerContract(), null, f.closeNetAmount(), f.closeNetPerContract(),
                 null, f.realizedPnl(), t.getNote(), f.coveredLots().stream().map(ClosedTradeController::toLot).toList(),
-                null, isExercise ? null : assignedStock(v.trade()), null, isExercise ? assignedStock(v.trade()) : null,
+                null, null, isExercise ? null : assignedStock(v.trade()), null, isExercise ? assignedStock(v.trade()) : null,
                 null, t.hasAuditLog());
     }
 
@@ -160,7 +162,7 @@ public class ClosedTradeController {
                 t.getSymbol(), null, null, null, null, t.getType().name(), null, null, null, t.getShares(),
                 f.openingNetTotal(), null, f.costPerShare(), f.closeNetAmount(), null, f.pricePerShare(),
                 f.realizedPnl(), t.getNote(), null,
-                f.match().lots().stream().map(ClosedTradeController::toSoldLot).toList(), null,
+                f.match().lots().stream().map(ClosedTradeController::toSoldLot).toList(), f.match().mode(), null,
                 t.getType() == StockTradeType.ASSIGN_SELL ? t.getOptionTradeId() : null, null,
                 t.getType() == StockTradeType.EXERCISE_SELL ? t.getOptionTradeId() : null, t.hasAuditLog());
     }

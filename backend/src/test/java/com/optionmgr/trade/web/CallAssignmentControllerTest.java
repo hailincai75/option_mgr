@@ -469,8 +469,16 @@ class CallAssignmentControllerTest {
         stock("SELL", "IXQZ", 100, "1000.00", "2026-11-24T10:00");
         assignRejected(assignBody("IXQZ", "9", 3, "2026-11-20", null), "SHARES_INSUFFICIENT",
                 "补录后 2026-11-24 10:00 的卖出 IXQZ 100 股将超过当时持股 0 股");
-        JsonNode r = assign(2, "2026-11-20", null);
-        assertThat(r.get("assignment").get("soldCost").asText()).isEqualTo("1650.00");
+        // FEAT-054 (Q296): the later sale stored S1 (FIFO when entered), so a FIFO back-filled assignment that takes all
+        // of S1 is rejected; choosing S2 first keeps the sale's 100 shares of S1
+        assignRejected(assignBody("IXQZ", "9", 2, "2026-11-20", null), "STOCK_LOTS_INVALID",
+                "补录后，2026-11-24 10:00 卖出 IXQZ 100 股 选中的批次 买入 2026-11-03 10:00 当时只剩 0 股");
+        ObjectNode body = assignBody("IXQZ", "9", 2, "2026-11-20", null);
+        body.putArray("selectedLots").add(json.createObjectNode().put("tradeId", s1).put("shares", 50))
+                .add(json.createObjectNode().put("tradeId", s2).put("shares", 150));
+        JsonNode r = send(post(ASSIGN), body, 201);
+        assertThat(r.get("assignment").get("lotMode").asText()).isEqualTo("SPECIFIED");
+        assertThat(r.get("assignment").get("soldCost").asText()).isEqualTo("1750.00");
         assertThat(stockPosition("IXQZ")).isNull(); // the later sale takes the last 100 shares
     }
 
@@ -544,30 +552,31 @@ class CallAssignmentControllerTest {
                 .containsExactly("proceeds 被指派 #" + id + " 股票卖出实收 2,785.00 → 2,790.00");
     }
 
-    /** Clock 2026-11-23 10:00. */
+    /** Clock 2026-11-23 10:00. FEAT-054 (Q296): the stored delivery is kept (was: the back-filled lot is delivered first). */
     @Test
     void ac7b_backFilledTransferInIsDeliveredFirst() throws Exception {
         scenarioC();
         long id = assign(3, "2026-11-20", "0.00").get("id").asLong();
         long t = stock("TRANSFER_IN", "IXQZ", 100, "700.00", "2026-11-01");
         JsonNode a = getJson(TRADES + "/" + id).get("assignment");
-        assertThat(soldLots(a.get("soldLots")))
-                .containsExactly(t + " TRANSFER_IN 100 700.00", s1 + " BUY 150 1200.00", s2 + " BUY 50 450.00");
-        assertThat(a.get("soldCost").asText()).isEqualTo("2350.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("435.00");
-        assertStock("IXQZ", 100, "900.00");
+        assertThat(soldLots(a.get("soldLots"))).containsExactly(s1 + " BUY 150 1200.00", s2 + " BUY 150 1350.00");
+        assertThat(a.get("lotMode").asText()).isEqualTo("FIFO");
+        assertThat(a.get("soldCost").asText()).isEqualTo("2550.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("235.00");
+        assertStock("IXQZ", 100, "700.00");
         assertThat(auditCount()).isZero();
 
-        // an edited earlier lot changes the delivered cost: a side effect of that stock edit
+        // an edited delivered lot changes the delivered cost: a side effect of that stock edit
         ObjectNode edit = json.createObjectNode();
-        edit.put("shares", 100);
-        edit.put("amount", "600.00");
-        edit.put("tradeDate", "2026-11-01");
-        send(put(STOCKS + "/" + t), edit, 200);
+        edit.put("shares", 150);
+        edit.put("amount", "1100.00");
+        edit.put("tradedAtLocal", "2026-11-03T10:00");
+        send(put(STOCKS + "/" + s1), edit, 200);
         JsonNode audit = getJson("/api/audit-log").get("items").get(0);
         assertThat(audit.get("objectType").asText()).isEqualTo("STOCK_TRADE");
         assertThat(rows(audit.get("sideEffects"), "tradeId", "action", "field", "text"))
-                .containsExactly(id + " ASG soldCost 被指派 #" + id + " 交出成本 2,350.00 → 2,250.00");
+                .containsExactly(id + " ASG soldCost 被指派 #" + id + " 交出成本 2,550.00 → 2,450.00");
+        assertThat(t).isPositive();
     }
 
     /** Clock 2026-11-23 10:00. */

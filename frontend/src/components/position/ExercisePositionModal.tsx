@@ -11,7 +11,10 @@ import {
   formatMoney,
 } from '../../utils/format'
 import { NOTE_MAX_LENGTH, validateNote } from '../trade/openTradeValidation'
-import { SoldLotTable } from '../stock/SoldLotTable'
+import { SoldLotsTitle, SoldLotTable } from '../stock/SoldLotTable'
+import { StockLotPicker } from '../stock/StockLotPicker'
+import { useOutflowLotSelection } from '../stock/useStockLotSelection'
+import { outflowTimeForDate } from '../stock/stockLots'
 import { CoveredLotTable } from '../trade/TradeConfirmation'
 import {
   applySubmitError,
@@ -47,7 +50,7 @@ const CALL_EXERCISE_EXPLANATION =
 
 /** FEAT-014 rule 4 (Q111), put; Q113: shares covering a call cannot be sold. */
 const PUT_EXERCISE_EXPLANATION =
-  '按行权价按 FIFO 交出股票：行权金额 = 行权价 × 股数，卖出实收 = 行权金额 − 被行权批次的权利金 − 行权费，现金增加（行权金额 − 行权费）；期权已实现盈亏记 0.00。被 call 覆盖的股票不能卖出。记错可以在交易列表中删除。'
+  '按行权价交出股票，默认按 FIFO，也可指定批次；行权金额 = 行权价 × 股数，卖出实收 = 行权金额 − 被行权批次的权利金 − 行权费，现金增加（行权金额 − 行权费）；期权已实现盈亏记 0.00。被 call 覆盖的股票不能卖出。记错可以在交易列表中删除。'
 
 function SignedMoney({ value, testId }: { value: string | null; testId: string }) {
   if (value === null) return <span data-testid={testId}>{EMPTY_VALUE}</span>
@@ -186,7 +189,13 @@ function ExerciseResult({ trade, onDone }: { trade: OptionTrade; onDone: () => v
       )}
       {!isCall && exercise?.soldLots != null && (
         <div data-testid="exercise-result-sold-lots">
-          <div style={{ margin: '0 0 4px' }}>交出的股票批次（FIFO）</div>
+          <div style={{ margin: '0 0 4px' }}>
+            <SoldLotsTitle
+              title="交出的股票批次"
+              mode={exercise.lotMode}
+              testId="exercise-result-sold-lot-mode"
+            />
+          </div>
           <SoldLotTable lots={exercise.soldLots} />
         </div>
       )}
@@ -228,6 +237,14 @@ export function ExercisePositionModal({ position, onDone }: ExercisePositionModa
   const [saved, setSaved] = useState<OptionTrade | null>(null)
   const choices = position.exerciseChoices ?? []
   const isCall = position.optionType === 'CALL'
+  // FEAT-054: a long put delivers shares; their lots can be chosen (choices at <date>T16:00).
+  const deliversShares = !isCall
+  const watchedDate: unknown = Form.useWatch('exerciseDate', form)
+  const watchedContracts: unknown = Form.useWatch('contracts', form)
+  const lotTime = deliversShares ? outflowTimeForDate(watchedDate) : null
+  const lotSelection = useOutflowLotSelection(deliversShares ? position.symbol : null, lotTime)
+  const requiredShares =
+    choices.find((choice) => choice.contracts === watchedContracts)?.shares ?? null
 
   const mutation = useMutation({
     mutationFn: (values: ExerciseFormValues) =>
@@ -239,6 +256,9 @@ export function ExercisePositionModal({ position, onDone }: ExercisePositionModa
         contracts: values.contracts ?? 0,
         exerciseDate: values.exerciseDate.trim(),
         exerciseFee: exerciseFeeForRequest(values.exerciseFee),
+        ...(deliversShares && lotSelection.selectedLots !== undefined
+          ? { selectedLots: lotSelection.selectedLots }
+          : {}),
         note: values.note.trim() === '' ? null : values.note,
       }),
     onSuccess: async (trade) => {
@@ -362,6 +382,17 @@ export function ExercisePositionModal({ position, onDone }: ExercisePositionModa
                 data-testid="exercise-fee"
               />
             </Form.Item>
+            {deliversShares && (
+              <Form.Item>
+                <StockLotPicker
+                  testIdPrefix="exercise"
+                  {...lotSelection.pickerProps}
+                  waitingText={lotTime === null ? '填写行权日期后显示可扣批次' : null}
+                  requiredShares={requiredShares}
+                  showTotal
+                />
+              </Form.Item>
+            )}
             <Form.Item label="备注" name="note" rules={[toRule(validateNote)]}>
               <Input.TextArea
                 rows={2}
@@ -392,6 +423,7 @@ export function ExercisePositionModal({ position, onDone }: ExercisePositionModa
                 type="primary"
                 htmlType="submit"
                 loading={mutation.isPending}
+                disabled={lotSelection.blocked}
                 data-testid="exercise-submit"
               >
                 确认行权

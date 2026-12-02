@@ -103,7 +103,7 @@ class MigrationV19YahooQuotesTest {
         // Q60: the backup before V19 holds the V18 database
         try (Stream<Path> files = Files.list(dir)) {
             assertThat(files.map(p -> p.getFileName().toString()).filter(n -> n.contains("-backup-before-V")))
-                    .containsExactly("optionmgr-backup-before-V19-20261120-150000Z.zip");
+                    .containsExactly(MigrationVersions.backupPrefix("optionmgr") + "20261120-150000Z.zip"); // latest target
         }
     }
 }

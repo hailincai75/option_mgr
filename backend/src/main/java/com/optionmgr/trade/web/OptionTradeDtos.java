@@ -129,11 +129,14 @@ public final class OptionTradeDtos {
                                    BigDecimal purchaseAmount, BigDecimal stockCost, BigDecimal stockCostPerShare,
                                    BigDecimal saleAmount, BigDecimal proceeds, BigDecimal soldCost,
                                    BigDecimal stockRealizedPnl,
+                                   /* FEAT-054: the delivered shares' lot mode (sell leg only) */
+                                   com.optionmgr.stock.domain.LotMode lotMode,
                                    List<com.optionmgr.stock.web.StockTradeDtos.SoldLotResponse> soldLots,
                                    Long stockTradeId) {
     }
 
     /** FEAT-014 record an exercise of a long call / put. {@code exerciseFee}: null = 0.00. Other properties ignored. */
+    @com.optionmgr.stock.web.StockLotSelection
     public record ExerciseRequest(
             @NotEmpty(message = "标的不能为空")
             @Size(max = Symbols.MAX_LENGTH, message = "标的最多 10 个字符")
@@ -167,10 +170,19 @@ public final class OptionTradeDtos {
             BigDecimal exerciseFee,
 
             @Size(max = 500, message = "备注最多 500 个字符")
-            String note) {
+            String note,
+
+            /* FEAT-054: long put only; null = FIFO */
+            List<com.optionmgr.stock.web.StockLotSelection.LotRequest> selectedLots)
+            implements com.optionmgr.stock.web.StockLotSelection.Request {
 
         public ExerciseRequest {
             symbol = Symbols.normalize(symbol);
+        }
+
+        @Override
+        public String lotsNotAllowedMessage() {
+            return optionType == OptionType.CALL ? "行权 call 是买入股票，不能选择批次" : null;
         }
     }
 
@@ -182,6 +194,8 @@ public final class OptionTradeDtos {
                                      BigDecimal purchaseAmount, BigDecimal stockCost, BigDecimal stockCostPerShare,
                                      BigDecimal saleAmount, BigDecimal proceeds, BigDecimal soldCost,
                                      BigDecimal stockRealizedPnl,
+                                     /* FEAT-054: the delivered shares' lot mode (sell leg only) */
+                                     com.optionmgr.stock.domain.LotMode lotMode,
                                      List<com.optionmgr.stock.web.StockTradeDtos.SoldLotResponse> soldLots,
                                      Long stockTradeId) {
     }
@@ -189,6 +203,7 @@ public final class OptionTradeDtos {
     /**
      * FEAT-013 record a short-put assignment. {@code assignmentFee}: null = 0.00. Other properties are ignored.
      */
+    @com.optionmgr.stock.web.StockLotSelection
     public record AssignRequest(
             @NotEmpty(message = "标的不能为空")
             @Size(max = Symbols.MAX_LENGTH, message = "标的最多 10 个字符")
@@ -222,10 +237,19 @@ public final class OptionTradeDtos {
             BigDecimal assignmentFee,
 
             @Size(max = 500, message = "备注最多 500 个字符")
-            String note) {
+            String note,
+
+            /* FEAT-054: short call only; null = FIFO */
+            List<com.optionmgr.stock.web.StockLotSelection.LotRequest> selectedLots)
+            implements com.optionmgr.stock.web.StockLotSelection.Request {
 
         public AssignRequest {
             symbol = Symbols.normalize(symbol);
+        }
+
+        @Override
+        public String lotsNotAllowedMessage() {
+            return optionType == OptionType.PUT ? "被指派 put 是买入股票，不能选择批次" : null;
         }
     }
 

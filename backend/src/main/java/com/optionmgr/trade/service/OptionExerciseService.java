@@ -64,11 +64,14 @@ public class OptionExerciseService {
     private final CashLedgerService ledger;
     private final StockTradeService stocks;
     private final CoverageService coverage;
+    private final com.optionmgr.stock.service.StockSellLotStore sellLots;
     private final Clock clock;
 
     public OptionExerciseService(OptionTradeRepository trades, OptionTradeService tradeService,
                                  StockTradeRepository stockTrades, CashLedgerService ledger,
-                                 StockTradeService stocks, CoverageService coverage, Clock clock) {
+                                 StockTradeService stocks, CoverageService coverage,
+                                 com.optionmgr.stock.service.StockSellLotStore sellLots, Clock clock) {
+        this.sellLots = sellLots;
         this.trades = trades;
         this.tradeService = tradeService;
         this.stockTrades = stockTrades;
@@ -83,10 +86,15 @@ public class OptionExerciseService {
      * @param note optional; blank is stored as null
      */
     public record ExerciseCommand(ContractKey contract, int contracts, LocalDate exerciseDate, BigDecimal fee,
-                                  String note) {
+                                  String note, List<com.optionmgr.stock.domain.LotTake> selectedLots) {
         public ExerciseCommand {
             Objects.requireNonNull(contract, "contract");
             Objects.requireNonNull(exerciseDate, "exerciseDate");
+        }
+
+        public ExerciseCommand(ContractKey contract, int contracts, LocalDate exerciseDate, BigDecimal fee,
+                               String note) {
+            this(contract, contracts, exerciseDate, fee, note, null);
         }
     }
 
@@ -181,15 +189,18 @@ public class OptionExerciseService {
         OptionTradeService.rejectNonPositiveCost(costs, "补录");
 
         // 8. shares (Q15): the delivered shares are sold at (exercise time, new stock record id)
+        List<com.optionmgr.stock.domain.LotTake> selected = cmd.selectedLots();
         StockRecord pending = new StockRecord(StockRecord.NOT_YET_ENTERED, StockTradeType.EXERCISE_SELL, at,
-                terms.shares(), terms.proceeds(), null);
+                terms.shares(), terms.proceeds(), null, selected,
+                selected == null ? com.optionmgr.stock.domain.LotMode.FIFO : com.optionmgr.stock.domain.LotMode.SPECIFIED);
         UnaryOperator<List<StockRecord>> withPending = records -> {
             List<StockRecord> all = new ArrayList<>(records);
             all.add(pending);
             return all;
         };
-        stocks.checkHoldings(accountId, contract.symbol(), withPending, StockRecord.NOT_YET_ENTERED, "补录",
-                s -> StockMessages.exerciseExceedsHolding(contract.symbol(), s));
+        com.optionmgr.stock.domain.SaleMatch delivered = stocks.checkHoldings(accountId, contract.symbol(), withPending,
+                StockRecord.NOT_YET_ENTERED, "补录", s -> StockMessages.exerciseExceedsHolding(contract.symbol(), s))
+                .step(StockRecord.NOT_YET_ENTERED).flatMap(com.optionmgr.stock.domain.StockReplay.Step::sale).orElseThrow();
 
         // 9. Q113: covered shares cannot be delivered; 10. FEAT-039 E3 from the exercise time on
         CoverageService.Snapshot snapshot = coverage.snapshot(accountId, contract.symbol(),
@@ -212,8 +223,10 @@ public class OptionExerciseService {
         ledger.append(new NewLedgerEntry(accountId, at, CashSourceType.OPTION_EXERCISE, exercise.getId(),
                 terms.cashChange(), terms.frozenChange(),
                 CallAssignmentTerms.describe(TradeAction.EXR, contract, cmd.contracts(), multiplier), note));
-        stockTrades.save(StockTradeEntity.exercised(accountId, StockTradeType.EXERCISE_SELL, contract.symbol(),
-                terms.shares(), terms.proceeds(), at, exercise.getId(), now));
+        StockTradeEntity sale = stockTrades.save(StockTradeEntity.exercised(accountId, StockTradeType.EXERCISE_SELL,
+                contract.symbol(), terms.shares(), terms.proceeds(), at, exercise.getId(), now));
+        stockTrades.flush();
+        sellLots.replace(accountId, sale.getId(), delivered.mode(), delivered.takes()); // FEAT-054
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         stockTrades.flush();

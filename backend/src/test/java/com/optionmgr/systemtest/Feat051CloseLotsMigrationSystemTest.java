@@ -232,13 +232,18 @@ class Feat051CloseLotsMigrationSystemTest {
                 "6 4 1", "6 5 1",
                 "9 7 2", "9 8 2",
                 "11 10 2");
-        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 19"))
-                .as("V19 is the latest migration (adapt the V19 undo below if a later one is added)")
+        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 21"))
+                .as("V21 is the latest migration (adapt the V20/V21/V19 undo below if a later one is added)")
                 .containsExactly("0");
+        List<String> latestBefore = rows(url,
+                "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success");
 
-        // back to a V16 database with the same business rows: undo V19 (FEAT-052 quote columns / constraint, no data
-        // of this test lives there) and V17 (option_close_lot; V18 is the Java backfill into it), then forget all three
-        exec(url, "ALTER TABLE option_quote DROP CONSTRAINT ck_option_quote_source",
+        // back to a V16 database with the same business rows: undo FEAT-054's V20 / V21 if present (stock_sell_lot and
+        // its backfill; this test has no stock records), V19 (FEAT-052 quote columns / constraint, no data of this test
+        // lives there) and V17 (option_close_lot; V18 is the Java backfill into it), then forget all of them
+        exec(url, "DROP TABLE IF EXISTS stock_sell_lot",
+                "DELETE FROM \"flyway_schema_history\" WHERE version IN ('20', '21')",
+                "ALTER TABLE option_quote DROP CONSTRAINT ck_option_quote_source",
                 "ALTER TABLE option_quote DROP COLUMN quote_source",
                 "ALTER TABLE option_quote_close DROP COLUMN quote_source",
                 "ALTER TABLE underlying_quote DROP COLUMN last_yahoo_result",
@@ -276,6 +281,6 @@ class Feat051CloseLotsMigrationSystemTest {
                 .isEqualTo(lotsBefore);
         assertThat(backups("feat051db")).as("Q60 backup before the pending migrations").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V17, V18 and V19 re-applied").containsExactly("19");
+                .as("V17, V18, V19 (and FEAT-054's V20, V21) re-applied").isEqualTo(latestBefore);
     }
 }

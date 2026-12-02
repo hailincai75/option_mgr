@@ -156,7 +156,7 @@ const S = {
 /** Page text of the requirement (FEAT-041 "页面与交互"). */
 const TEXT = {
   explanation:
-    '按行权价按 FIFO 交出股票；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。',
+    '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。',
   feeHint: '从卖出实收中扣',
   stockHint: '由被指派生成，在交易列表删除',
 }
@@ -620,7 +620,7 @@ test.describe('FEAT-041 卖出 call 被指派', () => {
     await expect(ui.id(S.stockPositionRowAny)).toHaveCount(0)
   })
 
-  test('AC5 使之后卖出不成立：已有 EXP+1 卖出 100 股；被指派 3 张 → 「补录后 … 的卖出 IXQZ 100 股将超过当时持股 0 股」；改 2 张成功', async ({ page }) => {
+  test('AC5 使之后卖出不成立：已有 EXP+1 卖出 100 股；被指派 3 张 → 「补录后 … 的卖出 IXQZ 100 股将超过当时持股 0 股」；2 张按 FIFO 被拒（FEAT-054）、指定 S1 50 + S2 150 成功', async ({ page }) => {
     // FEAT-039: with C1 + C2 covering all 300 shares (CHECKED) this later sale would be refused, so as in scenario C but
     // the sale is recorded first and C1 / C2 are pre-launch LEGACY batches (at most C1 is auto-included: same numbers).
     // Ids as scenario C: C1, C2, L1 = option #1–#3; the sale = stock #3.
@@ -639,8 +639,22 @@ test.describe('FEAT-041 卖出 call 被指派', () => {
     await expect(d.getByTestId(S.assignError)).toHaveAttribute('data-error-code', 'SHARES_INSUFFICIENT')
     await expect(d).toBeVisible()
     await ui.chooseContracts(d, 2)
+    // FEAT-054 (Q296): the later sale keeps its stored lot S1 100, so FIFO (S1 150 + S2 50) is refused now.
+    // Old: 2 张 by FIFO succeeded with 交出成本 1,650.00 and the sale was re-matched to S2.
+    await d.getByTestId(S.assignSubmit).click()
+    await expect(d.getByTestId(S.assignError)).toHaveText(
+      `补录后，${addDays(EXP, 1)} 10:00 卖出 IXQZ 100 股 选中的批次 买入 ${addDays(EXP, -17)} 10:00 当时只剩 0 股`,
+    )
+    await expect(d.getByTestId(S.assignError)).toHaveAttribute('data-error-code', 'STOCK_LOTS_INVALID')
+    // choose S1 50 + S2 150 instead → 400.00 + 1,350.00
+    const lots = d.getByTestId('assign-lots')
+    await lots.getByTestId('assign-lot-mode-specified').check()
+    await lots.locator('[data-testid="assign-lot-row"][data-trade-id="1"]').getByTestId('assign-lot-input').fill('50')
+    await lots.locator('[data-testid="assign-lot-row"][data-trade-id="2"]').getByTestId('assign-lot-input').fill('150')
+    await expect(lots.getByTestId('assign-lots-total')).toHaveText('合计 200 股')
     await ui.submitAssign(d)
-    await expect(d.getByTestId(S.assignResultSoldCost)).toHaveText('1,650.00')
+    await expect(d.getByTestId(S.assignResultSoldCost)).toHaveText('1,750.00')
+    await expect(d.getByTestId('assign-result-sold-lot-mode')).toHaveText('指定')
     await d.getByTestId(S.assignDone).click()
     await expect(ui.posRow(C9).getByTestId(S.posContracts)).toHaveText('1')
   })

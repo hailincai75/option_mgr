@@ -28,6 +28,8 @@ public enum ErrorCode {
     CLOSE_NOT_WHOLE_LOTS(HttpStatus.UNPROCESSABLE_ENTITY),
     /** FEAT-051: a close's selected lots are invalid, or a change makes a stored selection invalid (Q255). */
     CLOSE_LOTS_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-054: a stock outflow's selected lots break rule 3, or a change breaks a stored outflow's lots (rule 6). */
+    STOCK_LOTS_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
     /** FEAT-005: an edit that changes nothing ("没有修改"); nothing saved, nothing audited. */
     NO_CHANGES(HttpStatus.UNPROCESSABLE_ENTITY),
     /** FEAT-012 Q10: expiring before 17:30 New York on the expiration date. */

@@ -769,21 +769,22 @@ class Feat011StockTradesSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("AC8 改转入日期：FIFO 重新排序；改转入总成本：盈亏变化、现金不变")
+    @DisplayName("AC8 改转入日期（FEAT-054 Q296 起不再按 FIFO 重新匹配）：S4 仍扣 S1 100 + S2 50、+74.84；改转入总成本：盈亏变化、现金不变")
     void ac8EditTransferIn() {
         scenarioS();
         JsonNode r = editOk("S1", edit(100, "750.00", null, "2026-11-04", null));
         assertThat(r.get("tradeDate").asText()).isEqualTo("2026-11-04");
         assertThat(r.get("tradedAt").asText()).isEqualTo("2026-11-04T05:00:00Z");
         JsonNode s4 = getStock("S4");
-        assertThat(soldLots(s4)).containsExactly("S2 BUY 2026-11-03T10:00:00 null 150 1125.49");
-        assertThat(s4.get("soldCost").asText()).isEqualTo("1125.49");
-        assertThat(s4.get("realizedPnl").asText()).isEqualTo("74.51");
+        // old (before FEAT-054): re-matched to S2 150 1,125.49, +74.51; now S4 keeps its stored lots (soldLots in lot
+        // (tradedAt, id) order, so S2 of 11-03 comes before S1 of 11-04)
+        assertThat(soldLots(s4)).containsExactly("S2 BUY 2026-11-03T10:00:00 null 50 375.16",
+                "S1 TRANSFER_IN 2026-11-04T00:00:00 2026-11-04 100 750.00");
+        assertThat(s4.get("soldCost").asText()).isEqualTo("1125.16");
+        assertThat(s4.get("realizedPnl").asText()).isEqualTo("74.84");
         assertThat(position("IXQZ").get("shares").asInt()).isEqualTo(150);
-        assertThat(lots("IXQZ")).containsExactly(
-                "S2 BUY 2026-11-03T10:00:00 null 200 50 1500.65 375.16",
-                "S1 TRANSFER_IN 2026-11-04T00:00:00 2026-11-04 100 100 750.00 750.00");
-        assertThat(positionRows()).first().isEqualTo("IXQZ 150 1125.16 7.5011 2");
+        assertThat(lots("IXQZ")).containsExactly("S2 BUY 2026-11-03T10:00:00 null 200 150 1500.65 1125.49");
+        assertThat(positionRows()).first().isEqualTo("IXQZ 150 1125.49 7.5033 1");
         assertSummary("9099.35", "0.00", "9099.35");
         assertThat(ledgerCount()).isEqualTo(5);
         JsonNode audit = get(AUDIT).body().get("items").get(0);
@@ -879,18 +880,20 @@ class Feat011StockTradesSystemTest extends OptionTradeSystemTestBase {
     // ------------------------------------------------------------------ AC 9
 
     @Test
-    @DisplayName("AC9 删除转入：FIFO 重新匹配、现金不变、审计；再查询不存在")
+    @DisplayName("AC9 删除转入（FEAT-054 Q296）：被 S4 用到 → STOCK_LOTS_INVALID；先删 S4 再删 S1：现金不变、审计；再查询不存在")
     void ac9DeleteTransferIn() {
         scenarioS();
+        // old (before FEAT-054): 204 and S4 re-matched to S2 150, +74.51. Now S4 keeps S1 → the delete is refused.
+        assertThat(rejectedWrite(HttpMethod.DELETE, "S1", null, 422, "STOCK_LOTS_INVALID"))
+                .isEqualTo("删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除");
+        assertThat(deleteStock(ids.get("S4")).status()).isEqualTo(204);
+        assertSummary("7899.35", "0.00", "7899.35");
         Resp d = deleteStock(ids.get("S1"));
         assertThat(d.status()).isEqualTo(204);
         assertThat(d.body()).isNull();
-        JsonNode s4 = getStock("S4");
-        assertThat(s4.get("realizedPnl").asText()).isEqualTo("74.51");
-        assertThat(soldLots(s4)).containsExactly("S2 BUY 2026-11-03T10:00:00 null 150 1125.49");
-        assertThat(positionRows()).first().isEqualTo("IXQZ 50 375.16 7.5032 1");
-        assertSummary("9099.35", "0.00", "9099.35");
-        assertThat(ledgerCount()).isEqualTo(5);
+        assertThat(positionRows()).first().isEqualTo("IXQZ 200 1500.65 7.5033 1");
+        assertSummary("7899.35", "0.00", "7899.35");
+        assertThat(ledgerCount()).isEqualTo(4);
 
         JsonNode audit = get(AUDIT).body().get("items").get(0);
         assertThat(audit.get("operation").asText()).isEqualTo("DELETE");
@@ -914,7 +917,7 @@ class Feat011StockTradesSystemTest extends OptionTradeSystemTestBase {
                 path);
         // still visible in the audit filtered by type
         JsonNode byType = get(AUDIT + "?objectType=STOCK_TRADE").body();
-        assertThat(byType.get("totalItems").asInt()).isEqualTo(1);
+        assertThat(byType.get("totalItems").asInt()).as("S4 and S1 deletes").isEqualTo(2);
         assertThat(get(AUDIT + "?objectType=STOCK_TRADE&objectId=" + ids.get("S1")).body().get("totalItems").asInt())
                 .isEqualTo(1);
     }

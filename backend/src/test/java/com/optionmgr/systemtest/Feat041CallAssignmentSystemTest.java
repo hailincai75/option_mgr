@@ -744,7 +744,7 @@ class Feat041CallAssignmentSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== AC 5
 
     @Test
-    @DisplayName("AC5 使之后卖出不成立：加 11-24 卖出 100 股；被指派 3 张 → 「补录后 2026-11-24 10:00 的卖出 IXQZ 100 股将超过当时持股 0 股」；2 张成功，卖出改用 S2 剩余")
+    @DisplayName("AC5 使之后卖出不成立：加 11-24 卖出 100 股；被指派 3 张 → 「补录后 2026-11-24 10:00 的卖出 IXQZ 100 股将超过当时持股 0 股」；2 张按 FIFO 会扣走卖出保存的 S1 → STOCK_LOTS_INVALID（FEAT-054）；指定 S1 50 + S2 150 成功，卖出仍扣 S1")
     void ac5_laterSaleBlocks() {
         // FEAT-039: with 300 shares covering C1 + C2 (CHECKED) the 11-24 sale would be refused (E2/E3), so here C1 and
         // C2 are pre-launch LEGACY batches entered after the sale; at most C1 (200 <= 200 shares) can be auto-included,
@@ -764,12 +764,21 @@ class Feat041CallAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(rejectedAssign(c9Asg(3, "2026-11-20", null), "SHARES_INSUFFICIENT"))
                 .isEqualTo("补录后 2026-11-24 10:00 的卖出 IXQZ 100 股将超过当时持股 0 股");
 
-        JsonNode t = okAssign(c9Asg(2, "2026-11-20", null));
-        assertThat(t.get("assignment").get("soldCost").asText()).isEqualTo("1650.00");
+        // FEAT-054 (Q296): the 11-24 sale keeps its stored lot S1 100, so a FIFO assignment of 2 contracts (S1 150 +
+        // S2 50) would take S1's shares away from it. Old: 201, soldCost 1,650.00, the sale re-matched to S2 900.00.
+        assertThat(rejectedAssign(c9Asg(2, "2026-11-20", null), "STOCK_LOTS_INVALID")).isEqualTo(
+                "补录后，2026-11-24 10:00 卖出 IXQZ 100 股 选中的批次 买入 2026-11-03 10:00 当时只剩 0 股");
+        ObjectNode chosen = c9Asg(2, "2026-11-20", null);
+        com.fasterxml.jackson.databind.node.ArrayNode lots = chosen.putArray("selectedLots");
+        lots.addObject().put("tradeId", s1).put("shares", 50);
+        lots.addObject().put("tradeId", s2).put("shares", 150);
+        JsonNode t = okAssign(chosen);
+        assertThat(t.get("assignment").get("soldCost").asText()).as("S1 50 (400.00) + S2 150 (1,350.00)")
+                .isEqualTo("1750.00");
         JsonNode after = getStock(sell);
-        assertThat(after.get("soldCost").asText()).as("re-matched by FIFO: rest of S2").isEqualTo("900.00");
-        assertThat(after.get("realizedPnl").asText()).isEqualTo("100.00");
-        assertThat(soldLots(after.get("soldLots"))).containsExactly("BUY " + s2 + " 100 900.00");
+        assertThat(after.get("soldCost").asText()).as("keeps its stored lot S1 100").isEqualTo("800.00");
+        assertThat(after.get("realizedPnl").asText()).isEqualTo("200.00");
+        assertThat(soldLots(after.get("soldLots"))).containsExactly("BUY " + s1 + " 100 800.00");
         assertThat(stockPositionRows()).isEmpty();
         assertThat(audit().get("totalItems").asInt()).as("补录 writes no audit").isZero();
     }
@@ -924,19 +933,20 @@ class Feat041CallAssignmentSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("AC7 重放：补录 11-01 转入 100 股 700.00 → 交出 转入 100 + S1 150 + S2 50，成本 2,350.00、+435.00；剩 100 股 900.00；补录不写审计")
+    @DisplayName("AC7 重放（FEAT-054 Q296 起不再重新匹配）：补录 11-01 转入 100 股 700.00 → 仍交出 S1 150 + S2 150，成本 2,550.00、+235.00；剩转入 100 股 700.00；补录不写审计")
     void ac7_earlierTransferRematches() {
+        // old (before FEAT-054): re-matched to 转入 100 + S1 150 + S2 50, 2,350.00, +435.00, rest S2 100 900.00
         scenarioC();
         long id = assignAll().get("id").asLong();
         long tin = okStock(stockBody("TRANSFER_IN", "IXQZ", 100, "700.00", "2026-11-01"));
         JsonNode a = getTrade(id).get("assignment");
-        assertThat(soldLots(a.get("soldLots"))).containsExactly("TRANSFER_IN " + tin + " 100 700.00",
-                "BUY " + s1 + " 150 1200.00", "BUY " + s2 + " 50 450.00");
-        assertThat(a.get("soldCost").asText()).isEqualTo("2350.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("435.00");
+        assertThat(soldLots(a.get("soldLots"))).containsExactly("BUY " + s1 + " 150 1200.00",
+                "BUY " + s2 + " 150 1350.00");
+        assertThat(a.get("soldCost").asText()).isEqualTo("2550.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("235.00");
         assertThat(a.get("proceeds").asText()).isEqualTo("2785.00");
-        assertThat(stockPositionRows()).containsExactly("IXQZ 100 900.00 9.0000");
-        assertThat(stockLots("IXQZ")).containsExactly("BUY " + s2 + " 100");
+        assertThat(stockPositionRows()).containsExactly("IXQZ 100 700.00 7.0000");
+        assertThat(stockLots("IXQZ")).containsExactly("TRANSFER_IN " + tin + " 100");
         assertThat(audit().get("totalItems").asInt()).isZero();
         assertSummary("10220.00", "0.00", "10220.00");
     }

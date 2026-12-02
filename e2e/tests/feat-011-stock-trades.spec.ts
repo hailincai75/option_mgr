@@ -703,7 +703,7 @@ test.describe('FEAT-011 股票交易与股票持仓', () => {
     await expect(detail.getByTestId('audit-after-cashChange')).toHaveText(`${MINUS}1,500.00`)
   })
 
-  test('AC8 修改转入日期：日期输入、FIFO 重新排序、审计"日期"', async ({ page }) => {
+  test('AC8 修改转入日期：日期输入；S4 仍扣 S1 100 + S2 50（FEAT-054 Q296 不再重新匹配，+74.84）；审计"日期"', async ({ page }) => {
     await scenarioS()
     const ui = new StockUi(page)
     await ui.openList()
@@ -718,19 +718,19 @@ test.describe('FEAT-011 股票交易与股票持仓', () => {
     await expect(d).toHaveCount(0)
     await expect(ui.row(1).getByTestId('stock-cell-time')).toHaveText('2026-11-04')
     await ui.expectIds([5, 4, 3, 1, 2])
-    await expect(ui.row(4).getByTestId('stock-cell-pnl')).toHaveText('+74.51')
+    // old (before FEAT-054): S4 re-matched to S2 150, +74.51
+    await expect(ui.row(4).getByTestId('stock-cell-pnl')).toHaveText('+74.84')
     await ui.id('nav-positions').click()
-    await expect.poll(() => ui.positionRows()).toEqual(['IXQZ 150 1,125.16 7.5011', 'XYZ 200 666.67 3.3334'])
+    await expect.poll(() => ui.positionRows()).toEqual(['IXQZ 150 1,125.49 7.5033', 'XYZ 200 666.67 3.3334'])
     await ui.posRow('IXQZ').getByTestId('stock-position-expand').click()
     await expect.poll(() => ui.lotRows(ui.id('stock-positions'))).toEqual([
-      '买入 #2 | 2026-11-03 10:00 | 200 | 50 | 375.16',
-      '转入 #1 | 2026-11-04 | 100 | 100 | 750.00',
+      '买入 #2 | 2026-11-03 10:00 | 200 | 150 | 1,125.49',
     ])
     await ui.id('nav-audit').click()
     expect((await ui.auditRows())[0]).toEqual({ op: '修改', object: '股票交易 #1', summary: '转入 IXQZ 100 股', changes: ['日期：2026-10-01 → 2026-11-04'] })
   })
 
-  test('AC9 删除：确认框摘要与警告；转入删除成功；被用到的买入删除被拒（对话框不关）；审计筛选"股票交易"', async ({ page }) => {
+  test('AC9 删除：确认框摘要与警告；被用到的买入 / 转入删除被拒（对话框不关，FEAT-054）；删 S4 后转入删除成功；审计筛选"股票交易"', async ({ page }) => {
     await scenarioS()
     const ui = new StockUi(page)
     await ui.openList()
@@ -751,26 +751,41 @@ test.describe('FEAT-011 股票交易与股票持仓', () => {
     await d.getByTestId('stock-delete-cancel').click()
     await ui.expectIds([5, 4, 3, 2, 1])
 
-    // S1 deleted
+    // S1 is S4's stored lot (FEAT-054 Q296; old: deleted and S4 re-matched to S2, +74.51) → refused
     await ui.row(1).getByTestId('stock-delete').click()
     d = ui.dialog('stock-delete-modal')
     await expect(d.getByTestId('stock-delete-summary')).toHaveText('转入 100 股 IXQZ，2026-10-01，总成本 750.00')
     await expect(d.getByTestId('stock-delete-warning')).toContainText('删除后不可恢复，会写入审计记录')
     await d.getByTestId('stock-delete-confirm').click()
+    await expect(d.getByTestId('stock-delete-error')).toHaveText('删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除')
+    await expect(d).toBeVisible()
+    await d.getByTestId('stock-delete-cancel').click()
+    await ui.expectIds([5, 4, 3, 2, 1])
+
+    // delete S4 first, then S1 succeeds
+    await ui.row(4).getByTestId('stock-delete').click()
+    d = ui.dialog('stock-delete-modal')
+    await d.getByTestId('stock-delete-confirm').click()
     await expect(d).toHaveCount(0)
-    await ui.expectIds([5, 4, 3, 2])
-    await expect(ui.row(4).getByTestId('stock-cell-pnl')).toHaveText('+74.51')
+    await ui.row(1).getByTestId('stock-delete').click()
+    d = ui.dialog('stock-delete-modal')
+    await d.getByTestId('stock-delete-confirm').click()
+    await expect(d).toHaveCount(0)
+    await ui.expectIds([5, 3, 2])
 
     await ui.id('nav-positions').click()
-    await expect.poll(() => ui.positionRows()).toEqual(['IXQZ 50 375.16 7.5032', 'XYZ 200 666.67 3.3334'])
+    await expect.poll(() => ui.positionRows()).toEqual(['IXQZ 200 1,500.65 7.5033', 'XYZ 200 666.67 3.3334'])
     await ui.id('nav-cash').click()
-    await new CashPage(page).expectSummary('9,099.35', '0.00', '9,099.35')
+    await new CashPage(page).expectSummary('7,899.35', '0.00', '7,899.35')
 
     await ui.id('nav-audit').click()
     await ui.id('audit-filter-type-stock').check()
     await ui.id('audit-filter-submit').click()
     await expect(page).toHaveURL(/objectType=STOCK_TRADE/)
-    expect(await ui.auditRows()).toEqual([{ op: '删除', object: '股票交易 #1', summary: '转入 IXQZ 100 股', changes: ['已删除'] }])
+    expect(await ui.auditRows()).toEqual([
+      { op: '删除', object: '股票交易 #1', summary: '转入 IXQZ 100 股', changes: ['已删除'] },
+      { op: '删除', object: '股票交易 #4', summary: '卖出 IXQZ 150 股', changes: ['已删除'] },
+    ])
     await page.getByTestId('audit-row').first().getByTestId('audit-expand').click()
     const detail = ui.id('audit-detail').first()
     await expect(detail.getByTestId('audit-before-type')).toHaveText('转入')

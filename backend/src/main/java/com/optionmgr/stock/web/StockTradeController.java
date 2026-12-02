@@ -5,7 +5,13 @@ import com.optionmgr.account.web.AccountRef;
 import com.optionmgr.account.web.AccountScope;
 import java.util.Map;
 import com.optionmgr.common.time.MarketTime;
+import com.optionmgr.common.error.ApiException;
+import com.optionmgr.common.error.ErrorCode;
+import com.optionmgr.common.error.ErrorResponse;
 import com.optionmgr.stock.domain.LotSale;
+import com.optionmgr.stock.domain.LotTake;
+import com.optionmgr.stock.domain.StockLot;
+import com.optionmgr.trade.domain.Symbols;
 import com.optionmgr.stock.domain.SaleMatch;
 import com.optionmgr.stock.domain.StockPosition;
 import com.optionmgr.stock.domain.StockTimes;
@@ -56,9 +62,70 @@ public class StockTradeController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public StockTradeResponse create(AccountRef account, @Valid @RequestBody CreateStockTradeRequest req) {
+        List<LotTake> lots = req.type() == StockTradeType.SELL ? req.lotTakes() : null;
+        int shares = req.shares() != null ? req.shares().intValueExact()
+                : lots.stream().mapToInt(LotTake::shares).sum(); // FEAT-054: specified lots, shares omitted = sum
         return toResponse(name(account), service.create(account.id(),
                 new StockTradeService.CreateCommand(req.type(), req.symbol(),
-                req.shares().intValueExact(), req.amount(), req.tradedAtLocal(), req.tradeDate(), req.note())));
+                shares, req.amount(), req.tradedAtLocal(), req.tradeDate(), req.note(), lots)));
+    }
+
+    /** FEAT-054: lots open right before a new outflow (sell / call assignment / put exercise) of a symbol. */
+    @GetMapping("/lot-choices")
+    public StockTradeDtos.LotChoicesResponse lotChoices(AccountRef account,
+                                                        @RequestParam(required = false) String symbol,
+                                                        @RequestParam(required = false) String tradedAtLocal) {
+        String normalized = symbol == null ? null : Symbols.normalize(symbol);
+        List<ErrorResponse.FieldError> errors = new java.util.ArrayList<>();
+        if (normalized == null || normalized.isEmpty()) {
+            errors.add(new ErrorResponse.FieldError("symbol", "标的不能为空"));
+        } else if (!normalized.matches(Symbols.NORMALIZED_PATTERN)) {
+            errors.add(new ErrorResponse.FieldError("symbol", "标的只能包含字母、数字和点"));
+        } else if (normalized.length() > Symbols.MAX_LENGTH) {
+            errors.add(new ErrorResponse.FieldError("symbol", "标的最多 10 个字符"));
+        }
+        if (tradedAtLocal == null || tradedAtLocal.isBlank()) {
+            errors.add(new ErrorResponse.FieldError("tradedAtLocal", StockTradeService.MISSING_TIME_MESSAGE));
+        }
+        if (!errors.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_ERROR, "Request validation failed", errors);
+        }
+        Instant at = MarketTime.toInstant(parseLocal(tradedAtLocal));
+        return toChoices(service.lotChoices(account.id(), normalized, at, null));
+    }
+
+    /** FEAT-054 (Q301): lots the stored SELL {@code id} may take (edit form), at its current or the given time. */
+    @GetMapping("/{id}/lot-choices")
+    public StockTradeDtos.LotChoicesResponse sellLotChoices(AccountRef account, @PathVariable long id,
+                                                            @RequestParam(required = false) String tradedAtLocal) {
+        Instant at = tradedAtLocal == null ? null : MarketTime.toInstant(parseLocal(tradedAtLocal));
+        StockTradeEntity sell = service.get(account.id(), id).trade();
+        if (sell.getType() != StockTradeType.SELL) {
+            throw new ApiException(ErrorCode.BUSINESS_RULE_VIOLATION, "只有股票卖出可以修改所选批次");
+        }
+        return toChoices(service.lotChoices(account.id(), sell.getSymbol(), at == null ? sell.getTradedAt() : at, id));
+    }
+
+    private static java.time.LocalDateTime parseLocal(String value) {
+        try {
+            return MarketTime.parseLocal(value);
+        } catch (RuntimeException e) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "Invalid parameter value", List.of(
+                    new ErrorResponse.FieldError("tradedAtLocal", "must be a valid New York local date-time")));
+        }
+    }
+
+    private static StockTradeDtos.LotChoicesResponse toChoices(StockTradeService.LotChoices c) {
+        List<StockTradeDtos.LotChoiceResponse> lots = new java.util.ArrayList<>();
+        for (int i = 0; i < c.lots().size(); i++) {
+            StockLot l = c.lots().get(i);
+            lots.add(new StockTradeDtos.LotChoiceResponse(l.sourceId(), l.type(), l.tradedAt(), local(l.tradedAt()),
+                    transferDate(l.type(), l.tradedAt()), l.remainingShares(), l.remainingCost(),
+                    StockPosition.perShare(l.remainingCost(), l.remainingShares()), i == 0,
+                    c.selected().get(l.sourceId())));
+        }
+        return new StockTradeDtos.LotChoicesResponse(c.symbol(), c.sellTradeId(), c.mode(), c.tradedAt(),
+                local(c.tradedAt()), lots);
     }
 
     @GetMapping
@@ -93,8 +160,9 @@ public class StockTradeController {
     public StockTradeResponse update(AccountRef account, @PathVariable long id,
                                      @Valid @RequestBody EditStockTradeRequest req) {
         return toResponse(name(account), edits.update(account.id(), id, new StockTradeEditService.EditCommand(
-                req.shares().intValueExact(), req.amount(), req.tradedAtLocal(), req.tradeDate(), req.note(),
-                req.symbol(), req.type())));
+                req.shares() == null ? null : req.shares().intValueExact(), req.amount(), req.tradedAtLocal(),
+                req.tradeDate(), req.note(),
+                req.symbol(), req.type(), req.lotMode(), req.lotTakes())));
     }
 
     @DeleteMapping("/{id}")
@@ -121,6 +189,7 @@ public class StockTradeController {
                 t.getCreatedAt(), t.hasAuditLog(),
                 sale == null ? null : sale.soldCost(),
                 sale == null ? null : sale.realizedPnl(),
+                sale == null ? null : sale.mode(),
                 sale == null ? null : sale.lots().stream().map(StockTradeController::toSoldLot).toList(),
                 t.getType().isFromExercise() ? null : t.getOptionTradeId(),
                 t.getType().isFromExercise() ? t.getOptionTradeId() : null,

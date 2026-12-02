@@ -82,7 +82,7 @@ public class OptionTradeController {
         ContractKey contract = new ContractKey(req.symbol(), req.expirationDate(), req.strike(), req.optionType());
         return toResponse(name(account), exercises.exercise(account.id(),
                 new OptionExerciseService.ExerciseCommand(contract,
-                req.contracts().intValueExact(), req.exerciseDate(), req.exerciseFee(), req.note())));
+                req.contracts().intValueExact(), req.exerciseDate(), req.exerciseFee(), req.note(), req.lotTakes())));
     }
 
     /** FEAT-013 / FEAT-041: a short put or call is assigned (recorded at 16:00 New York of the assignment date). */
@@ -92,7 +92,8 @@ public class OptionTradeController {
         ContractKey contract = new ContractKey(req.symbol(), req.expirationDate(), req.strike(), req.optionType());
         return toResponse(name(account), assignments.assign(account.id(),
                 new OptionAssignmentService.AssignCommand(contract,
-                req.contracts().intValueExact(), req.assignmentDate(), req.assignmentFee(), req.note())));
+                req.contracts().intValueExact(), req.assignmentDate(), req.assignmentFee(), req.note(),
+                req.lotTakes())));
     }
 
     @PostMapping
@@ -243,7 +244,7 @@ public class OptionTradeController {
         Long stockTradeId = view.assignedLot() == null ? null : view.assignedLot().getId();
         java.math.BigDecimal fee = Money.of(view.trade().getAssignmentFee());
         ExerciseResponse call = view.buyLeg().map(a -> new ExerciseResponse(date, fee, a.premium().negate(),
-                a.shares(), a.purchaseAmount(), a.stockCost(), a.stockCostPerShare(), null, null, null, null, null,
+                a.shares(), a.purchaseAmount(), a.stockCost(), a.stockCostPerShare(), null, null, null, null, null, null,
                 stockTradeId)).orElse(null);
         if (call != null) {
             return call;
@@ -252,6 +253,7 @@ public class OptionTradeController {
         return view.sellLeg().map(a -> new ExerciseResponse(date, fee, a.premium().negate(), a.shares(), null,
                 null, null, a.saleAmount(), a.proceeds(), sale == null ? null : sale.soldCost(),
                 sale == null ? null : sale.realizedPnl(),
+                sale == null ? null : sale.mode(),
                 sale == null ? null : sale.lots().stream().map(StockTradeController::toSoldLot).toList(),
                 stockTradeId)).orElse(null);
     }
@@ -262,7 +264,7 @@ public class OptionTradeController {
         Long stockTradeId = view.assignedLot() == null ? null : view.assignedLot().getId();
         AssignmentResponse put = view.buyLeg().map(a -> new AssignmentResponse(date,
                 Money.of(view.trade().getAssignmentFee()), a.premium(), a.shares(), a.purchaseAmount(), a.stockCost(),
-                a.stockCostPerShare(), null, null, null, null, null, stockTradeId)).orElse(null);
+                a.stockCostPerShare(), null, null, null, null, null, null, stockTradeId)).orElse(null);
         if (put != null) {
             return put;
         }
@@ -271,6 +273,7 @@ public class OptionTradeController {
                 Money.of(view.trade().getAssignmentFee()), a.premium(), a.shares(), null, null, null,
                 a.saleAmount(), a.proceeds(), sale == null ? null : sale.soldCost(),
                 sale == null ? null : sale.realizedPnl(),
+                sale == null ? null : sale.mode(),
                 sale == null ? null : sale.lots().stream().map(StockTradeController::toSoldLot).toList(),
                 stockTradeId)).orElse(null);
     }

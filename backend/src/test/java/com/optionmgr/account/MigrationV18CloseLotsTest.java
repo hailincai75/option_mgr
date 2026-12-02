@@ -264,7 +264,8 @@ class MigrationV18CloseLotsTest {
             Map<String, List<Map<String, Object>>> rows = new LinkedHashMap<>();
             for (String table : jdbc.queryForList("SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name", String.class)) {
-                if (!table.equals("flyway_schema_history") && !table.equals("option_close_lot")) {
+                if (!table.equals("flyway_schema_history") && !table.equals("option_close_lot")
+                        && !table.equals("stock_sell_lot")) { // FEAT-054: newer than V16, rebuilt by V21
                     rows.put(table, jdbc.queryForList("SELECT * FROM \"" + table + "\""));
                 }
             }

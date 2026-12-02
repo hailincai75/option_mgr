@@ -1,6 +1,7 @@
 import { apiRequest } from './client'
 import type {
   CreateStockTradeRequest,
+  StockLotChoicesResponse,
   StockPositionsResponse,
   StockTrade,
   StockTradeListParams,
@@ -18,6 +19,12 @@ export const stockTradeQueryKeys = {
   lists: ['stock-trades', 'list'] as const,
   list: (params: StockTradeListParams) => ['stock-trades', 'list', params] as const,
   detail: (id: number) => ['stock-trades', id] as const,
+  /** FEAT-054: choices for a new outflow (sell / call assignment / put exercise). */
+  lotChoices: (symbol: string, tradedAtLocal: string) =>
+    ['stock-trades', 'lot-choices', symbol, tradedAtLocal] as const,
+  /** FEAT-054: choices for editing a sale; null time = the sale's current time. */
+  editLotChoices: (id: number, tradedAtLocal: string | null) =>
+    ['stock-trades', id, 'lot-choices', tradedAtLocal] as const,
 }
 
 export const stockPositionQueryKeys = {
@@ -76,4 +83,37 @@ export async function deleteStockTrade(id: number): Promise<void> {
 /** `GET /api/stock-positions` → 200 (every symbol with shares > 0, symbol ascending). */
 export function getStockPositions(signal?: AbortSignal): Promise<StockPositionsResponse> {
   return apiRequest<StockPositionsResponse>('/api/stock-positions', { signal })
+}
+
+/**
+ * `GET /api/stock-trades/lot-choices?symbol=&tradedAtLocal=` → 200 (FEAT-054): the stock lots a new
+ * outflow at that New York time can take (sale: its trade time; call assignment / put exercise:
+ * `<date>T16:00`), FIFO order.
+ */
+export function getStockLotChoices(
+  symbol: string,
+  tradedAtLocal: string,
+  signal?: AbortSignal,
+): Promise<StockLotChoicesResponse> {
+  const query = new URLSearchParams({ symbol, tradedAtLocal })
+  return apiRequest<StockLotChoicesResponse>(`/api/stock-trades/lot-choices?${query.toString()}`, {
+    signal,
+  })
+}
+
+/**
+ * `GET /api/stock-trades/{id}/lot-choices[?tradedAtLocal=]` → 200 (FEAT-054, Q301): the lots the
+ * edited sale can take at its current (or the given) time; `selectedShares` = its current choice.
+ */
+export function getStockTradeLotChoices(
+  id: number,
+  tradedAtLocal: string | null,
+  signal?: AbortSignal,
+): Promise<StockLotChoicesResponse> {
+  const query =
+    tradedAtLocal === null ? '' : `?${new URLSearchParams({ tradedAtLocal }).toString()}`
+  return apiRequest<StockLotChoicesResponse>(
+    `/api/stock-trades/${String(id)}/lot-choices${query}`,
+    { signal },
+  )
 }

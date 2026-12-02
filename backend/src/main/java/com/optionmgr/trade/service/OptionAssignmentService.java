@@ -60,11 +60,14 @@ public class OptionAssignmentService {
     private final CashLedgerService ledger;
     private final StockTradeService stocks;
     private final CoverageService coverage;
+    private final com.optionmgr.stock.service.StockSellLotStore sellLots;
     private final Clock clock;
 
     public OptionAssignmentService(OptionTradeRepository trades, OptionTradeService tradeService,
                                    StockTradeRepository stockTrades, CashLedgerService ledger,
-                                   StockTradeService stocks, CoverageService coverage, Clock clock) {
+                                   StockTradeService stocks, CoverageService coverage,
+                                   com.optionmgr.stock.service.StockSellLotStore sellLots, Clock clock) {
+        this.sellLots = sellLots;
         this.coverage = coverage;
         this.stocks = stocks;
         this.trades = trades;
@@ -79,13 +82,17 @@ public class OptionAssignmentService {
      * @param note optional; blank is stored as null
      */
     public record AssignCommand(ContractKey contract, int contracts, LocalDate assignmentDate, BigDecimal fee,
-                                String note) {
+                                String note, List<com.optionmgr.stock.domain.LotTake> selectedLots) {
+        public AssignCommand(ContractKey contract, int contracts, LocalDate assignmentDate, BigDecimal fee,
+                             String note) {
+            this(contract, contracts, assignmentDate, fee, note, null);
+        }
+
         public AssignCommand {
             Objects.requireNonNull(contract, "contract");
             Objects.requireNonNull(assignmentDate, "assignmentDate");
         }
     }
-
     /** Checks in the order of the API contract; any failure throws {@link ApiException} and nothing is saved. */
     @Transactional
     public OptionTradeService.TradeView assign(long accountId, AssignCommand cmd) {
@@ -182,13 +189,16 @@ public class OptionAssignmentService {
         OptionTradeService.rejectNonPositiveCost(costs, "补录");
 
         // 8. shares (Q75, Q15): the delivered shares are sold at (assignment time, new stock record id)
+        List<com.optionmgr.stock.domain.LotTake> selected = cmd.selectedLots();
         StockRecord pending = new StockRecord(StockRecord.NOT_YET_ENTERED, StockTradeType.ASSIGN_SELL, at,
-                terms.shares(), terms.proceeds(), null);
-        stocks.checkHoldings(accountId, contract.symbol(), records -> {
+                terms.shares(), terms.proceeds(), null, selected,
+                selected == null ? com.optionmgr.stock.domain.LotMode.FIFO : com.optionmgr.stock.domain.LotMode.SPECIFIED);
+        com.optionmgr.stock.domain.SaleMatch delivered = stocks.checkHoldings(accountId, contract.symbol(), records -> {
             List<StockRecord> all = new ArrayList<>(records);
             all.add(pending);
             return all;
-        }, StockRecord.NOT_YET_ENTERED, "补录", s -> StockMessages.assignmentExceedsHolding(contract.symbol(), s));
+        }, StockRecord.NOT_YET_ENTERED, "补录", s -> StockMessages.assignmentExceedsHolding(contract.symbol(), s))
+                .step(StockRecord.NOT_YET_ENTERED).flatMap(com.optionmgr.stock.domain.StockReplay.Step::sale).orElseThrow();
 
         // FEAT-039 (rule 4): delivering the shares must leave the CHECKED short calls covered (a legacy lot's
         // assignment can take shares that cover other calls)
@@ -217,8 +227,10 @@ public class OptionAssignmentService {
         ledger.append(new NewLedgerEntry(accountId, at, CashSourceType.OPTION_ASSIGN, assignment.getId(),
                 terms.cashChange(), terms.frozenChange(),
                 CallAssignmentTerms.describe(contract, cmd.contracts(), multiplier), note));
-        stockTrades.save(StockTradeEntity.assignedSale(accountId, contract.symbol(), terms.shares(),
+        StockTradeEntity sale = stockTrades.save(StockTradeEntity.assignedSale(accountId, contract.symbol(), terms.shares(),
                 terms.proceeds(), at, assignment.getId(), now));
+        stockTrades.flush();
+        sellLots.replace(accountId, sale.getId(), delivered.mode(), delivered.takes()); // FEAT-054
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         stockTrades.flush();

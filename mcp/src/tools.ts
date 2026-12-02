@@ -1,0 +1,304 @@
+/**
+ * 4 个工具的处理逻辑（与 MCP 协议无关，便于单元测试）。
+ * 只把工具参数转成现有 REST 接口请求、把结果原样返回；不做业务计算或业务校验（FEAT-053 规则 1）。
+ */
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { BackendClient, BackendResult } from "./backend.js";
+
+export type OptionType = "CALL" | "PUT";
+
+export interface ListPositionsArgs {
+  accountId: number;
+  symbol?: string | undefined;
+}
+
+export interface RecordOpenArgs {
+  accountId: number;
+  symbol: string;
+  expirationDate: string;
+  strike: string;
+  optionType: OptionType;
+  action: "STO" | "BTO";
+  contracts: number;
+  netAmount: string;
+  tradedAtLocal: string;
+  multiplier?: number | undefined;
+  note?: string | undefined;
+  allowDuplicate?: boolean | undefined;
+}
+
+export interface RecordCloseArgs {
+  accountId: number;
+  symbol: string;
+  expirationDate: string;
+  strike: string;
+  optionType: OptionType;
+  action: "BTC" | "STC";
+  contracts?: number | undefined;
+  lotTradeIds?: number[] | undefined;
+  netAmount: string;
+  tradedAtLocal: string;
+  note?: string | undefined;
+  allowDuplicate?: boolean | undefined;
+}
+
+// ---------------------------------------------------------------- 结果构造
+
+function jsonText(value: unknown): string {
+  return JSON.stringify(value, null, 2);
+}
+
+export function success(data: unknown): CallToolResult {
+  return { content: [{ type: "text", text: jsonText(data) }] };
+}
+
+export function failureText(message: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: message }] };
+}
+
+export function unreachableMessage(baseUrl: string, timedOut: boolean): string {
+  return timedOut
+    ? `Option Manager 后端没有响应（${baseUrl} 超时），请确认后端正在运行（start.cmd）后重试`
+    : `Option Manager 后端没有运行（${baseUrl} 连不上），请先运行 start.cmd`;
+}
+
+/** 非成功的后端结果 → 工具失败结果；后端的 HTTP 状态、code、message、details 原样带出（规则 4） */
+export function failureFromBackend(baseUrl: string, result: Exclude<BackendResult, { kind: "ok" }>): CallToolResult {
+  switch (result.kind) {
+    case "unreachable":
+      return failureText(unreachableMessage(baseUrl, result.timedOut));
+    case "unexpected":
+      return failureText(
+        `后端返回了意外的响应（HTTP ${result.status}，不是 JSON${result.contentType ? `，Content-Type: ${result.contentType}` : ""}）。` +
+          `请确认 ${baseUrl} 上运行的是 Option Manager 后端`,
+      );
+    case "httpError": {
+      const body = isRecord(result.body) ? result.body : { body: result.body };
+      const payload: Record<string, unknown> = { httpStatus: result.status, ...body };
+      if (result.status >= 500) payload["hint"] = `后端返回了意外的响应（HTTP ${result.status}），请查看后端日志`;
+      return { isError: true, content: [{ type: "text", text: jsonText(payload) }] };
+    }
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// ---------------------------------------------------------------- list_accounts
+
+export async function listAccounts(client: BackendClient): Promise<CallToolResult> {
+  const result = await client.request({ method: "GET", path: "/api/accounts" });
+  if (result.kind !== "ok") return failureFromBackend(client.baseUrl, result);
+  if (!Array.isArray(result.data)) return unexpectedShape(client.baseUrl);
+  const accounts = result.data.filter(isRecord).map((a) => ({ id: a["id"], name: a["name"] }));
+  return success(accounts);
+}
+
+// ---------------------------------------------------------------- list_option_positions
+
+const POSITION_FIELDS = [
+  "symbol",
+  "expirationDate",
+  "strike",
+  "optionType",
+  "contractLabel",
+  "multiplier",
+  "direction",
+  "contracts",
+  "closeAction",
+  "closable",
+  "allowedCloseContracts",
+  "openingNetTotal",
+  "frozenCash",
+  "dte",
+  "expirationStatus",
+  "daysPastExpiration",
+  "remainingTradingDays",
+  "expiresOnAdhocClosure",
+] as const;
+
+const LOT_FIELDS = [
+  "tradeId",
+  "action",
+  "tradedAtLocal",
+  "remainingContracts",
+  "remainingNetAmount",
+  "remainingFrozen",
+  "closeDefault",
+  "note",
+] as const;
+
+function pick(source: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (field in source) out[field] = source[field];
+  }
+  return out;
+}
+
+export async function listOptionPositions(client: BackendClient, args: ListPositionsArgs): Promise<CallToolResult> {
+  const result = await client.request({ method: "GET", path: "/api/option-positions", accountId: args.accountId });
+  if (result.kind !== "ok") return failureFromBackend(client.baseUrl, result);
+  if (!isRecord(result.data) || !Array.isArray(result.data["positions"])) return unexpectedShape(client.baseUrl);
+
+  const wanted = args.symbol?.trim().toUpperCase();
+  const positions = result.data["positions"]
+    .filter(isRecord)
+    .filter((p) => !wanted || (typeof p["symbol"] === "string" && p["symbol"].toUpperCase() === wanted))
+    .map((p) => {
+      const row = pick(p, POSITION_FIELDS);
+      const lots = Array.isArray(p["lots"]) ? p["lots"].filter(isRecord).map((lot) => pick(lot, LOT_FIELDS)) : [];
+      return { ...row, lots };
+    });
+  return success(positions);
+}
+
+function unexpectedShape(baseUrl: string): CallToolResult {
+  return failureText(`后端返回了意外的响应（结构不符合约定）。请确认 ${baseUrl} 上运行的是 Option Manager 后端`);
+}
+
+// ---------------------------------------------------------------- 防重复（Q289）
+
+interface DuplicateQuery {
+  accountId: number;
+  symbol: string;
+  expirationDate: string;
+  strike: string;
+  optionType: OptionType;
+  action: string;
+  contracts: number | undefined;
+  netAmount: string;
+  tradedAtLocal: string;
+}
+
+const LOCAL_MINUTE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/;
+const MAX_PAGES = 20;
+
+/** 去掉正号、前导 0、小数末尾 0，便于比较 "120.3" 与 "120.30"；不是普通小数时返回 null（交给后端校验） */
+export function canonicalDecimal(value: string): string | null {
+  const m = /^\+?(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!m) return null;
+  const intPart = (m[1] ?? "").replace(/^0+(?=\d)/, "");
+  const fracPart = (m[2] ?? "").replace(/0+$/, "");
+  return fracPart === "" ? intPart : `${intPart}.${fracPart}`;
+}
+
+type DuplicateCheck =
+  | { kind: "none" }
+  | { kind: "found"; trades: Record<string, unknown>[] }
+  | { kind: "failed"; result: CallToolResult };
+
+/**
+ * 用交易列表接口查同账户、同合约、同方向、同张数、同净额、成交时间在同一分钟的已有记录。
+ * 参数本身不合法（后端会拒绝）时跳过检查，让写接口返回后端自己的错误。
+ */
+async function findDuplicates(client: BackendClient, q: DuplicateQuery): Promise<DuplicateCheck> {
+  const minute = LOCAL_MINUTE.exec(q.tradedAtLocal.trim());
+  const net = canonicalDecimal(q.netAmount);
+  if (!minute || net === null) return { kind: "none" };
+  const date = minute[1] ?? "";
+  const minuteKey = `${date}T${minute[2] ?? ""}`;
+
+  const found: Record<string, unknown>[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const result = await client.request({
+      method: "GET",
+      path: "/api/option-trades",
+      accountId: q.accountId,
+      query: {
+        symbol: q.symbol,
+        expirationDate: q.expirationDate,
+        strike: q.strike,
+        optionType: q.optionType,
+        action: q.action,
+        startDate: date,
+        endDate: date,
+        page,
+        size: 100,
+      },
+    });
+    if (result.kind === "unreachable") return { kind: "failed", result: failureFromBackend(client.baseUrl, result) };
+    if (result.kind !== "ok" || !isRecord(result.data) || !Array.isArray(result.data["items"])) return { kind: "none" };
+
+    for (const item of result.data["items"].filter(isRecord)) {
+      const local = typeof item["tradedAtLocal"] === "string" ? item["tradedAtLocal"] : "";
+      const itemNet = typeof item["netAmount"] === "string" ? canonicalDecimal(item["netAmount"]) : null;
+      const sameContracts = q.contracts === undefined || item["contracts"] === q.contracts;
+      if (local.startsWith(minuteKey) && itemNet === net && sameContracts && item["action"] === q.action) {
+        found.push(item);
+      }
+    }
+    const totalPages = typeof result.data["totalPages"] === "number" ? result.data["totalPages"] : 0;
+    if (page >= totalPages) break;
+  }
+  return found.length > 0 ? { kind: "found", trades: found } : { kind: "none" };
+}
+
+function duplicateFailure(trades: Record<string, unknown>[]): CallToolResult {
+  const ids = trades.map((t) => t["id"]);
+  const first = trades[0] ?? {};
+  const summary =
+    `${String(first["tradedAtLocal"] ?? "")} ${String(first["action"] ?? "")} ${String(first["contracts"] ?? "")} 张 ` +
+    `${String(first["contractLabel"] ?? "")}，净额 ${String(first["netAmount"] ?? "")}`;
+  const payload = {
+    code: "DUPLICATE_SUSPECTED",
+    message:
+      `疑似重复录入：本账户已有相同的记录（交易 id ${ids.join("、")}：${summary}），本次没有录入。` +
+      `请先向用户确认；如果确实是另一笔相同的交易，加参数 allowDuplicate: true 再调用。`,
+    existingTradeIds: ids,
+    existingTrades: trades,
+  };
+  return { isError: true, content: [{ type: "text", text: jsonText(payload) }] };
+}
+
+// ---------------------------------------------------------------- record_option_open / record_option_close
+
+export async function recordOptionOpen(client: BackendClient, args: RecordOpenArgs): Promise<CallToolResult> {
+  if (!args.allowDuplicate) {
+    const dup = await findDuplicates(client, { ...args, contracts: args.contracts });
+    if (dup.kind === "failed") return dup.result;
+    if (dup.kind === "found") return duplicateFailure(dup.trades);
+  }
+  const body: Record<string, unknown> = {
+    symbol: args.symbol,
+    expirationDate: args.expirationDate,
+    strike: args.strike,
+    optionType: args.optionType,
+    action: args.action,
+    contracts: args.contracts,
+    netAmount: args.netAmount,
+    tradedAtLocal: args.tradedAtLocal,
+  };
+  if (args.multiplier !== undefined) body["multiplier"] = args.multiplier;
+  if (args.note !== undefined) body["note"] = args.note;
+  const result = await client.request({ method: "POST", path: "/api/option-trades", accountId: args.accountId, body });
+  return result.kind === "ok" ? success(result.data) : failureFromBackend(client.baseUrl, result);
+}
+
+export async function recordOptionClose(client: BackendClient, args: RecordCloseArgs): Promise<CallToolResult> {
+  if (!args.allowDuplicate) {
+    const dup = await findDuplicates(client, { ...args, contracts: args.contracts });
+    if (dup.kind === "failed") return dup.result;
+    if (dup.kind === "found") return duplicateFailure(dup.trades);
+  }
+  const body: Record<string, unknown> = {
+    symbol: args.symbol,
+    expirationDate: args.expirationDate,
+    strike: args.strike,
+    optionType: args.optionType,
+    action: args.action,
+    netAmount: args.netAmount,
+    tradedAtLocal: args.tradedAtLocal,
+  };
+  if (args.contracts !== undefined) body["contracts"] = args.contracts;
+  if (args.lotTradeIds !== undefined) body["lotTradeIds"] = args.lotTradeIds;
+  if (args.note !== undefined) body["note"] = args.note;
+  const result = await client.request({
+    method: "POST",
+    path: "/api/option-trades/closes",
+    accountId: args.accountId,
+    body,
+  });
+  return result.kind === "ok" ? success(result.data) : failureFromBackend(client.baseUrl, result);
+}

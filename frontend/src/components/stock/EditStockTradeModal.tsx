@@ -1,9 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Descriptions, Form, Input, Modal, Space, Typography } from 'antd'
 import { useState } from 'react'
-import { updateStockTrade } from '../../api/stockTrades'
-import type { StockTrade } from '../../api/types'
-import { toLocalDateTimeInputNY } from '../../utils/format'
+import { useAccountQuery } from '../../account/useAccountQuery'
+import {
+  getStockTradeLotChoices,
+  stockTradeQueryKeys,
+  updateStockTrade,
+} from '../../api/stockTrades'
+import type { StockLotMode, StockTrade, UpdateStockTradeRequest } from '../../api/types'
+import { formatInteger, toLocalDateTimeInputNY } from '../../utils/format'
 import { NOTE_MAX_LENGTH, validateNote, validateTradedAt } from '../trade/openTradeValidation'
 import {
   applySubmitError,
@@ -12,6 +17,15 @@ import {
   type SubmitError,
 } from '../trade/tradeFormSupport'
 import { stockAmountLabel, stockTypeLabel, TRANSFER_IN_DATE_HINT } from './stockLabels'
+import { StockLotPicker } from './StockLotPicker'
+import {
+  completeLocalDateTime,
+  hasInvalidLotInput,
+  inputsFromChoices,
+  lotSharesTotal,
+  selectedLotsFrom,
+  type LotShareInputs,
+} from './stockLots'
 import {
   normalizeStockAmount,
   validateShares,
@@ -45,6 +59,9 @@ interface EditStockTradeModalProps {
  * symbol and type are read-only (delete and re-enter instead). `PUT /api/stock-trades/{id}`
  * replaces every editable field, so all of them are always sent; symbol / type are never sent.
  * Rejections (incl. 没有修改) are shown verbatim, the dialog stays open with the input kept.
+ * FEAT-054 (Q301): a 卖出 also shows "扣除批次" from `GET /api/stock-trades/{id}/lot-choices`
+ * (refetched for a changed time), defaulting to the saved mode and per-lot shares; `lotMode` is
+ * always sent for a sale (FIFO: with shares; 指定批次: with `selectedLots`, shares left out).
  */
 export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps) {
   const [form] = Form.useForm<EditStockTradeValues>()
@@ -52,17 +69,50 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
   const { message } = App.useApp()
   const [submitError, setSubmitError] = useState<SubmitError | null>(null)
   const isTransfer = trade.type === 'TRANSFER_IN'
+  const isSale = trade.type === 'SELL'
+  // Seconds kept when not zero, so an unchanged time is submitted unchanged.
+  const initialTime = toLocalDateTimeInputNY(trade.tradedAt)
+
+  // FEAT-054: the sale's lot choices at the form's time (null = its current time).
+  const watchedTime: unknown = Form.useWatch('tradedAtLocal', form)
+  const complete = completeLocalDateTime(watchedTime)
+  const choicesTime = complete !== null && complete !== initialTime ? complete : null
+  const choicesQuery = useAccountQuery({
+    queryKey: stockTradeQueryKeys.editLotChoices(trade.id, choicesTime),
+    queryFn: ({ signal }) => getStockTradeLotChoices(trade.id, choicesTime, signal),
+    enabled: isSale,
+    keepPrevious: true,
+  })
+  const choices = isSale ? choicesQuery.data?.lots : undefined
+  // null = untouched → the saved mode / shares from the backend.
+  const [pickedMode, setPickedMode] = useState<StockLotMode | null>(null)
+  const [pickedInputs, setPickedInputs] = useState<LotShareInputs | null>(null)
+  const lotMode: StockLotMode =
+    pickedMode ?? choicesQuery.data?.lotMode ?? trade.lotMode ?? 'FIFO'
+  const lotInputs: LotShareInputs = pickedInputs ?? inputsFromChoices(choices ?? [])
+  const specified = isSale && lotMode === 'SPECIFIED'
+  const selectedLots = selectedLotsFrom(choices ?? [], lotInputs)
+  const selectedTotal = lotSharesTotal(selectedLots)
+  const lotsBlocked =
+    specified &&
+    (choices === undefined || selectedTotal === 0 || hasInvalidLotInput(choices, lotInputs))
+
+  const toRequest = (values: EditStockTradeValues): UpdateStockTradeRequest => {
+    const common = {
+      amount: normalizeStockAmount(values.amount),
+      ...(isTransfer ? { tradeDate: values.tradeDate } : { tradedAtLocal: values.tradedAtLocal }),
+      note: values.note.trim() === '' ? null : values.note,
+    }
+    if (specified) return { lotMode: 'SPECIFIED', selectedLots, ...common }
+    return {
+      ...(isSale ? { lotMode: 'FIFO' as const } : {}),
+      shares: Number(values.shares.trim()),
+      ...common,
+    }
+  }
 
   const mutation = useMutation({
-    mutationFn: (values: EditStockTradeValues) =>
-      updateStockTrade(trade.id, {
-        shares: Number(values.shares.trim()),
-        amount: normalizeStockAmount(values.amount),
-        ...(isTransfer
-          ? { tradeDate: values.tradeDate }
-          : { tradedAtLocal: values.tradedAtLocal }),
-        note: values.note.trim() === '' ? null : values.note,
-      }),
+    mutationFn: (values: EditStockTradeValues) => updateStockTrade(trade.id, toRequest(values)),
     onSuccess: async () => {
       void message.success('股票交易已修改')
       await refreshAfterChange(queryClient)
@@ -83,7 +133,7 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
       title={`修改股票交易 #${String(trade.id)}`}
       onCancel={onDone}
       footer={null}
-      width={600}
+      width={isSale ? 760 : 600}
       mask={{ closable: false }}
       data-testid="stock-edit-modal"
     >
@@ -105,8 +155,7 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
           initialValues={{
             shares: String(trade.shares),
             amount: trade.amount,
-            // Seconds kept when not zero, so an unchanged time is submitted unchanged.
-            tradedAtLocal: toLocalDateTimeInputNY(trade.tradedAt),
+            tradedAtLocal: initialTime,
             tradeDate: trade.tradeDate ?? '',
             note: trade.note ?? '',
           }}
@@ -116,9 +165,17 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
           }}
           data-testid="stock-edit-form"
         >
-          <Form.Item label="股数" name="shares" required rules={[toRule(validateShares)]}>
-            <Input inputMode="numeric" autoComplete="off" data-testid="stock-edit-shares" />
-          </Form.Item>
+          {specified ? (
+            <Form.Item label="股数" extra="指定批次时股数 = 各批次扣除股数之和">
+              <strong data-testid="stock-edit-shares-total">
+                合计 {formatInteger(selectedTotal)} 股
+              </strong>
+            </Form.Item>
+          ) : (
+            <Form.Item label="股数" name="shares" required rules={[toRule(validateShares)]}>
+              <Input inputMode="numeric" autoComplete="off" data-testid="stock-edit-shares" />
+            </Form.Item>
+          )}
           <Form.Item
             label={
               <span data-testid="stock-edit-amount-label">{stockAmountLabel(trade.type)}</span>
@@ -149,6 +206,25 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
               <Input type="datetime-local" step={1} data-testid="stock-edit-time" />
             </Form.Item>
           )}
+          {isSale && (
+            <Form.Item>
+              <StockLotPicker
+                testIdPrefix="stock-edit"
+                mode={lotMode}
+                onModeChange={setPickedMode}
+                inputs={lotInputs}
+                onInputChange={(tradeId, value) => {
+                  setPickedInputs({ ...lotInputs, [tradeId]: value })
+                }}
+                lots={choices}
+                loading={choicesQuery.isFetching}
+                error={choicesQuery.error}
+                onRetry={() => {
+                  void choicesQuery.refetch()
+                }}
+              />
+            </Form.Item>
+          )}
           <Form.Item label="备注" name="note" rules={[toRule(validateNote)]}>
             <Input.TextArea
               rows={2}
@@ -176,6 +252,7 @@ export function EditStockTradeModal({ trade, onDone }: EditStockTradeModalProps)
               type="primary"
               htmlType="submit"
               loading={mutation.isPending}
+              disabled={lotsBlocked}
               data-testid="stock-edit-submit"
             >
               保存修改

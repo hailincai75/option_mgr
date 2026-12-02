@@ -85,6 +85,7 @@ public class OptionTradeService {
     private final OptionTradeRepository trades;
     private final CashLedgerService ledger;
     private final StockTradeRepository stockTrades;
+    private final com.optionmgr.stock.service.StockSellLotStore sellLots;
     private final CoverageService coverage;
     private final TradingCalendarService calendar;
     private final CloseLotStore closeLots;
@@ -92,6 +93,7 @@ public class OptionTradeService {
 
     public OptionTradeService(OptionTradeRepository trades, CashLedgerService ledger, StockTradeRepository stockTrades,
                               CoverageService coverage, TradingCalendarService calendar, CloseLotStore closeLots,
+                              com.optionmgr.stock.service.StockSellLotStore sellLots,
                               Clock clock) {
         this.closeLots = closeLots;
         this.calendar = calendar;
@@ -99,6 +101,7 @@ public class OptionTradeService {
         this.trades = trades;
         this.ledger = ledger;
         this.stockTrades = stockTrades;
+        this.sellLots = sellLots;
         this.clock = clock;
     }
 
@@ -444,9 +447,9 @@ public class OptionTradeService {
             StockTradeEntity lot = lots.get(t.getId());
             SaleMatch sale = null;
             if (lot != null && lot.getType().isSale()) {
-                sale = stockHistories.computeIfAbsent(lot.getSymbol(), s -> StockReplay.replay(
+                sale = stockHistories.computeIfAbsent(lot.getSymbol(), s -> StockReplay.replay(sellLots.records(
                                 stockTrades.findByAccountIdAndSymbolOrderByTradedAtAscIdAsc(accountId, s).stream()
-                                        .map(StockTradeEntity::toRecord).toList()))
+                                        .toList())))
                         .step(lot.getId()).flatMap(StockReplay.Step::sale).orElse(null);
             }
             out.add(new TradeView(t, e, match, lot, sale));

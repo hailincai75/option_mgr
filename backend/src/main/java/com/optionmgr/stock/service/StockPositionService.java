@@ -16,8 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class StockPositionService {
 
     private final StockTradeRepository trades;
+    private final StockSellLotStore sellLots;
 
-    public StockPositionService(StockTradeRepository trades) {
+    public StockPositionService(StockTradeRepository trades, StockSellLotStore sellLots) {
+        this.sellLots = sellLots;
         this.trades = trades;
     }
 
@@ -25,8 +27,11 @@ public class StockPositionService {
     @Transactional(readOnly = true)
     public List<StockPosition> currentPositions(long accountId) {
         Map<String, List<com.optionmgr.stock.domain.StockRecord>> bySymbol = new LinkedHashMap<>();
-        for (StockTradeEntity t : trades.findByAccountIdOrderByTradedAtAscIdAsc(accountId)) {
-            bySymbol.computeIfAbsent(t.getSymbol(), s -> new ArrayList<>()).add(t.toRecord());
+        List<StockTradeEntity> all = trades.findByAccountIdOrderByTradedAtAscIdAsc(accountId);
+        Map<Long, String> symbols = new java.util.HashMap<>();
+        all.forEach(t -> symbols.put(t.getId(), t.getSymbol()));
+        for (com.optionmgr.stock.domain.StockRecord r : sellLots.records(all)) { // FEAT-054: stored lots
+            bySymbol.computeIfAbsent(symbols.get(r.id()), s -> new ArrayList<>()).add(r);
         }
         List<StockPosition> positions = new ArrayList<>();
         bySymbol.forEach((symbol, records) -> {

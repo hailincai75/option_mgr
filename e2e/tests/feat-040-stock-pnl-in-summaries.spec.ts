@@ -748,17 +748,29 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expectNoReload(page)
   })
 
-  test('AC13 删除被用到的转入 S1：S6 改为只用 S4，−1,125.49、+74.51，合计 +141.18；展开只剩买入批次', async ({ page }) => {
+  test('AC13 删除被用到的转入 S1（FEAT-054 Q296）：被拒，对话框显示原因；已平仓仍 +141.51、S6 +74.84、展开仍是转入 + 买入', async ({ page }) => {
+    // old (before FEAT-054): S1 deleted, S6 re-matched to S4 only, −1,125.49, +74.51, total +141.18
     await scenarioM()
     const c = new ClosedUi(page)
+    const s = new StockPage(page)
     await page.goto('/')
     await markNoReload(page)
-    await new StockPage(page).remove(1)
+    await page.getByTestId('nav-stocks').click()
+    await expect(s.row(1)).toBeVisible()
+    await s.row(1).getByTestId('stock-delete').click()
+    const d = s.dialog('stock-delete-modal')
+    await d.getByTestId('stock-delete-confirm').click()
+    await expect(d.getByTestId('stock-delete-error')).toHaveText('删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除')
+    await d.getByTestId('stock-delete-cancel').click()
+    await expect(s.row(1)).toBeVisible()
     await page.getByTestId('nav-closed').click()
-    await c.expect(['O4', 'S7', 'S6', 'S3', 'O2'], 5, '+141.18')
-    await expect(c.row('S6').getByTestId('closed-cell-opening-net')).toHaveText(`${MINUS}1,125.49`)
-    await expect(c.row('S6').getByTestId('closed-cell-pnl')).toHaveText('+74.51')
-    expect(await c.soldLots('S6')).toEqual([`4 | 2026-11-03 10:00 | 买入 | 150 股 | ${MINUS}1,125.49`])
+    await c.expect(['O4', 'S7', 'S6', 'S3', 'O2'], 5, '+141.51')
+    await expect(c.row('S6').getByTestId('closed-cell-opening-net')).toHaveText(`${MINUS}1,125.16`)
+    await expect(c.row('S6').getByTestId('closed-cell-pnl')).toHaveText('+74.84')
+    expect(await c.soldLots('S6')).toEqual([
+      `1 | 2026-10-01 | 转入 | 100 股 | ${MINUS}750.00`,
+      `4 | 2026-11-03 10:00 | 买入 | 50 股 | ${MINUS}375.16`,
+    ])
     await expectNoReload(page)
   })
 

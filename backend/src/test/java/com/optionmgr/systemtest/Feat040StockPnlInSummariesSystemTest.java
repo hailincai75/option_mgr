@@ -878,18 +878,22 @@ class Feat040StockPnlInSummariesSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("AC13 删除被用到的转入 S1：S6 改为只用 S4，−1,125.49、+74.51；合计 +141.18")
+    @DisplayName("AC13 删除被用到的转入 S1（FEAT-054 Q296）：S6 保存了 S1 → 422 STOCK_LOTS_INVALID；已平仓、汇总、首页不变（+141.51）")
     void ac13DeleteUsedLot() {
         scenarioM();
-        deleteStock("S1");
+        String closedBefore = closed("size=100").toString();
+        // old (before FEAT-054): 204, S6 re-matched to S4 only, −1,125.49, +74.51, total +141.18
+        Resp r = exchange(HttpMethod.DELETE, STOCKS + "/" + stockIds.get("S1"), null, MediaType.APPLICATION_JSON);
+        assertErrorShape(r, 422, "STOCK_LOTS_INVALID", STOCKS + "/" + stockIds.get("S1"));
+        assertThat(r.body().get("message").asText())
+                .isEqualTo("删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除");
+        assertThat(closed("size=100").toString()).isEqualTo(closedBefore);
         JsonNode b = closed("");
         assertThat(line(row(b, "S6"))).isEqualTo(
-                "S6 STOCK 2026-11-05T10:00:00 IXQZ null SELL null 150 -1125.49 7.5033 1200.00 8.0000 74.51");
-        assertThat(row(b, "S6").get("soldLots")).hasSize(1);
-        assertThat(row(b, "S6").get("soldLots").get(0).get("tradeId").asLong()).isEqualTo(stockIds.get("S4"));
-        assertThat(b.get("filteredRealizedPnlTotal").asText()).isEqualTo("141.18");
-        assertThat(totals(sum(""))).isEqualTo("5 141.18 | 2 20.00 | 3 121.18");
-        assertThat(pnl(dash().get("realizedPnl"))).isEqualTo("141.18 (5)");
+                "S6 STOCK 2026-11-05T10:00:00 IXQZ null SELL null 150 -1125.16 7.5011 1200.00 8.0000 74.84");
+        assertThat(b.get("filteredRealizedPnlTotal").asText()).isEqualTo("141.51");
+        assertThat(totals(sum(""))).isEqualTo("5 141.51 | 2 20.00 | 3 121.51");
+        assertThat(pnl(dash().get("realizedPnl"))).isEqualTo("141.51 (5)");
     }
 
     @Test

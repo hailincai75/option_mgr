@@ -11,7 +11,10 @@ import {
   formatMoney,
 } from '../../utils/format'
 import { NOTE_MAX_LENGTH, validateNote } from '../trade/openTradeValidation'
-import { SoldLotTable } from '../stock/SoldLotTable'
+import { SoldLotsTitle, SoldLotTable } from '../stock/SoldLotTable'
+import { StockLotPicker } from '../stock/StockLotPicker'
+import { useOutflowLotSelection } from '../stock/useStockLotSelection'
+import { outflowTimeForDate } from '../stock/stockLots'
 import { CoveredLotTable } from '../trade/TradeConfirmation'
 import {
   applySubmitError,
@@ -46,7 +49,7 @@ const PUT_EXPLANATION =
 
 /** FEAT-041: call wording (requirement 页面与交互, Q8 provisional rule). */
 const CALL_EXPLANATION =
-  '按行权价按 FIFO 交出股票；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。'
+  '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。'
 
 function SignedMoney({ value, testId }: { value: string | null; testId: string }) {
   if (value === null) return <span data-testid={testId}>{EMPTY_VALUE}</span>
@@ -181,7 +184,13 @@ function AssignResult({ trade, onDone }: { trade: OptionTrade; onDone: () => voi
       )}
       {isCall && assignment?.soldLots != null && (
         <div data-testid="assign-result-sold-lots">
-          <div style={{ margin: '0 0 4px' }}>交出的股票批次（FIFO）</div>
+          <div style={{ margin: '0 0 4px' }}>
+            <SoldLotsTitle
+              title="交出的股票批次"
+              mode={assignment.lotMode}
+              testId="assign-result-sold-lot-mode"
+            />
+          </div>
           <SoldLotTable lots={assignment.soldLots} />
         </div>
       )}
@@ -215,6 +224,14 @@ export function AssignPositionModal({ position, onDone }: AssignPositionModalPro
   const [saved, setSaved] = useState<OptionTrade | null>(null)
   const choices = position.assignChoices
   const isCall = isCallAssignment(position)
+  // FEAT-054: a short call delivers shares; their lots can be chosen (choices at <date>T16:00).
+  const deliversShares = isCall
+  const watchedDate: unknown = Form.useWatch('assignmentDate', form)
+  const watchedContracts: unknown = Form.useWatch('contracts', form)
+  const lotTime = deliversShares ? outflowTimeForDate(watchedDate) : null
+  const lotSelection = useOutflowLotSelection(deliversShares ? position.symbol : null, lotTime)
+  const requiredShares =
+    choices.find((choice) => choice.contracts === watchedContracts)?.shares ?? null
 
   const mutation = useMutation({
     mutationFn: (values: AssignFormValues) =>
@@ -226,6 +243,9 @@ export function AssignPositionModal({ position, onDone }: AssignPositionModalPro
         contracts: values.contracts ?? 0,
         assignmentDate: values.assignmentDate.trim(),
         assignmentFee: assignmentFeeForRequest(values.assignmentFee),
+        ...(deliversShares && lotSelection.selectedLots !== undefined
+          ? { selectedLots: lotSelection.selectedLots }
+          : {}),
         note: values.note.trim() === '' ? null : values.note,
       }),
     onSuccess: async (trade) => {
@@ -348,6 +368,17 @@ export function AssignPositionModal({ position, onDone }: AssignPositionModalPro
                 data-testid="assign-fee"
               />
             </Form.Item>
+            {deliversShares && (
+              <Form.Item>
+                <StockLotPicker
+                  testIdPrefix="assign"
+                  {...lotSelection.pickerProps}
+                  waitingText={lotTime === null ? '填写指派日期后显示可扣批次' : null}
+                  requiredShares={requiredShares}
+                  showTotal
+                />
+              </Form.Item>
+            )}
             <Form.Item label="备注" name="note" rules={[toRule(validateNote)]}>
               <Input.TextArea
                 rows={2}
@@ -378,6 +409,7 @@ export function AssignPositionModal({ position, onDone }: AssignPositionModalPro
                 type="primary"
                 htmlType="submit"
                 loading={mutation.isPending}
+                disabled={lotSelection.blocked}
                 data-testid="assign-submit"
               >
                 确认被指派

@@ -7,6 +7,8 @@ backend/out/
 # Frontend / e2e
 node_modules/
 frontend/dist/
+mcp/dist/
+mcp/node_modules/
 e2e/test-results/
 e2e/playwright-report/
 

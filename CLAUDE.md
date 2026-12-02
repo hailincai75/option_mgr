@@ -23,6 +23,12 @@
 - 测试：Vitest + React Testing Library
 - 开发时 Vite proxy 把 `/api` 转发到 `http://localhost:8080`
 
+
+
+### MCP server（`mcp/`，FEAT-053，Q285）
+- Node + TypeScript，官方 `@modelcontextprotocol/sdk`，stdio 传输，不开端口
+- 只做现有 REST API 的薄包装，不做业务计算；后端地址 `OPTIONMGR_API_URL`（默认 `http://localhost:8080`，只允许 localhost）
+
 ### 系统测试（QA）
 - 后端集成测试：`backend/src/test/java/com/optionmgr/systemtest/`
 - 端到端测试：Playwright，放在 `e2e/`
@@ -36,12 +42,14 @@
 | 前端运行 | `cd frontend && npm run dev`（端口 5173） |
 | 前端检查 | `cd frontend && npm run lint && npm run typecheck && npm test` |
 | E2E | `cd e2e && npx playwright test`（需前后端都在运行） |
+| MCP 构建 / 测试 | `cd mcp && npm install && npm run build`；`npm run typecheck && npm test` |
 
 ## 目录约定
 ```
 backend/                   Spring Boot 工程，包名根 com.optionmgr（backend-dev 负责）
 frontend/                  React 工程（frontend-dev 负责）
 e2e/                       Playwright 端到端测试（qa 负责）
+mcp/                       本机 MCP server，包装现有 API 供其他 Claude Code 项目录入交易（backend-dev 负责）
 docs/backlog.md            PM 维护的需求列表、优先级、待定问题
 docs/decisions.md          已由用户确认的问题（Q 编号），PM 追加
 docs/requirements/         PM 写：FEAT-XXX-<short-name>.md（一功能一文件）
@@ -55,7 +63,7 @@ docs/bugs/                 QA 写：BUG-XXX-<short-name>.md，标明 backend / f
 | Agent | 负责 | 可以修改 |
 |-------|------|---------|
 | pm | 需求、backlog、已定问题 | docs/requirements/, docs/backlog.md, docs/decisions.md |
-| backend-dev | 后端实现、API 契约 | backend/, docs/api/, docs/architecture.md |
+| backend-dev | 后端实现、API 契约、MCP server | backend/, mcp/, docs/api/, docs/architecture.md |
 | frontend-dev | 前端实现 | frontend/, docs/architecture.md |
 | qa | 系统测试、E2E、bug 单 | backend/src/test/java/com/optionmgr/systemtest/, e2e/, docs/test-reports/, docs/bugs/ |
 

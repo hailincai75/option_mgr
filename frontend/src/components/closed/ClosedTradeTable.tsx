@@ -24,6 +24,7 @@ import {
   tradesUrlForContract,
   tradesUrlForExercise,
 } from '../position/positionLinks'
+import { SoldLotsTitle } from '../stock/SoldLotTable'
 import { stockTimeText, stockTypeLabel, STOCK_TYPE_COLORS } from '../stock/stockLabels'
 import { stocksUrlForAssignment, stocksUrlForSymbol } from '../stock/stockListFilters'
 import {
@@ -456,19 +457,24 @@ const accountColumn: ColumnsType<ClosedTrade>[number] = {
 function ExpandedLots({ trade }: { trade: ClosedTrade }) {
   if (trade.type === 'STOCK') {
     return (
-      <Table<ClosedSoldLot>
-        rowKey="tradeId"
-        size="small"
-        columns={soldLotColumns}
-        dataSource={trade.soldLots}
-        pagination={false}
-        onRow={(lot) =>
-          ({
-            'data-testid': 'closed-sold-lot-row',
-            'data-trade-id': lot.tradeId,
-          }) as HTMLAttributes<HTMLElement>
-        }
-      />
+      <div data-testid="closed-sold-lots">
+        <div style={{ marginBottom: 4 }}>
+          <SoldLotsTitle title="被卖出批次" mode={trade.lotMode} testId="closed-sold-lot-mode" />
+        </div>
+        <Table<ClosedSoldLot>
+          rowKey="tradeId"
+          size="small"
+          columns={soldLotColumns}
+          dataSource={trade.soldLots}
+          pagination={false}
+          onRow={(lot) =>
+            ({
+              'data-testid': 'closed-sold-lot-row',
+              'data-trade-id': lot.tradeId,
+            }) as HTMLAttributes<HTMLElement>
+          }
+        />
+      </div>
     )
   }
   return (

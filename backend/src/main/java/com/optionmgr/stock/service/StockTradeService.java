@@ -12,7 +12,11 @@ import com.optionmgr.common.error.ErrorCode;
 import com.optionmgr.common.error.ErrorResponse;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
+import com.optionmgr.stock.domain.LotMode;
+import com.optionmgr.stock.domain.LotProblem;
+import com.optionmgr.stock.domain.LotTake;
 import com.optionmgr.stock.domain.SaleMatch;
+import com.optionmgr.stock.domain.StockLot;
 import com.optionmgr.stock.domain.StockMessages;
 import com.optionmgr.stock.domain.StockRecord;
 import com.optionmgr.stock.domain.StockReplay;
@@ -70,14 +74,17 @@ public class StockTradeService {
     private final CashLedgerService ledger;
     private final OptionTradeRepository optionTrades;
     private final CoverageService coverage;
+    private final StockSellLotStore sellLots;
     private final Clock clock;
 
     public StockTradeService(StockTradeRepository trades, CashLedgerService ledger,
-                             OptionTradeRepository optionTrades, CoverageService coverage, Clock clock) {
+                             OptionTradeRepository optionTrades, CoverageService coverage,
+                             StockSellLotStore sellLots, Clock clock) {
         this.coverage = coverage;
         this.trades = trades;
         this.ledger = ledger;
         this.optionTrades = optionTrades;
+        this.sellLots = sellLots;
         this.clock = clock;
     }
 
@@ -86,14 +93,32 @@ public class StockTradeService {
      *
      * @param tradedAtLocal New York time of a BUY / SELL (ignored for TRANSFER_IN)
      * @param tradeDate     New York date of a TRANSFER_IN (ignored for BUY / SELL)
+     * @param selectedLots  FEAT-054: lots a SELL takes (null = FIFO)
      */
     public record CreateCommand(StockTradeType type, String symbol, int shares, BigDecimal amount,
-                                LocalDateTime tradedAtLocal, LocalDate tradeDate, String note) {
+                                LocalDateTime tradedAtLocal, LocalDate tradeDate, String note,
+                                List<LotTake> selectedLots) {
         public CreateCommand {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(symbol, "symbol");
             Objects.requireNonNull(amount, "amount");
         }
+
+        public CreateCommand(StockTradeType type, String symbol, int shares, BigDecimal amount,
+                             LocalDateTime tradedAtLocal, LocalDate tradeDate, String note) {
+            this(type, symbol, shares, amount, tradedAtLocal, tradeDate, note, null);
+        }
+    }
+
+    /**
+     * FEAT-054: the lots open right before an outflow.
+     *
+     * @param sellTradeId the edited SELL ({@code /{id}/lot-choices}), else null
+     * @param mode        its stored mode, else null
+     * @param selected    shares it currently takes per lot id (empty for a new outflow)
+     */
+    public record LotChoices(String symbol, Long sellTradeId, LotMode mode, Instant tradedAt, List<StockLot> lots,
+                             Map<Long, Integer> selected) {
     }
 
     /**
@@ -120,13 +145,15 @@ public class StockTradeService {
 
         ledger.lockAccount(accountId);
         StockRecord pending = new StockRecord(StockRecord.NOT_YET_ENTERED, cmd.type(), tradedAt, cmd.shares(), amount,
-                note);
+                note, cmd.selectedLots(), cmd.selectedLots() == null ? LotMode.FIFO : LotMode.SPECIFIED);
+        SaleMatch match = null;
         if (cmd.type() == StockTradeType.SELL) {
-            checkHoldings(accountId, cmd.symbol(), records -> {
+            match = checkHoldings(accountId, cmd.symbol(), records -> {
                 List<StockRecord> all = new ArrayList<>(records);
                 all.add(pending);
                 return all;
-            }, StockRecord.NOT_YET_ENTERED, "补录");
+            }, StockRecord.NOT_YET_ENTERED, "补录").step(StockRecord.NOT_YET_ENTERED)
+                    .flatMap(StockReplay.Step::sale).orElseThrow();
             // FEAT-039: E2 at the sale (covered shares cannot be sold), then E3 for later points
             CoverageService.Snapshot snapshot = coverage.snapshot(accountId, cmd.symbol(),
                     CoverageService.Proposal.stock(records -> {
@@ -154,6 +181,9 @@ public class StockTradeService {
                     saved.getId(), cmd.type().cashChange(amount), Money.ZERO,
                     cmd.type().describe(cmd.shares(), cmd.symbol()), note));
             ledgerEntryId = entry.getId();
+        }
+        if (match != null) {
+            sellLots.replace(accountId, saved.getId(), match.mode(), match.takes()); // FEAT-054 (Q296 A)
         }
         coverage.includeLegacy(accountId, cmd.symbol()); // FEAT-039 Q101: more shares may cover legacy lots
         return new StockTradeView(saved, ledgerEntryId, saleOf(accountId, saved));
@@ -218,37 +248,106 @@ public class StockTradeService {
 
     /** The account's records of a symbol as replay input. */
     public List<StockRecord> records(long accountId, String symbol) {
-        return trades.findByAccountIdAndSymbolOrderByTradedAtAscIdAsc(accountId, symbol).stream()
-                .map(StockTradeEntity::toRecord).toList();
+        return sellLots.records(trades.findByAccountIdAndSymbolOrderByTradedAtAscIdAsc(accountId, symbol));
     }
 
     /**
-     * Q15: replays the symbol's records after {@code change}; every sale must stay within the shares held at its
-     * time. The first violation is rejected: the {@code subjectId} record itself with "持股不足：…", another sale with
-     * "{@code verb}后 … 将超过当时持股 …", a stored call assignment (FEAT-041) with "{@code verb}后 … 的被指派 … 请先删除该被指派".
+     * FEAT-054: lots open right before an outflow of {@code symbol} at {@code tradedAt} - a new one (entered after the
+     * records at that time) or, with {@code sellTradeId}, that stored SELL (left out of the replay; its entry order).
      */
-    public void checkHoldings(long accountId, String symbol, UnaryOperator<List<StockRecord>> change, long subjectId,
-                       String verb) {
-        checkHoldings(accountId, symbol, change, subjectId, verb, step -> StockMessages.saleExceedsHolding(symbol, step));
+    @Transactional(readOnly = true)
+    public LotChoices lotChoices(long accountId, String symbol, Instant tradedAt, Long sellTradeId) {
+        List<StockRecord> records = records(accountId, symbol);
+        if (sellTradeId == null) {
+            return new LotChoices(symbol, null, null, tradedAt,
+                    StockReplay.openLotsBefore(records, tradedAt, StockRecord.NOT_YET_ENTERED), Map.of());
+        }
+        StockRecord self = records.stream().filter(r -> r.id() == sellTradeId).findFirst().orElseThrow();
+        List<StockRecord> others = records.stream().filter(r -> r.id() != sellTradeId).toList();
+        Map<Long, Integer> selected = new HashMap<>();
+        if (self.selection() != null) {
+            self.selection().forEach(t -> selected.put(t.lotId(), t.shares()));
+        } else {
+            StockReplay.replay(records).step(sellTradeId).flatMap(StockReplay.Step::sale)
+                    .ifPresent(m -> m.lots().forEach(l -> selected.put(l.sourceId(), l.shares())));
+        }
+        return new LotChoices(symbol, sellTradeId, self.mode(), tradedAt,
+                StockReplay.openLotsBefore(others, tradedAt, sellTradeId), selected);
     }
 
-    /** As above; the {@code subjectId} record's own violation is worded by {@code subjectMessage}. */
-    public void checkHoldings(long accountId, String symbol, UnaryOperator<List<StockRecord>> change, long subjectId,
-                              String verb, Function<StockReplay.Step, String> subjectMessage) {
-        StockReplay.replay(change.apply(records(accountId, symbol))).firstViolation().ifPresent(step -> {
-            String message;
-            if (step.record().id() == subjectId) {
-                message = subjectMessage.apply(step);
-            } else if (step.record().type().isGenerated()) {
-                // FEAT-041 call assignment / FEAT-014 put exercise
-                OptionTradeEntity assignment = assignmentOf(step.record().id());
-                message = StockMessages.laterRecordExceedsHolding(verb, assignment.getAction().displayName(),
-                        assignment.getContracts(), assignment.contract().label(), step);
-            } else {
-                message = StockMessages.laterSaleExceedsHolding(verb, symbol, step);
+    /**
+     * Q15 and (FEAT-054) the outflows' lots: replays the symbol's records after {@code change}. The {@code subjectId}
+     * record is checked first - holdings ("持股不足：…"), then its selected lots (rule 3, {@code STOCK_LOTS_INVALID});
+     * then every other outflow in replay order: holdings ("{@code verb}后 … 将超过当时持股 …", a stored call assignment /
+     * put exercise "{@code verb}后 … 的被指派 … 请先删除该被指派"), then its stored lots (rule 6,
+     * "{@code verb}后，… 选中的批次 … 当时只剩 50 股").
+     *
+     * @return the replay after the change (no problem in it)
+     */
+    public StockReplay.History checkHoldings(long accountId, String symbol, UnaryOperator<List<StockRecord>> change,
+                                             long subjectId, String verb) {
+        return checkHoldings(accountId, symbol, change, subjectId, verb,
+                step -> StockMessages.saleExceedsHolding(symbol, step));
+    }
+
+    /** As above; the {@code subjectId} record's own holdings violation is worded by {@code subjectMessage}. */
+    public StockReplay.History checkHoldings(long accountId, String symbol, UnaryOperator<List<StockRecord>> change,
+                                             long subjectId, String verb,
+                                             Function<StockReplay.Step, String> subjectMessage) {
+        List<StockRecord> before = records(accountId, symbol);
+        List<StockRecord> after = change.apply(before);
+        StockReplay.History history = StockReplay.replay(after);
+        Map<Long, StockRecord> afterById = new HashMap<>();
+        after.forEach(r -> afterById.put(r.id(), r));
+        Map<Long, StockRecord> beforeById = new HashMap<>();
+        before.forEach(r -> beforeById.put(r.id(), r));
+
+        Optional<StockReplay.Step> subject = history.step(subjectId);
+        if (subject.isPresent()) {
+            StockReplay.Step s = subject.get();
+            if (s.violated()) {
+                throw new ApiException(ErrorCode.SHARES_INSUFFICIENT, subjectMessage.apply(s));
             }
-            throw new ApiException(ErrorCode.SHARES_INSUFFICIENT, message);
-        });
+            s.lotProblem().ifPresent(p -> {
+                throw new ApiException(ErrorCode.STOCK_LOTS_INVALID,
+                        StockMessages.selectionProblem(symbol, s.record(), p, afterById.get(p.lotId())));
+            });
+        }
+        for (StockReplay.Step step : history.steps()) {
+            if (step.record().id() == subjectId) {
+                continue;
+            }
+            if (step.violated()) {
+                String message;
+                if (step.record().type().isGenerated()) {
+                    // FEAT-041 call assignment / FEAT-014 put exercise
+                    OptionTradeEntity assignment = assignmentOf(step.record().id());
+                    message = StockMessages.laterRecordExceedsHolding(verb, assignment.getAction().displayName(),
+                            assignment.getContracts(), assignment.contract().label(), step);
+                } else {
+                    message = StockMessages.laterSaleExceedsHolding(verb, symbol, step);
+                }
+                throw new ApiException(ErrorCode.SHARES_INSUFFICIENT, message);
+            }
+            if (step.lotProblem().isPresent()) {
+                LotProblem p = step.lotProblem().get();
+                StockRecord lot = afterById.get(p.lotId());
+                boolean deleted = lot == null;
+                throw new ApiException(ErrorCode.STOCK_LOTS_INVALID, StockMessages.storedSelectionProblem(verb,
+                        outflowLabel(symbol, step.record()), p, deleted ? beforeById.get(p.lotId()) : lot, deleted));
+            }
+        }
+        return history;
+    }
+
+    /** FEAT-054: "2026-11-24 10:00 卖出 QRTV 100 股" or "… 被指派 3 张 QRTV 2026-12-18 7 C（交出 300 股）". */
+    private String outflowLabel(String symbol, StockRecord outflow) {
+        if (!outflow.type().isGenerated()) {
+            return StockMessages.saleLabel(symbol, outflow);
+        }
+        OptionTradeEntity option = assignmentOf(outflow.id());
+        return StockMessages.optionOutflowLabel(option.getAction().displayName(), option.getContracts(),
+                option.contract().label(), outflow);
     }
 
     /**

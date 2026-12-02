@@ -264,7 +264,7 @@ describe('FEAT-041 记录被指派 dialog for a short call', () => {
     expect(within(modal).getByTestId('assign-date')).toHaveValue('2026-11-20')
     expect(within(modal).getByText('券商收取的指派手续费，从卖出实收中扣')).toBeInTheDocument()
     expect(within(modal).getByTestId('assign-explanation')).toHaveTextContent(
-      '按行权价按 FIFO 交出股票；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。',
+      '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。',
     )
   })
 

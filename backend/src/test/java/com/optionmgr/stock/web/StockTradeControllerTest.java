@@ -490,22 +490,21 @@ class StockTradeControllerTest {
     void ac8_editTransferDateMovesItInFifo() throws Exception {
         scenarioS();
         send(put("/api/stock-trades/" + s1), edit(100, "750.00", "2026-11-04", true), 200);
+        // FEAT-054 (Q296): S4 keeps the lots it stored (S1 100 + S2 50), it is not re-matched FIFO (was +74.51)
         JsonNode sale = getJson("/api/stock-trades/" + s4);
-        assertThat(sale.get("soldCost").asText()).isEqualTo("1125.49");
-        assertThat(sale.get("realizedPnl").asText()).isEqualTo("74.51");
+        assertThat(sale.get("soldCost").asText()).isEqualTo("1125.16");
+        assertThat(sale.get("realizedPnl").asText()).isEqualTo("74.84");
+        assertThat(sale.get("soldLots").get(1).get("tradeId").asLong()).isEqualTo(s1); // lot order: S1 is now after S2
+        assertThat(sale.get("soldLots").get(1).get("tradeDate").asText()).isEqualTo("2026-11-04");
         JsonNode ixqz = position("IXQZ");
         assertThat(ixqz.get("shares").asLong()).isEqualTo(150);
-        assertThat(ixqz.get("totalCost").asText()).isEqualTo("1125.16");
-        assertThat(ixqz.get("averageCost").asText()).isEqualTo("7.5011");
+        assertThat(ixqz.get("totalCost").asText()).isEqualTo("1125.49");
+        assertThat(ixqz.get("averageCost").asText()).isEqualTo("7.5033");
         JsonNode lots = ixqz.get("lots");
+        assertThat(lots).hasSize(1);
         assertThat(lots.get(0).get("type").asText()).isEqualTo("BUY");
-        assertThat(lots.get(0).get("remainingShares").asInt()).isEqualTo(50);
-        assertThat(lots.get(0).get("remainingCost").asText()).isEqualTo("375.16");
-        assertThat(lots.get(1).get("type").asText()).isEqualTo("TRANSFER_IN");
-        assertThat(lots.get(1).get("tradeDate").asText()).isEqualTo("2026-11-04");
-        assertThat(lots.get(1).get("remainingShares").asInt()).isEqualTo(100);
-        assertThat(lots.get(1).get("remainingCost").asText()).isEqualTo("750.00");
-        assertThat(summary()).containsExactly("9099.35", "0.00", "9099.35");
+        assertThat(lots.get(0).get("remainingShares").asInt()).isEqualTo(150);
+        assertThat(lots.get(0).get("remainingCost").asText()).isEqualTo("1125.49");
         JsonNode audit = getJson("/api/audit-log").get("items").get(0);
         assertThat(audit.get("summary").asText()).isEqualTo("转入 IXQZ 100 股");
         assertThat(audit.get("changes").get(0).get("text").asText()).isEqualTo("日期：2026-10-01 → 2026-11-04");
@@ -576,14 +575,17 @@ class StockTradeControllerTest {
     @Test
     void ac9_deleteTransferIn() throws Exception {
         scenarioS();
+        // FEAT-054 (Q296): S4 stored S1 as one of its lots, so S1 cannot be deleted before S4 (was: re-matched, +74.51)
+        assertError(call(delete("/api/stock-trades/" + s1), 422), "STOCK_LOTS_INVALID",
+                "删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除");
+        call(delete("/api/stock-trades/" + s4), 204);
         call(delete("/api/stock-trades/" + s1), 204);
-        assertThat(getJson("/api/stock-trades/" + s4).get("realizedPnl").asText()).isEqualTo("74.51");
         JsonNode ixqz = position("IXQZ");
-        assertThat(ixqz.get("shares").asLong()).isEqualTo(50);
-        assertThat(ixqz.get("totalCost").asText()).isEqualTo("375.16");
-        assertThat(ixqz.get("averageCost").asText()).isEqualTo("7.5032");
-        assertThat(summary()).containsExactly("9099.35", "0.00", "9099.35");
-        assertThat(getJson("/api/cash/ledger").get("totalItems").asInt()).isEqualTo(5);
+        assertThat(ixqz.get("shares").asLong()).isEqualTo(200);
+        assertThat(ixqz.get("totalCost").asText()).isEqualTo("1500.65");
+        assertThat(ixqz.get("averageCost").asText()).isEqualTo("7.5033");
+        assertThat(summary()).containsExactly("7899.35", "0.00", "7899.35");
+        assertThat(getJson("/api/cash/ledger").get("totalItems").asInt()).isEqualTo(4);
         JsonNode audit = getJson("/api/audit-log?objectType=STOCK_TRADE").get("items").get(0);
         assertThat(audit.get("operation").asText()).isEqualTo("DELETE");
         assertThat(audit.get("objectId").asLong()).isEqualTo(s1);

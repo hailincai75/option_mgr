@@ -9,7 +9,7 @@ import { AccountNameCell } from '../account/AccountNameCell'
 import { HistoryLink } from '../account/HistoryLink'
 import { tradesUrlForAssignment, tradesUrlForExercise } from '../position/positionLinks'
 import { SIGNED_MONEY_COLORS } from '../trade/tradeLabels'
-import { SoldLotTable } from './SoldLotTable'
+import { SoldLotsTitle, SoldLotTable } from './SoldLotTable'
 import {
   ASSIGN_BUY_HINT,
   EXERCISE_STOCK_HINT,
@@ -87,6 +87,7 @@ function SoldDetail({ trade }: { trade: StockTrade }) {
       style={{ width: '100%' }}
       data-testid="stock-sold-detail"
     >
+      <SoldLotsTitle title="被卖出批次" mode={trade.lotMode} testId="stock-sold-lot-mode" />
       <SoldLotTable lots={trade.soldLots ?? []} />
       <Space size={24} wrap>
         <span>

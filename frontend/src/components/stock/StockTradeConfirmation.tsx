@@ -2,7 +2,7 @@ import { Alert, Descriptions } from 'antd'
 import type { StockTrade } from '../../api/types'
 import { decimalSign, formatInteger, formatMoney } from '../../utils/format'
 import { SIGNED_MONEY_COLORS } from '../trade/tradeLabels'
-import { SoldLotTable } from './SoldLotTable'
+import { SoldLotsTitle, SoldLotTable } from './SoldLotTable'
 import { stockAmountLabel, stockTimeText, stockTypeLabel } from './stockLabels'
 import { StockPnlText } from './StockTradeTable'
 
@@ -70,7 +70,9 @@ export function StockTradeConfirmation({ trade, onClose }: StockTradeConfirmatio
           </Descriptions>
           {trade.soldLots !== null && (
             <div data-testid={id('-sold-lots')}>
-              <div style={{ margin: '8px 0 4px' }}>被卖出批次（FIFO）</div>
+              <div style={{ margin: '8px 0 4px' }}>
+                <SoldLotsTitle title="被卖出批次" mode={trade.lotMode} testId={id('-lot-mode')} />
+              </div>
               <SoldLotTable lots={trade.soldLots} />
             </div>
           )}

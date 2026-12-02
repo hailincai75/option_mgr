@@ -28,6 +28,7 @@ public final class StockTradeDtos {
      * {@code tradedAtLocal} (BUY / SELL) or {@code tradeDate} (TRANSFER_IN) is required by type; the other is ignored.
      */
     @StockTradeTimeRequired
+    @StockLotSelection(sharesRequiredWithoutLots = true)
     public record CreateStockTradeRequest(
             @NotNull(message = "请选择类型")
             StockTradeType type,
@@ -37,7 +38,6 @@ public final class StockTradeDtos {
             @Pattern(regexp = Symbols.NORMALIZED_PATTERN, message = "标的只能包含字母、数字和点")
             String symbol,
 
-            @NotNull(message = "股数不能为空")
             @Positive(message = "股数必须是正整数")
             @Digits(integer = 100, fraction = 0, message = "股数必须是正整数")
             @DecimalMax(value = "10000000", message = "股数过大")
@@ -55,7 +55,16 @@ public final class StockTradeDtos {
             LocalDate tradeDate,
 
             @Size(max = 500, message = "备注最多 500 个字符")
-            String note) {
+            String note,
+
+            /* FEAT-054: SELL only; null = FIFO */
+            List<StockLotSelection.LotRequest> selectedLots) implements StockLotSelection.Request {
+
+        @Override
+        public String lotsNotAllowedMessage() {
+            return type == null || type == StockTradeType.SELL ? null
+                    : com.optionmgr.stock.service.StockTradeEditService.LOTS_ONLY_FOR_SALE;
+        }
 
         public CreateStockTradeRequest {
             symbol = Symbols.normalize(symbol);
@@ -66,8 +75,8 @@ public final class StockTradeDtos {
      * Edit (whole replacement of the editable fields). The time field is required by the stored type (checked by the
      * service). {@code symbol} / {@code type} are optional; when given they must equal the stored values.
      */
+    @StockLotSelection(sharesRequiredWithoutLots = true)
     public record EditStockTradeRequest(
-            @NotNull(message = "股数不能为空")
             @Positive(message = "股数必须是正整数")
             @Digits(integer = 100, fraction = 0, message = "股数必须是正整数")
             @DecimalMax(value = "10000000", message = "股数过大")
@@ -89,7 +98,16 @@ public final class StockTradeDtos {
 
             String symbol,
 
-            StockTradeType type) {
+            StockTradeType type,
+
+            /* FEAT-054: SELL only; FIFO / SPECIFIED, see docs/api/FEAT-054.md */
+            com.optionmgr.stock.domain.LotMode lotMode,
+
+            List<StockLotSelection.LotRequest> selectedLots) implements StockLotSelection.Request {
+        @Override
+        public boolean lotsSpecified() {
+            return lotMode == com.optionmgr.stock.domain.LotMode.SPECIFIED;
+        }
     }
 
     /** One lot (part) taken by a sale. */
@@ -120,6 +138,8 @@ public final class StockTradeDtos {
             /* SELL only (null otherwise), from the current FIFO replay */
             BigDecimal soldCost,
             BigDecimal realizedPnl,
+            /* FEAT-054: SELL / ASSIGN_SELL / EXERCISE_SELL: FIFO or SPECIFIED; null otherwise */
+            com.optionmgr.stock.domain.LotMode lotMode,
             List<SoldLotResponse> soldLots,
             /* FEAT-013: ASSIGN_BUY: the assignment (option trade id) that generated it; null otherwise */
             Long assignmentTradeId,
@@ -128,6 +148,17 @@ public final class StockTradeDtos {
             /* FEAT-013: false for generated records (edit / delete through their assignment / exercise) */
             boolean editable,
             boolean deletable) {
+    }
+
+    /** FEAT-054: one lot open right before an outflow. */
+    public record LotChoiceResponse(long tradeId, StockTradeType type, Instant tradedAt, String tradedAtLocal,
+                                    LocalDate tradeDate, int remainingShares, BigDecimal remainingCost,
+                                    BigDecimal costPerShare, boolean fifoDefault, Integer selectedShares) {
+    }
+
+    /** FEAT-054: {@code GET /api/stock-trades/lot-choices} and {@code /{id}/lot-choices}. */
+    public record LotChoicesResponse(String symbol, Long sellTradeId, com.optionmgr.stock.domain.LotMode lotMode,
+                                     Instant tradedAt, String tradedAtLocal, List<LotChoiceResponse> lots) {
     }
 
     public record StockTradePageResponse(List<StockTradeResponse> items, int page, int size, long totalItems,

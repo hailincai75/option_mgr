@@ -7,9 +7,11 @@ import type {
   AuditSelectedLot,
   AuditSnapshot,
   AuditSnapshotValue,
+  AuditStockSelectedLot,
 } from '../../api/types'
 import { EMPTY_VALUE, formatDateTimeSecondsNY, formatMoney } from '../../utils/format'
 import { stockTypeLabel } from '../stock/stockLabels'
+import { auditStockLotsText } from '../stock/stockLots'
 import { tradeActionLabel } from '../trade/tradeLabels'
 
 type FieldFormat =
@@ -21,6 +23,7 @@ type FieldFormat =
   | 'transferType'
   | 'stockType'
   | 'lots'
+  | 'stockLots'
 
 /** Fields of the before / after snapshots shown when a row is expanded (contract field list). */
 const SNAPSHOT_FIELDS: Record<string, { key: string; label: string; format: FieldFormat }[]> = {
@@ -106,18 +109,23 @@ const PUT_EXERCISE_FIELDS: SnapshotField[] = [
  */
 function optionTradeFields(snapshot: AuditSnapshot | null): SnapshotField[] {
   const fields = SNAPSHOT_FIELDS.OPTION_TRADE ?? []
+  const hasSelectedLots = snapshot !== null && 'selectedLots' in snapshot
   // FEAT-051: close snapshots carry `selectedLots` (records written before it don't: shown as-is).
+  // FEAT-054: a deleted call 被指派 / put 行权 carries the delivered stock lots under the same key.
+  const stockLotsField: SnapshotField[] = hasSelectedLots
+    ? [{ key: 'selectedLots', label: '交出的股票批次', format: 'stockLots' }]
+    : []
   const base =
-    snapshot !== null && 'selectedLots' in snapshot
+    hasSelectedLots && snapshot.action !== 'ASG' && snapshot.action !== 'EXR'
       ? [...fields, { key: 'selectedLots', label: '被平批次', format: 'lots' as const }]
       : fields
   if (snapshot?.action === 'EXR') {
     const isCall = snapshot.optionType === 'CALL'
-    return [...base, ...(isCall ? CALL_EXERCISE_FIELDS : PUT_EXERCISE_FIELDS)]
+    return [...base, ...(isCall ? CALL_EXERCISE_FIELDS : PUT_EXERCISE_FIELDS), ...stockLotsField]
   }
   if (snapshot?.action !== 'ASG') return base
   const isCall = snapshot.optionType === 'CALL' || 'saleAmount' in snapshot
-  return [...base, ...(isCall ? CALL_ASSIGNMENT_FIELDS : ASSIGNMENT_FIELDS)]
+  return [...base, ...(isCall ? CALL_ASSIGNMENT_FIELDS : ASSIGNMENT_FIELDS), ...stockLotsField]
 }
 
 /**
@@ -136,6 +144,10 @@ function stockTradeFields(snapshot: AuditSnapshot | null): SnapshotField[] {
       : { key: 'tradedAtLocal', label: '时间（美东）', format: 'localTime' },
     { key: 'note', label: '备注', format: 'text' },
     { key: 'cashChange', label: '现金变动', format: 'signedMoney' },
+    // FEAT-054 (Q301): sale snapshots carry the lots taken; older records don't (shown as-is).
+    ...(snapshot !== null && 'selectedLots' in snapshot
+      ? [{ key: 'selectedLots', label: '被卖出批次', format: 'stockLots' as const }]
+      : []),
   ]
 }
 
@@ -152,9 +164,28 @@ function selectedLotsText(lots: AuditSelectedLot[]): string {
     .join('、')
 }
 
-function formatValue(value: AuditSnapshotValue | undefined, format: FieldFormat): string {
+/** FEAT-054 stock lots carry `shares`; FEAT-051 option lots carry `contracts`. */
+function isStockLots(
+  value: AuditSelectedLot[] | AuditStockSelectedLot[],
+): value is AuditStockSelectedLot[] {
+  return value.every((lot) => 'shares' in lot)
+}
+
+function formatValue(
+  value: AuditSnapshotValue | undefined,
+  format: FieldFormat,
+  snapshot: AuditSnapshot,
+): string {
   if (value === null || value === undefined || value === '') return EMPTY_VALUE
-  if (Array.isArray(value)) return format === 'lots' ? selectedLotsText(value) : EMPTY_VALUE
+  if (Array.isArray(value)) {
+    if (value.length === 0) return EMPTY_VALUE
+    if (format === 'stockLots' && isStockLots(value)) {
+      const mode = snapshot.lotMode
+      return auditStockLotsText(value, typeof mode === 'string' ? mode : null)
+    }
+    if (format === 'lots' && !isStockLots(value)) return selectedLotsText(value)
+    return EMPTY_VALUE
+  }
   const text = String(value)
   switch (format) {
     case 'money':
@@ -171,6 +202,7 @@ function formatValue(value: AuditSnapshotValue | undefined, format: FieldFormat)
       return text === 'DEPOSIT' ? '入金' : text === 'WITHDRAWAL' ? '出金' : text
     case 'text':
     case 'lots':
+    case 'stockLots':
       return text
   }
 }
@@ -227,7 +259,7 @@ function Snapshot({
               label: field.label,
               children: (
                 <span data-testid={`${testId}-${field.key}`}>
-                  {formatValue(snapshot[field.key], field.format)}
+                  {formatValue(snapshot[field.key], field.format, snapshot)}
                 </span>
               ),
             }))

@@ -721,13 +721,13 @@ class StockPnlInSummariesControllerTest {
     @Test
     void ac13_deleteLotUsedBySale() throws Exception {
         scenarioM();
-        call(delete("/api/stock-trades/" + ids.get("S1")), 204);
-        JsonNode p = closed("");
-        JsonNode s6 = rowOf(p, "S6");
-        assertThat(s6.get("openingNetTotal").asText()).isEqualTo("-1125.49");
-        assertThat(s6.get("realizedPnl").asText()).isEqualTo("74.51");
-        assertThat(soldLots(s6)).containsExactly("S4 BUY 2026-11-03T10:00:00 null 150 -1125.49");
-        assertThat(totals(p)).isEqualTo("5 141.18");
+        // FEAT-054 (Q296): S6 stored S1 as one of its lots, so deleting S1 is rejected and nothing changes (was:
+        // re-matched FIFO to S4, +74.51)
+        String before = closed("").toString();
+        JsonNode err = call(delete("/api/stock-trades/" + ids.get("S1")), 422);
+        assertThat(err.get("code").asText()).isEqualTo("STOCK_LOTS_INVALID");
+        assertThat(err.get("message").asText()).isEqualTo("删除后，2026-11-05 10:00 卖出 IXQZ 150 股 选中的批次 转入 2026-10-01 已被删除");
+        assertThat(closed("").toString()).isEqualTo(before);
     }
 
     @Test
