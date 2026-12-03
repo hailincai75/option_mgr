@@ -211,6 +211,7 @@ describe("tools/list (acceptance 9)", () => {
         "已到期待处理",
         "不是 0",
         "合计不含这些持仓，要把 excludedLabel 告诉用户",
+        "看当月 / 本季 / 今年的已实现盈亏用 get_period_pnl",
       ],
     ],
     ["list_option_positions", ["看价格和盈亏用 get_unrealized_pnl"]],

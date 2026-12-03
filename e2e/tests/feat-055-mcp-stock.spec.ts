@@ -498,13 +498,14 @@ test.describe('FEAT-055 MCP stock tools', () => {
     expect((await restTrades(2)).totalItems).toBe(101)
   })
 
-  test('AC8: the 4 stock tools (of 10 since FEAT-056) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
+  test('AC8: the 4 stock tools (of 11 since FEAT-057) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
     const { tools } = await mcp.client.listTools()
-    // the parameters of the original 4 are checked in feat-053-mcp.spec.ts, the 2 quote tools in feat-056-mcp-quotes.spec.ts
+    // the parameters of the original 4 are checked in feat-053-mcp.spec.ts, the 2 quote tools in
+    // feat-056-mcp-quotes.spec.ts, get_period_pnl in feat-057-mcp-period-pnl.spec.ts
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close', LIST, BUY, SELL, TRANSFER,
-        'refresh_quotes', 'get_unrealized_pnl',
+        'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
       ].sort(),
     )
     interface Prop {

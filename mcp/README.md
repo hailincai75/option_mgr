@@ -1,6 +1,6 @@
-# Option Manager MCP server（FEAT-053、FEAT-055、FEAT-056）
+# Option Manager MCP server（FEAT-053、FEAT-055、FEAT-056、FEAT-057）
 
-本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、股票买入 / 卖出 / 转入**记进 Option Manager**，并刷新报价、查看未实现盈亏。
+本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、股票买入 / 卖出 / 转入**记进 Option Manager**，并刷新报价、查看未实现盈亏和当月 / 本季 / 今年的盈亏。
 
 > **只记账和查看，不下单。** 这个 server 只调用本机 Option Manager 后端的现有 REST 接口（与网页录入完全相同），不连接任何券商、不产生任何真实订单。
 
@@ -63,9 +63,9 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 }
 ```
 
-然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 10 个工具。
+然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 11 个工具。
 
-建议：**不要**把写工具（`record_` 开头的 5 个）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。四个只读工具（`list_` 开头的 3 个和 `get_unrealized_pnl`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
+建议：**不要**把写工具（`record_` 开头的 5 个）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。五个只读工具（`list_` 开头的 3 个、`get_unrealized_pnl`、`get_period_pnl`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
 
 如果想在所有项目都能用，也可以登记到用户范围（`claude mcp add --scope user ...`），内容相同。
 
@@ -97,12 +97,13 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | `record_stock_transfer_in` | `POST /api/stock-trades`（`TRANSFER_IN`） | `accountId`、`symbol`、`shares`、`amount`（总成本）、`tradeDate`（美东日期 `YYYY-MM-DD`，没有时间）；可选 `note`、`allowDuplicate` | 后端股票记录（`cashChange` 为 `"0.00"`） |
 | `refresh_quotes` | `POST /api/market-data/refresh` | 无 | `message` 加后端的 `performed`、`reason`、`results[]`、`status`，见"刷新报价与查看盈亏" |
 | `get_unrealized_pnl` | `GET /api/positions/unrealized-summary`、`/api/option-positions`、`/api/stock-positions`、`/api/market-data/status` | `accountId` | 合计、每个持仓的价格 / 市值 / 未实现盈亏、行情状态，见"刷新报价与查看盈亏" |
+| `get_period_pnl` | `GET /api/accounts`（或 `/api/accounts/{id}`）、`/api/dashboard`（只取 `asOfDate`）、`/api/pnl-summary`、`/api/positions/unrealized-summary` | 可选 `accountId`；不传 = 所有账户 | 每个账户三个周期的已实现盈亏和当前未实现盈亏快照，见"按月 / 季 / 年查看盈亏" |
 
 `list_option_positions` 每个持仓：`symbol`、`expirationDate`、`strike`、`optionType`、`contractLabel`、`multiplier`、`direction`（`SHORT`/`LONG`）、`contracts`、`closeAction`（`BTC`/`STC`）、`closable`、`allowedCloseContracts`、`openingNetTotal`、`frozenCash`、`dte`、`expirationStatus`、`daysPastExpiration`、`remainingTradingDays`、`expiresOnAdhocClosure`（后端有就带），以及 `lots[]`：`tradeId`、`action`、`tradedAtLocal`、`remainingContracts`、`remainingNetAmount`、`remainingFrozen`、`closeDefault`、`note`。不带行情、Greeks、未实现盈亏。没有持仓时返回 `[]`。
 
 `list_stock_positions` 每个持仓：`symbol`、`shares`、`coveredShares`（被 call 覆盖）、`availableShares`（可卖）、`totalCost`、`averageCost`，以及 `lots[]`（FIFO 顺序）：`tradeId`、`type`（`BUY` 买入 / `TRANSFER_IN` 转入 / `ASSIGN_BUY` 被指派得到 / `EXERCISE_BUY` 行权得到）、`tradedAtLocal`、`tradeDate`（只有转入有值）、`originalShares`、`remainingShares`、`originalCost`、`remainingCost`、`note`。不带行情、市值、未实现盈亏。没有持仓时返回 `[]`。
 
-三个股票写工具不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
+三个股票写工具不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl`、`get_period_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
 
 ### 刷新报价与查看盈亏（FEAT-056）
 
@@ -127,6 +128,21 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 - 期权空头市值为负；未实现盈亏不含将来的平仓手续费
 - `null` 表示无法计算（`NO_QUOTE` 无报价、`EXPIRED_PENDING` 已到期待处理），不是 0；合计不含这些持仓，见 `excludedLabel`
 - 四个后端请求中任一失败，整个工具返回失败。刷新进行中读取时，合计与各行可能取自前后两个时刻，刷新结束后再读即一致
+
+### 按月 / 季 / 年查看盈亏（FEAT-057）
+
+**`get_period_pnl`** 只读，不触发刷新。返回 `asOfDate`（后端的美东今天）和 `accounts[]`（顺序同 `list_accounts`，含没有记录的账户），每项：
+- `accountId`、`accountName`
+- `month`（当月 1 日起）、`quarter`（自然季度首日起）、`year`（1 月 1 日起），都到 `asOfDate` 为止，两端包含：`startDate`、`endDate`、`closedCount`、`realizedPnlTotal`、`option` 和 `stock`（各有 `closedCount`、`realizedPnl`）。与网页盈亏汇总页选同一账户、同一日期范围时相同
+- `unrealized`：当前未实现盈亏快照，内容同 `get_unrealized_pnl` 的 `summary`，另有自己的 `asOfDate`
+
+读数字时注意：
+- 周期数字**只是已实现盈亏**，不含仍持有的持仓；`unrealized` 是现在的快照，不是周期内的变化，两者不要相加
+- 三个周期互相包含，不能相加；没有跨账户合计，需要时由调用方自己加
+- 被指派 / 行权的期权记 1 笔、盈亏 `"0.00"`，权利金已并入股票，所以期权盈亏不等于全部权利金收入
+- `closedCount` 是记录数：一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1）
+- 已到期待处理的持仓（见 `excludedLabel`）还没有计入已实现盈亏，在网页上处理后才计入
+- 任一后端请求失败，整个工具返回失败，不返回一部分账户或周期。读取途中有人录入交易时，各周期可能取自前后两个时刻，再读一次即一致
 
 ### 录入股票容易弄错的三处
 
@@ -164,4 +180,4 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 
 ## 不提供
 
-修改 / 删除、入金出金、作废 / 指派 / 行权（Q291、Q303）；设置 / 清除手动价、只刷新某个标的或账户、Greeks、已实现盈亏；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。
+修改 / 删除、入金出金、作废 / 指派 / 行权（Q291、Q303）；设置 / 清除手动价、只刷新某个标的或账户、Greeks；跨账户合计，上个月 / 去年或任意日期范围的盈亏，已实现盈亏的逐笔、按标的明细；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。

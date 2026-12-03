@@ -162,10 +162,10 @@ const MARKET_DATA_FIELDS = [
 ] as const;
 
 /** 后端响应不符合约定（缺字段或类型不对） */
-class ShapeError extends Error {}
+export class ShapeError extends Error {}
 
 /** 原样取出约定的字段；后端对没有值的字段返回 null，所以缺字段 = 响应异常，不能当作"无报价" */
-function take(source: unknown, fields: readonly string[]): Record<string, unknown> {
+export function take(source: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!isRecord(source)) throw new ShapeError();
   const out: Record<string, unknown> = {};
   for (const field of fields) {
@@ -173,6 +173,18 @@ function take(source: unknown, fields: readonly string[]): Record<string, unknow
     out[field] = source[field];
   }
   return out;
+}
+
+/** GET /api/positions/unrealized-summary 的合计，原样取出 */
+export function unrealizedTotals(summary: unknown): Record<string, unknown> {
+  const totals = take(summary, ["asOfDate", "option", "stock", "total", "excludedLabel"]);
+  return {
+    asOfDate: totals["asOfDate"],
+    option: take(totals["option"], GROUP_FIELDS),
+    stock: take(totals["stock"], GROUP_FIELDS),
+    total: take(totals["total"], GROUP_FIELDS),
+    excludedLabel: totals["excludedLabel"],
+  };
 }
 
 function positionsOf(data: unknown): Record<string, unknown>[] {
@@ -200,16 +212,11 @@ export async function getUnrealizedPnl(client: BackendClient, args: { accountId:
   const [summary, options, stocks, status] = data;
 
   try {
-    const totals = take(summary, ["asOfDate", "option", "stock", "total", "excludedLabel"]);
+    const { asOfDate, ...totals } = unrealizedTotals(summary);
     return success({
       accountId,
-      asOfDate: totals["asOfDate"],
-      summary: {
-        option: take(totals["option"], GROUP_FIELDS),
-        stock: take(totals["stock"], GROUP_FIELDS),
-        total: take(totals["total"], GROUP_FIELDS),
-        excludedLabel: totals["excludedLabel"],
-      },
+      asOfDate,
+      summary: totals,
       options: positionsOf(options).map((p) => ({
         ...take(p, OPTION_FIELDS),
         optionQuote: take(p["optionQuote"], OPTION_QUOTE_FIELDS),

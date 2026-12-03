@@ -1,5 +1,5 @@
 /**
- * MCP server：注册 10 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与盈亏 2 个）。
+ * MCP server：注册 11 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个）。
  * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,6 +8,7 @@ import type { CallToolResult, ServerNotification, ServerRequest } from "@modelco
 import { z } from "zod";
 import { BackendClient, type FetchLike } from "./backend.js";
 import { resolveApiUrl } from "./config.js";
+import { getPeriodPnl } from "./periodPnl.js";
 import { getUnrealizedPnl, REFRESH_TIMEOUT_MS, refreshQuotes } from "./quotes.js";
 import { listStockPositions, recordStockBuy, recordStockSell, recordStockTransferIn } from "./stocks.js";
 import { failureText, listAccounts, listOptionPositions, recordOptionClose, recordOptionOpen } from "./tools.js";
@@ -423,11 +424,40 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "null 表示无法计算（unrealizedStatus：NO_QUOTE 无报价，EXPIRED_PENDING 已到期待处理），不是 0；" +
         "合计不含这些持仓，要把 excludedLabel 告诉用户。" +
         "数字都由后端算好，不要自己重新计算。" +
+        "看当月 / 本季 / 今年的已实现盈亏用 get_period_pnl。" +
         NO_ORDER_NOTE,
       inputSchema: strict({ accountId }),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (args) => withClient((c) => getUnrealizedPnl(c, args)),
+  );
+
+  server.registerTool(
+    "get_period_pnl",
+    {
+      title: "按账户查看当月 / 本季 / 今年的盈亏",
+      // FEAT-057 规则 8 的 a–h
+      description:
+        "只读：按账户返回当月（month）、当前自然季度（quarter）、今年（year）至今的已实现盈亏，分期权（option）和股票（stock），" +
+        "另附一份当前未实现盈亏快照（unrealized）。日期以后端的美东今天（asOfDate）为准，没有日期参数。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。" +
+        "【只是已实现】周期数字只含已平仓、作废、被指派、行权的期权和已卖出的股票，不含仍持有的持仓；手续费已计入；不含股息、利息。" +
+        "【快照不是周期变化】unrealized 是现在的快照，不是本月 / 本季 / 今年的变化；不要把它加进某个周期，也不要用它推算周期变化。" +
+        "【归属日期】平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，都是美东；开仓收付的权利金在平仓前不计入。" +
+        "【被指派 / 行权的权利金】这样的期权记 1 笔、盈亏 0.00，不代表权利金没赚到：权利金已并入股票。" +
+        "put 被指派、call 行权并入股票成本，等卖出股票时体现；call 被指派、put 行权并入当次股票卖出实收，立即体现在 stock。" +
+        "所以期权盈亏不等于全部权利金收入。" +
+        "【笔数】closedCount 是记录数：一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1），不要用来算胜率。" +
+        "【不能相加】三个周期互相包含（今年含本季，本季含当月），不能相加；结果按账户分开，没有跨账户合计。" +
+        "【未计入的持仓】unrealized 的 excludedLabel 不为空时要告诉用户：其中已到期待处理的持仓还没有计入已实现盈亏，" +
+        "处理后会算到到期日或指派 / 行权日所在的周期。" +
+        "【报价】快照用的是库里最近一次报价，本工具不触发刷新；想要最新价先调 refresh_quotes，" +
+        "想看报价时间和各持仓明细用 get_unrealized_pnl。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({ accountId: accountId.optional().describe("账户 id（整数），可选；不传 = 所有账户") }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getPeriodPnl(c, args)),
   );
 
   return server;

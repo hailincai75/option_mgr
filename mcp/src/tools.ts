@@ -1,5 +1,5 @@
 /**
- * 账户与期权工具的处理逻辑（与 MCP 协议无关，便于单元测试）；股票工具在 stocks.ts，报价与盈亏在 quotes.ts。
+ * 账户与期权工具的处理逻辑（与 MCP 协议无关，便于单元测试）；股票工具在 stocks.ts，报价与未实现盈亏在 quotes.ts，周期盈亏在 periodPnl.ts。
  * 只把工具参数转成现有 REST 接口请求、把结果原样返回；不做业务计算或业务校验（FEAT-053 规则 1）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";

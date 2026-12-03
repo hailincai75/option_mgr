@@ -64,12 +64,13 @@ function writes(requests: RecordedRequest[]) {
 }
 
 describe("tools/list", () => {
-  it("registers exactly the 10 tools (4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
+  it("registers exactly the 11 tools (4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
     const { fetch } = fakeFetch(() => json(200, []));
     const client = await connect({ apiUrl: LOCAL, fetch });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
+        "get_period_pnl",
         "get_unrealized_pnl",
         "list_accounts",
         "list_option_positions",
