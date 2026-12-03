@@ -1,5 +1,5 @@
 /**
- * 4 个工具的处理逻辑（与 MCP 协议无关，便于单元测试）。
+ * 账户与期权工具的处理逻辑（与 MCP 协议无关，便于单元测试）；股票工具在 stocks.ts，报价与盈亏在 quotes.ts。
  * 只把工具参数转成现有 REST 接口请求、把结果原样返回；不做业务计算或业务校验（FEAT-053 规则 1）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -81,7 +81,7 @@ export function failureFromBackend(baseUrl: string, result: Exclude<BackendResul
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -129,7 +129,7 @@ const LOT_FIELDS = [
   "note",
 ] as const;
 
-function pick(source: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+export function pick(source: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const field of fields) {
     if (field in source) out[field] = source[field];
@@ -154,7 +154,7 @@ export async function listOptionPositions(client: BackendClient, args: ListPosit
   return success(positions);
 }
 
-function unexpectedShape(baseUrl: string): CallToolResult {
+export function unexpectedShape(baseUrl: string): CallToolResult {
   return failureText(`后端返回了意外的响应（结构不符合约定）。请确认 ${baseUrl} 上运行的是 Option Manager 后端`);
 }
 
@@ -172,7 +172,7 @@ interface DuplicateQuery {
   tradedAtLocal: string;
 }
 
-const LOCAL_MINUTE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/;
+export const LOCAL_MINUTE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/;
 const MAX_PAGES = 20;
 
 /** 去掉正号、前导 0、小数末尾 0，便于比较 "120.3" 与 "120.30"；不是普通小数时返回 null（交给后端校验） */
@@ -184,7 +184,7 @@ export function canonicalDecimal(value: string): string | null {
   return fracPart === "" ? intPart : `${intPart}.${fracPart}`;
 }
 
-type DuplicateCheck =
+export type DuplicateCheck =
   | { kind: "none" }
   | { kind: "found"; trades: Record<string, unknown>[] }
   | { kind: "failed"; result: CallToolResult };
@@ -235,12 +235,19 @@ async function findDuplicates(client: BackendClient, q: DuplicateQuery): Promise
   return found.length > 0 ? { kind: "found", trades: found } : { kind: "none" };
 }
 
-function duplicateFailure(trades: Record<string, unknown>[]): CallToolResult {
+function optionSummary(trade: Record<string, unknown>): string {
+  return (
+    `${String(trade["tradedAtLocal"] ?? "")} ${String(trade["action"] ?? "")} ${String(trade["contracts"] ?? "")} 张 ` +
+    `${String(trade["contractLabel"] ?? "")}，净额 ${String(trade["netAmount"] ?? "")}`
+  );
+}
+
+export function duplicateFailure(
+  trades: Record<string, unknown>[],
+  summarize: (trade: Record<string, unknown>) => string = optionSummary,
+): CallToolResult {
   const ids = trades.map((t) => t["id"]);
-  const first = trades[0] ?? {};
-  const summary =
-    `${String(first["tradedAtLocal"] ?? "")} ${String(first["action"] ?? "")} ${String(first["contracts"] ?? "")} 张 ` +
-    `${String(first["contractLabel"] ?? "")}，净额 ${String(first["netAmount"] ?? "")}`;
+  const summary = summarize(trades[0] ?? {});
   const payload = {
     code: "DUPLICATE_SUSPECTED",
     message:

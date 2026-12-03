@@ -64,12 +64,23 @@ function writes(requests: RecordedRequest[]) {
 }
 
 describe("tools/list", () => {
-  it("registers exactly the 4 tools with descriptions saying record-only, US Eastern time, confirm first", async () => {
+  it("registers exactly the 10 tools (4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
     const { fetch } = fakeFetch(() => json(200, []));
     const client = await connect({ apiUrl: LOCAL, fetch });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["list_accounts", "list_option_positions", "record_option_close", "record_option_open"].sort(),
+      [
+        "get_unrealized_pnl",
+        "list_accounts",
+        "list_option_positions",
+        "list_stock_positions",
+        "record_option_close",
+        "record_option_open",
+        "record_stock_buy",
+        "record_stock_sell",
+        "record_stock_transfer_in",
+        "refresh_quotes",
+      ].sort(),
     );
     for (const tool of tools) {
       expect(tool.description).toContain("不下任何真实订单");

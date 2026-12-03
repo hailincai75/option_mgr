@@ -13,6 +13,8 @@ export interface BackendRequest {
   accountId?: number;
   query?: Record<string, QueryValue>;
   body?: unknown;
+  /** 只对本次请求生效的等待上限；不填用客户端默认值（15 秒） */
+  timeoutMs?: number;
 }
 
 export type BackendResult =
@@ -49,12 +51,26 @@ export class BackendClient {
     }
     const headers: Record<string, string> = { Accept: "application/json" };
     if (req.accountId !== undefined) headers["X-Account-Id"] = String(req.accountId);
-    const init: RequestInit = { method: req.method, headers, signal: AbortSignal.timeout(this.timeoutMs) };
+    const controller = new AbortController();
+    const init: RequestInit = { method: req.method, headers, signal: controller.signal };
     if (req.body !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(req.body);
     }
 
+    // Node 内置 fetch 自身等待响应头 / 响应体的上限是 300 秒，所以以这里的上限为准
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("backend request timed out", "TimeoutError")),
+      req.timeoutMs ?? this.timeoutMs,
+    );
+    try {
+      return await this.send(url, init);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async send(url: URL, init: RequestInit): Promise<BackendResult> {
     let response: Response;
     try {
       // 每次调用都重新连接：后端后启动也不需要重启 MCP server
@@ -69,6 +85,7 @@ export class BackendClient {
     try {
       text = await response.text();
     } catch {
+      if (init.signal?.aborted) return { kind: "unreachable", timedOut: true };
       return { kind: "unexpected", status: response.status, contentType };
     }
     let parsed: unknown;

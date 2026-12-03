@@ -2,7 +2,7 @@
 
 口径：Q296 A（**所有**股票出库都保存所扣批次，含默认 FIFO 的；之后重放用保存值，失效则拒绝；已有出库按现在的 FIFO 结果写入）、Q297 A（每个批次可只扣一部分，成本按 Q69 / Q87）、Q298 A（卖出 call 时不指定批次，覆盖只看股数）、Q299 A（被指派 / 行权仍不能修改，删除后重记再选）、Q300 A（可选批次列：来源、时间、剩余股数、剩余成本、每股成本、FIFO 默认）、Q301 A（股票卖出可改所选批次，写审计）。Q259 修订为"股票卖出、call 被指派交股、put 行权交股可指定股票批次，默认 FIFO"。做法参照 [FEAT-051.md](FEAT-051.md)。
 
-示例中 QRTV 是虚构标的，甲（账户 id 2）/ 乙（账户 id 3）是虚构账户。所有接口都要求 `X-Account-Id`（FEAT-033）；写接口收到 `ALL` 仍 400 `ALL_ACCOUNTS_READ_ONLY`，新的读接口收到 `ALL` → 400 `ALL_ACCOUNTS_NOT_SUPPORTED`。MCP（FEAT-053）没有股票工具，不变。
+示例中 QRTV 是虚构标的，甲（账户 id 2）/ 乙（账户 id 3）是虚构账户。所有接口都要求 `X-Account-Id`（FEAT-033）；写接口收到 `ALL` 仍 400 `ALL_ACCOUNTS_READ_ONLY`，新的读接口收到 `ALL` → 400 `ALL_ACCOUNTS_NOT_SUPPORTED`。MCP（FEAT-053）没有股票工具，不变（股票工具见 FEAT-055）。
 
 **兼容性一览**
 

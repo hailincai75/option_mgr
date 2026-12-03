@@ -246,11 +246,15 @@ com.optionmgr
 - `ErrorCode` 新增值时同步更新契约中的错误码表
 - 已知限制：在 Spring MVC 之外（servlet filter 中）抛出的异常会走 Spring Boot 默认的 `/error` 响应，格式不同于统一格式（已配置不输出堆栈和异常信息）。目前没有自定义 filter，加 filter 时需要处理
 
-### MCP server（`mcp/`，FEAT-053）
+### MCP server（`mcp/`，FEAT-053、FEAT-055、FEAT-056）
 - Node 22 + TypeScript（strict）+ `@modelcontextprotocol/sdk` 1.32.2 + zod 4，stdio 传输，不开端口；测试 vitest（模拟 HTTP + SDK `InMemoryTransport` 的真实 MCP 客户端）
-- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（4 个工具的 schema 与 description）、`src/tools.ts`（处理逻辑、防重复、错误转换）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
-- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`，带 `X-Account-Id`；不做业务计算，后端错误体原样返回（加 `httpStatus`）
+- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（10 个工具的 schema 与 description、刷新时的进度通知）、`src/tools.ts`（账户与期权的处理逻辑、防重复、错误转换）、`src/stocks.ts`（4 个股票工具的处理逻辑、防重复）、`src/quotes.ts`（刷新报价、未实现盈亏）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
+- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`、`GET /api/stock-positions`、`GET /api/stock-trades`（防重复查询）、`POST /api/stock-trades`、`GET /api/positions/unrealized-summary`（以上除账户列表外都带 `X-Account-Id`）、`POST /api/market-data/refresh`、`GET /api/market-data/status`（不分账户）；不做业务计算，后端错误体原样返回（加 `httpStatus`）
 - 每次调用都新建请求，后端后启动无需重启 MCP；`dist/` 不进 git，使用前 `npm run build`。使用说明见 `mcp/README.md`
+- 股票写工具按类型拆成买入 / 卖出 / 转入三个（Q302），各自的 description 自带规则 5 的全部说明；schema 为 strict（未知参数报错，避免写错的批次参数被忽略而变成 FIFO）
+- 股票防重复（Q304）：买入 / 卖出查成交当天、比较同一分钟；转入不按日期筛选，所以翻完该标的全部转入页；金额用 `decimalKey` 按数值比较（不经过浮点数）；查询只有被 4xx 拒绝时才跳过检查，连不上 / 5xx / 响应不符合约定时不写入
+- `refresh_quotes`（FEAT-056）：后端刷新是同步的，所以该请求单独等 120 秒（`BackendRequest.timeoutMs`），其它请求 15 秒；不重试。客户端给了 `progressToken` 时每 10 秒发进度通知，避免客户端先超时。`message` 只按 `results[]` 每个标的的结果拼，不看 `status.warning`
+- `get_unrealized_pnl`（FEAT-056）：并行读 4 个接口，任一失败则整个失败；数字原样返回。约定字段缺失视为响应异常，不当作 `null`（`null` 的意思是"无法计算"）
 - 后端接口变化（字段改名、错误格式变化、FEAT-049 登录）时要同步检查 `mcp/`
 
 ## Frontend（frontend-dev 维护）

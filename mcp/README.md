@@ -1,8 +1,8 @@
-# Option Manager MCP server（FEAT-053）
+# Option Manager MCP server（FEAT-053、FEAT-055、FEAT-056）
 
-本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓**记进 Option Manager**。
+本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、股票买入 / 卖出 / 转入**记进 Option Manager**，并刷新报价、查看未实现盈亏。
 
-> **只记账，不下单。** 这个 server 只调用本机 Option Manager 后端的现有 REST 接口（与网页录入完全相同），不连接任何券商、不产生任何真实订单。
+> **只记账和查看，不下单。** 这个 server 只调用本机 Option Manager 后端的现有 REST 接口（与网页录入完全相同），不连接任何券商、不产生任何真实订单。
 
 - 传输：stdio（由 Claude Code 启动子进程），**不监听任何网络端口**
 - 只包装现有接口，不做业务计算、不做业务校验；后端的错误原样返回
@@ -20,6 +20,15 @@ npm run build
 
 产物：`mcp\dist\index.js`。
 
+### 更新后
+
+更新代码后工具不会自动变化，需要：
+
+1. 重新构建：`cd mcp && npm install && npm run build`（覆盖 `dist\`，登记内容不用改）
+2. 让客户端重新启动 MCP server：
+   - **Claude Desktop**：完全退出再打开（从系统托盘图标退出；只关窗口不够）
+   - **Claude Code**：开一个新会话（已打开的会话仍在用旧版本）
+
 其它脚本：`npm test`（单元测试，模拟 HTTP，不需要后端）、`npm run typecheck`。
 
 ## 使用前提
@@ -27,7 +36,16 @@ npm run build
 Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `http://localhost:8080`。
 后端没运行时工具会返回：`Option Manager 后端没有运行（http://localhost:8080 连不上），请先运行 start.cmd`。
 
-## 在 investment 项目里登记（Q294）
+## 登记
+
+登记的地方取决于在哪里用，两处互不相通，都要用就各登记一次：
+
+| 在哪里用 | 登记在哪里 |
+|---|---|
+| Claude Code 项目 | 项目根的 `.mcp.json`，或用 `claude mcp add` 命令 |
+| Claude Desktop 的普通聊天 | `claude_desktop_config.json`（Claude Desktop：设置 → 开发者 → 编辑配置） |
+
+### Claude Code：在 investment 项目里登记（Q294）
 
 在 investment 项目根目录新建或编辑 `.mcp.json`（项目范围），`args` 写本仓库 `mcp\dist\index.js` 的**绝对路径**（JSON 里反斜杠要写成 `\\`，也可以用 `/`）：
 
@@ -45,11 +63,15 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 }
 ```
 
-然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 4 个工具。
+然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 10 个工具。
 
-建议：**不要**把 `record_option_open` / `record_option_close` 加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。两个只读工具可以自动允许。
+建议：**不要**把写工具（`record_` 开头的 5 个）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。四个只读工具（`list_` 开头的 3 个和 `get_unrealized_pnl`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
 
 如果想在所有项目都能用，也可以登记到用户范围（`claude mcp add --scope user ...`），内容相同。
+
+### Claude Desktop 的普通聊天
+
+在 `claude_desktop_config.json` 的 `mcpServers` 里加入与上面相同的 `option-manager` 一项（已有其它 server 时保留它们），然后完全退出并重新打开 Claude Desktop。普通聊天不读 `.mcp.json`。
 
 ### 环境变量
 
@@ -60,7 +82,7 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 ## 工具
 
 所有金额、行权价都用**字符串**（如 `"120.35"`、`"50"`），原样交给后端；传成数字会被拒绝（`金额请用字符串`）。
-`tradedAtLocal` 是**美东**本地时间 `YYYY-MM-DDTHH:mm`，必填，没有默认值（Q288）。
+`tradedAtLocal` 是**美东**本地时间 `YYYY-MM-DDTHH:mm`（可带秒），必填，没有默认值（Q288）。
 `accountId` 是整数账户 id，先用 `list_accounts` 查（Q287）。
 
 | 工具 | 后端接口 | 输入 | 成功时返回 |
@@ -69,27 +91,77 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | `list_option_positions` | `GET /api/option-positions` | `accountId`；可选 `symbol`（大小写不敏感，在 MCP 里过滤） | 持仓数组，见下 |
 | `record_option_open` | `POST /api/option-trades` | `accountId`、`symbol`、`expirationDate`、`strike`、`optionType`（`CALL`/`PUT`）、`action`（`STO`/`BTO`）、`contracts`、`netAmount`、`tradedAtLocal`；可选 `multiplier`、`note`、`allowDuplicate` | 后端交易表示（完整 JSON） |
 | `record_option_close` | `POST /api/option-trades/closes` | `accountId`、合约四要素、`action`（`BTC`/`STC`）、`netAmount`、`tradedAtLocal`；可选 `lotTradeIds`（指定批次，`contracts` 可省略）、`contracts`（不带 `lotTradeIds` 时按 FIFO，必填）、`note`、`allowDuplicate` | 后端交易表示（含 `coveredLots`、`realizedPnl`、`frozenChange`） |
+| `list_stock_positions` | `GET /api/stock-positions` | `accountId`；可选 `symbol`（大小写不敏感，在 MCP 里过滤） | 股票持仓数组，见下 |
+| `record_stock_buy` | `POST /api/stock-trades`（`BUY`） | `accountId`、`symbol`、`shares`、`amount`（实付总额）、`tradedAtLocal`；可选 `note`、`allowDuplicate` | 后端股票记录（完整 JSON） |
+| `record_stock_sell` | `POST /api/stock-trades`（`SELL`） | `accountId`、`symbol`、`amount`（实收总额）、`tradedAtLocal`；可选 `selectedLots`（`[{"tradeId": 2, "shares": 100}]`，指定批次，`shares` 可省略）、`shares`（不带 `selectedLots` 时按 FIFO，必填）、`note`、`allowDuplicate` | 后端股票记录（含 `lotMode`、`soldLots`、`soldCost`、`realizedPnl`） |
+| `record_stock_transfer_in` | `POST /api/stock-trades`（`TRANSFER_IN`） | `accountId`、`symbol`、`shares`、`amount`（总成本）、`tradeDate`（美东日期 `YYYY-MM-DD`，没有时间）；可选 `note`、`allowDuplicate` | 后端股票记录（`cashChange` 为 `"0.00"`） |
+| `refresh_quotes` | `POST /api/market-data/refresh` | 无 | `message` 加后端的 `performed`、`reason`、`results[]`、`status`，见"刷新报价与查看盈亏" |
+| `get_unrealized_pnl` | `GET /api/positions/unrealized-summary`、`/api/option-positions`、`/api/stock-positions`、`/api/market-data/status` | `accountId` | 合计、每个持仓的价格 / 市值 / 未实现盈亏、行情状态，见"刷新报价与查看盈亏" |
 
 `list_option_positions` 每个持仓：`symbol`、`expirationDate`、`strike`、`optionType`、`contractLabel`、`multiplier`、`direction`（`SHORT`/`LONG`）、`contracts`、`closeAction`（`BTC`/`STC`）、`closable`、`allowedCloseContracts`、`openingNetTotal`、`frozenCash`、`dte`、`expirationStatus`、`daysPastExpiration`、`remainingTradingDays`、`expiresOnAdhocClosure`（后端有就带），以及 `lots[]`：`tradeId`、`action`、`tradedAtLocal`、`remainingContracts`、`remainingNetAmount`、`remainingFrozen`、`closeDefault`、`note`。不带行情、Greeks、未实现盈亏。没有持仓时返回 `[]`。
+
+`list_stock_positions` 每个持仓：`symbol`、`shares`、`coveredShares`（被 call 覆盖）、`availableShares`（可卖）、`totalCost`、`averageCost`，以及 `lots[]`（FIFO 顺序）：`tradeId`、`type`（`BUY` 买入 / `TRANSFER_IN` 转入 / `ASSIGN_BUY` 被指派得到 / `EXERCISE_BUY` 行权得到）、`tradedAtLocal`、`tradeDate`（只有转入有值）、`originalShares`、`remainingShares`、`originalCost`、`remainingCost`、`note`。不带行情、市值、未实现盈亏。没有持仓时返回 `[]`。
+
+三个股票写工具不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
+
+### 刷新报价与查看盈亏（FEAT-056）
+
+先 `refresh_quotes`，再 `get_unrealized_pnl`。
+
+**`refresh_quotes`** 等同网页的"立即刷新"：
+- 刷新全部账户持有的标的；只更新报价（会替换手动价），不改交易、现金、已实现盈亏
+- 1 分钟内只能刷新一次，与网页按钮共用。冷却中不是错误：`performed` 为 `false`，`message` 写明上次时间和何时可再刷新；工具不等待、不重试
+- 部分或全部标的拉取失败也不是错误：`message` 逐个列出没有完全更新的标的和原因，旧报价保留
+- 可能要几十秒，最多等 **120 秒**（其它工具 15 秒）。超过后返回失败，但后端可能仍在刷新：不要马上再刷新，等 1–2 分钟后用 `get_unrealized_pnl` 看报价时间
+- **客户端自己的超时**：MCP 客户端也有请求超时（SDK 默认 60 秒），由客户端决定，本 server 改不了。客户端请求进度时，本 server 每 10 秒发一次进度通知，收到进度会重新计时的客户端不会先超时。如果客户端仍先报超时，处理方法同上；Claude Code 可用环境变量 `MCP_TOOL_TIMEOUT`（毫秒）调整
+
+**`get_unrealized_pnl`** 只读，不触发刷新：
+- `accountId`、`asOfDate`
+- `summary`：`option` / `stock` / `total`（各有 `marketValue`、`unrealizedPnl`、`includedCount`、`noQuoteCount`、`expiredPendingCount`）和 `excludedLabel`
+- `options[]`：合约与持仓字段、`marketValue`、`unrealizedPnl`、`unrealizedPnlPercent`、`unrealizedStatus`、`unrealizedLabel`，以及 `optionQuote`（价格是 `mark`）和 `underlyingQuote`（价格是 `price`）
+- `stocks[]`：`symbol`、`shares`、`totalCost`、`averageCost`、同样 5 个盈亏字段、`quote`
+- `marketData`：`stale`、`warning`、`lastSuccessAtLocal`、`lastAttemptAtLocal`、`lastRefreshAtLocal`、`refreshAvailableAt`（UTC）、`refreshAllowed`
+
+读数字时注意：
+- 报价时间是 `quoteTimeLocal`（美东）；`manual` 为 `true` 是手动价，`staleLabel` 有值表示行情未更新
+- 期权空头市值为负；未实现盈亏不含将来的平仓手续费
+- `null` 表示无法计算（`NO_QUOTE` 无报价、`EXPIRED_PENDING` 已到期待处理），不是 0；合计不含这些持仓，见 `excludedLabel`
+- 四个后端请求中任一失败，整个工具返回失败。刷新进行中读取时，合计与各行可能取自前后两个时刻，刷新结束后再读即一致
+
+### 录入股票容易弄错的三处
+
+这些内容也写在工具说明里，供调用的 AI 遵守。
+
+1. **买入还是转入**：买入 = 用本账户现金买的，会扣现金。转入 = 开始使用 Option Manager 之前就持有的股票，不动现金。
+2. **被指派 / 行权的股票不要录**：put 被指派、call 行权得到的股票，以及 call 被指派、put 行权交出的股票，由 Option Manager 的被指派 / 行权记录自动生成，再录一次会重复计算。请在网页上记录被指派 / 行权（本 MCP 没有这个工具，也不会拦截这种重复，Q305）。录入前先用 `list_stock_positions` 看股票是否已在持仓里。例外：期权本身发生在使用本系统之前、系统里没有它的记录，这样得到且仍持有的股票用转入。
+3. **金额是总额，不是每股价格**：买入 = 实付总额（含手续费），卖出 = 实收总额（已扣手续费），转入 = 总成本（含手续费），都填正数。例：买 200 股、每股 7.50、手续费 0.65 → `"1500.65"`，不是 `"7.50"`。
 
 ### 失败时返回（`isError: true`）
 
 | 情况 | 内容 |
 |---|---|
 | 后端 4xx / 5xx | JSON：`{"httpStatus": 422, "code": "...", "message": "中文原因", "status": 422, "path": "...", "timestamp": "...", "details": [...]}`（后端错误体原样，加 `httpStatus`）；5xx 另加 `hint`：`后端返回了意外的响应（HTTP 500），请查看后端日志` |
-| 疑似重复（Q289） | JSON：`{"code": "DUPLICATE_SUSPECTED", "message": "疑似重复录入：本账户已有相同的记录（交易 id 2：…），本次没有录入。…allowDuplicate: true…", "existingTradeIds": [2], "existingTrades": [...]}` |
+| 疑似重复（Q289、Q304） | JSON：`{"code": "DUPLICATE_SUSPECTED", "message": "疑似重复录入：本账户已有相同的记录（交易 id 2：…），本次没有录入。…allowDuplicate: true…", "existingTradeIds": [2], "existingTrades": [...]}` |
 | 后端连不上 | 文本：`Option Manager 后端没有运行（<地址> 连不上），请先运行 start.cmd` |
-| 后端超时（15 秒） | 文本：`Option Manager 后端没有响应（<地址> 超时），请确认后端正在运行（start.cmd）后重试` |
+| `refresh_quotes` 超过 120 秒 | 文本：`刷新超过 120 秒还没有完成（<地址>）。后端可能仍在刷新，请不要马上再次刷新；等 1–2 分钟后用 get_unrealized_pnl 查看报价时间` |
+| 后端超时（其它工具，15 秒） | 文本：`Option Manager 后端没有响应（<地址> 超时），请确认后端正在运行（start.cmd）后重试` |
 | 响应不是 JSON | 文本：`后端返回了意外的响应（HTTP 502，不是 JSON…）。请确认 <地址> 上运行的是 Option Manager 后端` |
+| 响应缺少约定的字段 | 文本：`后端返回了意外的响应（结构不符合约定）。请确认 <地址> 上运行的是 Option Manager 后端` |
 | 地址配置无效 | 文本：`OPTIONMGR_API_URL 配置无效（<值>）：只允许 localhost 或 127.0.0.1。…` |
 | 参数类型不对（schema） | MCP 输入校验错误，如 `金额请用字符串（如 "120.35"），不要用数字 at netAmount` |
 
-### 防重复（Q289）
+### 防重复（Q289、Q304）
 
-录入前用 `GET /api/option-trades` 查同账户、同合约、同方向、同张数、同净额（按数值比较）、成交时间在同一分钟（美东）的已有记录；有就拒绝并给出已有交易 id，不写入。确认是另一笔相同的交易时，传 `allowDuplicate: true` 跳过检查。
+期权录入前用 `GET /api/option-trades` 查同账户、同合约、同方向、同张数、同净额（按数值比较）、成交时间在同一分钟（美东）的已有记录；有就拒绝并给出已有交易 id，不写入。确认是另一笔相同的交易时，传 `allowDuplicate: true` 跳过检查。
 - 指定批次平仓没带 `contracts` 时不比较张数
 - 查询本身被后端拒绝（如参数格式不对）时跳过检查，直接调用写接口，让后端返回它自己的错误
 
+股票录入前用 `GET /api/stock-trades` 查同账户、同标的、同类型、同股数、同金额（按数值比较）的已有记录，其余做法相同：
+- 买入、卖出还要求成交时间在同一分钟（美东，不看秒）；转入不看日期（期初持仓的日期常是估计的）
+- 卖出不比较所选批次；没带 `shares` 时用各批股数之和比较
+- 查询被后端拒绝（4xx）时跳过检查，由写接口返回错误；连不上、5xx 或响应不符合约定时不写入
+- 只和同类型比较，不会发现"被指派已生成、又手工录了一次"
+
 ## 不提供
 
-修改 / 删除、入金出金、作废 / 指派 / 行权、股票交易（Q291）；行情、Greeks、盈亏查询；dryRun（Q290）。这些请在 Option Manager 网页上做。
+修改 / 删除、入金出金、作废 / 指派 / 行权（Q291、Q303）；设置 / 清除手动价、只刷新某个标的或账户、Greeks、已实现盈亏；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。

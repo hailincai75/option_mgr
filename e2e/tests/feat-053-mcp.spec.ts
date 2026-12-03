@@ -267,12 +267,29 @@ test.describe('FEAT-053 MCP server', () => {
     await mcp?.close()
   })
 
-  test('rules 2/3/6: exactly the 4 tools; schemas declare types / required / enums; descriptions say 记账 not 下单', async () => {
+  test('rules 2/3/6: the original 4 tools (of 10 since FEAT-056), same parameters; types / required / enums; descriptions say 记账 not 下单', async () => {
     const { tools } = await mcp.client.listTools()
+    // FEAT-055 added the 4 stock tools (feat-055-mcp-stock.spec.ts), FEAT-056 the 2 quote tools (feat-056-mcp-quotes.spec.ts)
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['list_accounts', 'list_option_positions', 'record_option_close', 'record_option_open'].sort(),
+      [
+        'list_accounts', 'list_option_positions', 'record_option_close', 'record_option_open',
+        'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in',
+        'refresh_quotes', 'get_unrealized_pnl',
+      ].sort(),
     )
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]))
+    // FEAT-055 rule 2 / AC8: the original 4 keep exactly these parameters
+    const params = (name: string): string[] => Object.keys(byName[name]!.inputSchema.properties ?? {}).sort()
+    expect(params('list_accounts')).toEqual([])
+    expect(params('list_option_positions')).toEqual(['accountId', 'symbol'])
+    expect(params('record_option_open')).toEqual(
+      ['accountId', 'symbol', 'expirationDate', 'strike', 'optionType', 'action', 'contracts', 'netAmount', 'tradedAtLocal',
+        'multiplier', 'note', 'allowDuplicate'].sort(),
+    )
+    expect(params('record_option_close')).toEqual(
+      ['accountId', 'symbol', 'expirationDate', 'strike', 'optionType', 'action', 'lotTradeIds', 'contracts', 'netAmount',
+        'tradedAtLocal', 'note', 'allowDuplicate'].sort(),
+    )
     type Schema = { required?: string[]; properties?: Record<string, { type?: string; enum?: string[]; items?: { type?: string } }> }
 
     const pos = byName['list_option_positions']!.inputSchema as Schema

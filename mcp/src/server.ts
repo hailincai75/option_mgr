@@ -1,11 +1,15 @@
 /**
- * MCP server：注册 4 个工具（FEAT-053）。只在 Option Manager 里记账，不向任何券商下单。
+ * MCP server：注册 10 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与盈亏 2 个）。
+ * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { BackendClient, type FetchLike } from "./backend.js";
 import { resolveApiUrl } from "./config.js";
+import { getUnrealizedPnl, REFRESH_TIMEOUT_MS, refreshQuotes } from "./quotes.js";
+import { listStockPositions, recordStockBuy, recordStockSell, recordStockTransferIn } from "./stocks.js";
 import { failureText, listAccounts, listOptionPositions, recordOptionClose, recordOptionOpen } from "./tools.js";
 
 export const SERVER_NAME = "option-manager";
@@ -34,6 +38,32 @@ const DUP_NOTE =
 const ERROR_NOTE =
   "后端拒绝时工具返回失败，内容是后端原样的 httpStatus、code、message（中文原因）、details，请把原因转述给用户。";
 
+// ---------------------------------------------------------------- 股票工具的说明（FEAT-055 规则 5）：每个写工具自带它需要的全部内容
+
+const STOCK_BUY_OR_TRANSFER_NOTE =
+  "【买入还是转入】买入（record_stock_buy）= 用本账户的现金买的，会扣现金；" +
+  "转入（record_stock_transfer_in）= 开始使用 Option Manager 之前就持有的股票（期初持仓），不动现金。分不清时先问用户，不要猜。";
+const STOCK_ASSIGNMENT_NOTE =
+  "【被指派 / 行权的股票不要录】put 被指派、call 行权得到的股票，以及 call 被指派、put 行权交出的股票，" +
+  "由 Option Manager 的被指派 / 行权记录自动生成，用本工具再录一次会重复计算；" +
+  "遇到时不要调用本工具，请用户在 Option Manager 网页上记录被指派 / 行权（本 MCP 没有这个工具）。" +
+  "例外：期权本身发生在开始使用 Option Manager 之前、系统里没有它的记录，这样得到且仍持有的股票用转入（record_stock_transfer_in）。";
+const STOCK_CHECK_POSITIONS_NOTE =
+  "【先查持仓】录入前先调 list_stock_positions，看这些股票是否已在持仓里" +
+  "（批次类型 ASSIGN_BUY = 被指派得到，EXERCISE_BUY = 行权得到）。";
+const stockAmountNote = (meaning: string) =>
+  `【金额是总额，不是每股价格】amount = ${meaning}，填正数，用字符串。` +
+  '例：买 200 股、每股 7.50、手续费 0.65 → "1500.65"，不是 "7.50"。用户只给每股价格时，先算出总额并向用户确认。';
+const stockConfirmNote = (fields: string) => `调用前先向用户完整复述这笔记录（${fields}），用户确认后再调用。`;
+const stockDupNote = (rule: string) =>
+  `防重复：同账户、同标的、同类型、同股数、同金额${rule}已有记录时不录入并返回已有记录 id（code DUPLICATE_SUSPECTED）；` +
+  "先向用户确认是另一笔相同的交易，才加 allowDuplicate: true。";
+
+// ---------------------------------------------------------------- 报价与盈亏工具（FEAT-056 规则 6）
+
+const NO_ORDER_NOTE = "本工具不连接券商、不下任何真实订单。";
+const USE_PNL_NOTE = "看价格和盈亏用 get_unrealized_pnl。";
+
 const STRING_AMOUNT = (label: string) => ({ error: `${label}请用字符串（如 "120.35"），不要用数字` });
 
 const accountId = z
@@ -60,6 +90,52 @@ const allowDuplicate = z
   .boolean()
   .optional()
   .describe("默认 false。只有确认是另一笔完全相同的交易时才传 true，跳过防重复检查");
+
+const stockSymbol = z.string({ error: "symbol 请用字符串" }).describe("标的，如 QRTV（大小写不敏感）");
+const stockShares = z.number({ error: "shares 请用整数" }).int({ error: "shares 请用整数" });
+const stockAmount = (meaning: string) =>
+  z.string(STRING_AMOUNT("金额")).describe(`${meaning}，字符串，只填正数，如 "1500.65"；是总额，不是每股价格`);
+
+/**
+ * 股票写工具不接受未知参数：否则写错的参数名（如把 selectedLots 写成 lotTradeIds）会被静默忽略、变成 FIFO 卖出。
+ * 报价与盈亏工具同样：给 refresh_quotes 传 symbol 或 accountId 会报错，以免调用方误以为只刷新了一部分。
+ */
+const strict = <T extends z.ZodRawShape>(shape: T) =>
+  z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys" ? `本工具没有这些参数：${(issue.keys as string[]).join("、")}` : undefined,
+  });
+
+const PROGRESS_INTERVAL_MS = 10_000;
+
+/**
+ * 等待期间每 10 秒发一次进度通知（客户端给了 progressToken 才发）。
+ * 客户端自己的请求超时可能短于 120 秒（SDK 默认 60 秒）；收到进度会重新计时的客户端就不会先超时。
+ */
+async function withProgress<T>(
+  extra: RequestHandlerExtra<ServerRequest, ServerNotification>,
+  message: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const progressToken = extra._meta?.progressToken;
+  if (progressToken === undefined) return run();
+  let elapsed = 0;
+  const timer = setInterval(() => {
+    if (extra.signal.aborted) return;
+    elapsed += PROGRESS_INTERVAL_MS;
+    extra
+      .sendNotification({
+        method: "notifications/progress",
+        params: { progressToken, progress: elapsed / 1000, total: REFRESH_TIMEOUT_MS / 1000, message },
+      })
+      .catch(() => undefined); // 进度发不出去不影响刷新结果
+  }, PROGRESS_INTERVAL_MS);
+  try {
+    return await run();
+  } finally {
+    clearInterval(timer);
+  }
+}
 
 export function createServer(options: CreateServerOptions = {}): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
@@ -95,6 +171,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "列出某账户当前的期权持仓（含已过期未处理的），每个持仓带合约、方向（direction SHORT/LONG）、张数、closeAction（BTC/STC）、" +
         "到期状态，以及每个开仓批次 lots[]（tradeId、action、tradedAtLocal 美东时间、remainingContracts、remainingNetAmount、" +
         "remainingFrozen、closeDefault）。平仓指定批次前先用它查 tradeId。不含行情、Greeks、未实现盈亏。" +
+        USE_PNL_NOTE +
         ACCOUNT_NOTE +
         COMMON_NOTE,
       inputSchema: {
@@ -180,6 +257,177 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => withClient((c) => recordOptionClose(c, args)),
+  );
+
+  server.registerTool(
+    "list_stock_positions",
+    {
+      title: "查看某账户的股票持仓与批次",
+      description:
+        "列出某账户当前的股票持仓：symbol、shares 持股、coveredShares 被 call 覆盖的股数、availableShares 可卖股数、totalCost、averageCost，" +
+        "以及每个批次 lots[]（FIFO 顺序：tradeId、type、tradedAtLocal 美东时间、tradeDate 转入日期、originalShares、remainingShares、" +
+        "originalCost、remainingCost、note）。批次类型 type：BUY 买入、TRANSFER_IN 转入、ASSIGN_BUY 被指派得到、EXERCISE_BUY 行权得到。" +
+        "记录任何股票买入、卖出、转入前先用它看这些股票是否已在持仓里；卖出指定批次前用它查 tradeId。不含行情、市值、未实现盈亏。" +
+        USE_PNL_NOTE +
+        ACCOUNT_NOTE +
+        COMMON_NOTE,
+      inputSchema: {
+        accountId,
+        symbol: z.string({ error: "symbol 请用字符串" }).optional().describe("可选，只看该标的（大小写不敏感）"),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => listStockPositions(c, args)),
+  );
+
+  server.registerTool(
+    "record_stock_buy",
+    {
+      title: "在 Option Manager 记录一笔股票买入",
+      description:
+        "在 Option Manager 记录一笔股票买入（扣本账户现金）。" +
+        COMMON_NOTE +
+        STOCK_BUY_OR_TRANSFER_NOTE +
+        STOCK_ASSIGNMENT_NOTE +
+        STOCK_CHECK_POSITIONS_NOTE +
+        stockAmountNote("实付总额（含手续费）") +
+        stockConfirmNote("账户、买入、标的、股数、总额、美东时间") +
+        ACCOUNT_NOTE +
+        TIME_NOTE +
+        "成功时返回后端的股票记录（id、accountName、cashChange、pricePerShare 等）。" +
+        stockDupNote("、同一分钟") +
+        ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        symbol: stockSymbol,
+        shares: stockShares.describe("股数（整数）"),
+        amount: stockAmount("实付总额（含手续费）"),
+        tradedAtLocal,
+        note,
+        allowDuplicate,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordStockBuy(c, args)),
+  );
+
+  server.registerTool(
+    "record_stock_sell",
+    {
+      title: "在 Option Manager 记录一笔股票卖出",
+      description:
+        "在 Option Manager 记录一笔股票卖出（不能卖空；被 call 覆盖的股票不能卖，可卖股数见 list_stock_positions 的 availableShares）。" +
+        "两种模式：(1) 指定批次：传 selectedLots（[{tradeId, shares}]，每批可只卖一部分），先用 list_stock_positions 查 lots[].tradeId，" +
+        "shares 可省略（= 各批股数之和）；(2) 不传 selectedLots = 按 FIFO 从最早的批次卖，此时 shares 必填。" +
+        COMMON_NOTE +
+        STOCK_ASSIGNMENT_NOTE +
+        STOCK_CHECK_POSITIONS_NOTE +
+        stockAmountNote("实收总额（已扣手续费）") +
+        '卖出的例子：卖 100 股、每股 9.01、手续费 0.65 → "900.35"。' +
+        stockConfirmNote("账户、卖出、标的、股数、批次或 FIFO、总额、美东时间") +
+        ACCOUNT_NOTE +
+        TIME_NOTE +
+        "成功时返回后端的股票记录（id、accountName、cashChange、pricePerShare、lotMode、soldLots、soldCost、realizedPnl 等）。" +
+        stockDupNote("、同一分钟（不比较所选批次）") +
+        ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        symbol: stockSymbol,
+        selectedLots: z
+          .array(
+            strict({
+              tradeId: z
+                .number({ error: "tradeId 请用整数" })
+                .int({ error: "tradeId 请用整数" })
+                .describe("批次的股票记录 id（list_stock_positions 的 lots[].tradeId）"),
+              shares: stockShares.describe("从该批次卖出的股数（整数）"),
+            }),
+            { error: "selectedLots 请用数组 [{tradeId, shares}]" },
+          )
+          .optional()
+          .describe("可选：指定卖出哪些批次、每批多少股。不传 = FIFO"),
+        shares: stockShares.optional().describe("卖出股数（整数）。不传 selectedLots 时必填"),
+        amount: stockAmount("实收总额（已扣手续费）"),
+        tradedAtLocal,
+        note,
+        allowDuplicate,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordStockSell(c, args)),
+  );
+
+  server.registerTool(
+    "record_stock_transfer_in",
+    {
+      title: "在 Option Manager 记录股票转入（期初持仓）",
+      description:
+        "在 Option Manager 记录股票转入（期初持仓，不动现金）。" +
+        COMMON_NOTE +
+        STOCK_BUY_OR_TRANSFER_NOTE +
+        STOCK_ASSIGNMENT_NOTE +
+        STOCK_CHECK_POSITIONS_NOTE +
+        stockAmountNote("总成本（含手续费）") +
+        stockConfirmNote("账户、转入、标的、股数、总成本、日期") +
+        ACCOUNT_NOTE +
+        "tradeDate 是美东（America/New_York）日期，格式 YYYY-MM-DD，没有默认值；转入只填日期、不填时间，记在当天美东 00:00。" +
+        "成功时返回后端的股票记录（id、accountName、cashChange \"0.00\"、pricePerShare 等）。" +
+        stockDupNote("（不看日期）") +
+        ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        symbol: stockSymbol,
+        shares: stockShares.describe("股数（整数）"),
+        amount: stockAmount("总成本（含手续费）"),
+        tradeDate: z
+          .string({ error: "tradeDate 请用字符串 YYYY-MM-DD（美东日期）" })
+          .describe("转入日期，美东日期 YYYY-MM-DD"),
+        note,
+        allowDuplicate,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordStockTransferIn(c, args)),
+  );
+
+  server.registerTool(
+    "refresh_quotes",
+    {
+      title: "立即刷新 Option Manager 的报价",
+      description:
+        "等同 Option Manager 网页的「立即刷新」：重新拉取全部账户持有的标的和期权的报价（没有参数，不能只刷新某个账户或标的）。" +
+        "只更新报价，不改交易、现金、已实现盈亏；会用自动报价替换手动设置的价格。" +
+        "可能要几十秒，请等它返回。1 分钟内只能刷新一次（与网页按钮共用）：冷却中不算错误（performed false、reason COOLDOWN），" +
+        "直接用 get_unrealized_pnl 读盈亏即可，不要循环重试。" +
+        "返回 message（中文说明，逐个列出没有完全更新的标的，请转述给用户）和后端的 performed、reason、results、status，" +
+        "不含价格和盈亏；之后用 get_unrealized_pnl 看结果。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({}),
+      // 会替换手动价，所以不是只读；不改交易数据、与网页按钮相同，所以不算破坏性；行情源在外部
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (_args, extra) => withClient((c) => withProgress(extra, "正在刷新报价", () => refreshQuotes(c))),
+  );
+
+  server.registerTool(
+    "get_unrealized_pnl",
+    {
+      title: "查看某账户的价格、市值和未实现盈亏",
+      description:
+        "只读：返回某账户当前持仓的市值和未实现盈亏合计（summary：option 期权、stock 股票、total 总计）、" +
+        "每个持仓的价格、市值、未实现盈亏（options[]、stocks[]），以及行情状态（marketData）。不触发刷新；想要最新价先调 refresh_quotes。" +
+        ACCOUNT_NOTE +
+        "报价有延迟，非交易时段是最近一次的价格；向用户报数字时带上报价时间（quoteTimeLocal，美东），" +
+        "有手动价（manual 为 true，录入时间是 manualEnteredAtLocal）或「行情未更新」标记（staleLabel）时要说明。" +
+        "期权空头市值为负；未实现盈亏不含将来的平仓手续费。" +
+        "null 表示无法计算（unrealizedStatus：NO_QUOTE 无报价，EXPIRED_PENDING 已到期待处理），不是 0；" +
+        "合计不含这些持仓，要把 excludedLabel 告诉用户。" +
+        "数字都由后端算好，不要自己重新计算。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({ accountId }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getUnrealizedPnl(c, args)),
   );
 
   return server;
