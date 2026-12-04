@@ -676,13 +676,14 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('AC8: 11 tools; get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
+  test('AC8: 14 tools (since FEAT-058); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
     const { tools } = await mcp.client.listTools()
-    // the parameters of the other 10 are checked in feat-053 / feat-055 / feat-056
+    // the parameters of the other 13 are checked in feat-053 / feat-055 / feat-056 / feat-058
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close',
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, PERIOD,
+        'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!

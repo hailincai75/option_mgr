@@ -246,16 +246,18 @@ com.optionmgr
 - `ErrorCode` 新增值时同步更新契约中的错误码表
 - 已知限制：在 Spring MVC 之外（servlet filter 中）抛出的异常会走 Spring Boot 默认的 `/error` 响应，格式不同于统一格式（已配置不输出堆栈和异常信息）。目前没有自定义 filter，加 filter 时需要处理
 
-### MCP server（`mcp/`，FEAT-053、FEAT-055、FEAT-056、FEAT-057）
+### MCP server（`mcp/`，FEAT-053、FEAT-055 – FEAT-058）
 - Node 22 + TypeScript（strict）+ `@modelcontextprotocol/sdk` 1.32.2 + zod 4，stdio 传输，不开端口；测试 vitest（模拟 HTTP + SDK `InMemoryTransport` 的真实 MCP 客户端）
-- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（11 个工具的 schema 与 description、刷新时的进度通知）、`src/tools.ts`（账户与期权的处理逻辑、防重复、错误转换）、`src/stocks.ts`（4 个股票工具的处理逻辑、防重复）、`src/quotes.ts`（刷新报价、未实现盈亏）、`src/periodPnl.ts`（当月 / 本季 / 今年的盈亏）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
-- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`、`GET /api/stock-positions`、`GET /api/stock-trades`（防重复查询）、`POST /api/stock-trades`、`GET /api/positions/unrealized-summary`、`GET /api/dashboard`（只取 `asOfDate`）、`GET /api/pnl-summary`（以上除账户列表外都带 `X-Account-Id`）、`GET /api/accounts/{id}`、`POST /api/market-data/refresh`、`GET /api/market-data/status`（不分账户）；不做业务计算，后端错误体原样返回（加 `httpStatus`）
+- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（14 个工具的 schema 与 description、刷新时的进度通知）、`src/tools.ts`（账户与期权开仓 / 平仓的处理逻辑、防重复、翻页查重、错误转换）、`src/optionEvents.ts`（被指派 / 行权 / 作废）、`src/stocks.ts`（4 个股票工具的处理逻辑、防重复）、`src/quotes.ts`（刷新报价、未实现盈亏）、`src/periodPnl.ts`（当月 / 本季 / 今年的盈亏）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
+- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`、`POST /api/option-trades/assignments`、`POST /api/option-trades/exercises`、`POST /api/option-trades/expirations/batch`、`GET /api/stock-positions`、`GET /api/stock-trades`（防重复查询）、`POST /api/stock-trades`、`GET /api/positions/unrealized-summary`、`GET /api/dashboard`（只取 `asOfDate`）、`GET /api/pnl-summary`（以上除账户列表外都带 `X-Account-Id`）、`GET /api/accounts/{id}`、`POST /api/market-data/refresh`、`GET /api/market-data/status`（不分账户）；不做业务计算，后端错误体原样返回（加 `httpStatus`）
 - 每次调用都新建请求，后端后启动无需重启 MCP；`dist/` 不进 git，使用前 `npm run build`。使用说明见 `mcp/README.md`
 - 股票写工具按类型拆成买入 / 卖出 / 转入三个（Q302），各自的 description 自带规则 5 的全部说明；schema 为 strict（未知参数报错，避免写错的批次参数被忽略而变成 FIFO）
 - 股票防重复（Q304）：买入 / 卖出查成交当天、比较同一分钟；转入不按日期筛选，所以翻完该标的全部转入页；金额用 `decimalKey` 按数值比较（不经过浮点数）；查询只有被 4xx 拒绝时才跳过检查，连不上 / 5xx / 响应不符合约定时不写入
 - `refresh_quotes`（FEAT-056）：后端刷新是同步的，所以该请求单独等 120 秒（`BackendRequest.timeoutMs`），其它请求 15 秒；不重试。客户端给了 `progressToken` 时每 10 秒发进度通知，避免客户端先超时。`message` 只按 `results[]` 每个标的的结果拼，不看 `status.warning`
 - `get_unrealized_pnl`（FEAT-056）：并行读 4 个接口，任一失败则整个失败；数字原样返回。约定字段缺失视为响应异常，不当作 `null`（`null` 的意思是"无法计算"）
 - `get_period_pnl`（FEAT-057）：先取账户和一次 `asOfDate`，再并行读每个账户的 3 个周期和未实现合计；任一失败则整个失败。周期起点只从 `asOfDate` 字符串推出（不经过 `Date`，与本机时钟、时区无关）；不做任何加总。后端回显的日期范围与请求不符时视为响应异常
+- 被指派 / 行权 / 作废（FEAT-058）：三种记录不能修改、MCP 不能删除，所以靠 description 要求结果由用户或券商确认（Q314，工具不比对行情）。每个工具自带全部说明并短于 2048 个字符（有的客户端会截断更长的），防止记错类型的内容在最前。作废一律走批量接口（Q312）；被指派 / 行权按同合约、类型、张数查重，不看日期（Q313）
+- 这三个工具的写请求只发一次。`BackendResult` 的 `unreachable.notSent` 区分"连接没有建立"（ECONNREFUSED 等，用 Q286 提示）与"可能已送达"（超时、断线）；后者以及 5xx、非 JSON 的响应都提示"可能已经记入，不要直接重试"。其它写工具的提示不变
 - 后端接口变化（字段改名、错误格式变化、FEAT-049 登录）时要同步检查 `mcp/`
 
 ## Frontend（frontend-dev 维护）

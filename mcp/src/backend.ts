@@ -22,8 +22,8 @@ export type BackendResult =
   | { kind: "ok"; status: number; data: unknown }
   /** 4xx / 5xx 且响应体是 JSON（后端统一错误格式） */
   | { kind: "httpError"; status: number; body: unknown }
-  /** 连不上（没启动、端口不对）或超时 */
-  | { kind: "unreachable"; timedOut: boolean }
+  /** 连不上（没启动、端口不对）、超时或中途断线。notSent：连接没有建立，后端肯定没收到请求 */
+  | { kind: "unreachable"; timedOut: boolean; notSent: boolean }
   /** 有响应但不是 JSON（例如端口上跑的不是 Option Manager） */
   | { kind: "unexpected"; status: number; contentType: string | null };
 
@@ -31,6 +31,15 @@ export interface BackendClientOptions {
   baseUrl: string;
   fetch?: FetchLike;
   timeoutMs?: number;
+}
+
+/** 连接阶段的错误：请求肯定没有发出。其它网络错误（如 ECONNRESET）可能发生在后端收到请求之后 */
+const CONNECT_ERROR = /\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)\b/;
+
+function isConnectError(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (!(cause instanceof Error)) return false;
+  return CONNECT_ERROR.test(`${String((cause as NodeJS.ErrnoException).code ?? "")} ${cause.message}`);
 }
 
 export class BackendClient {
@@ -77,7 +86,7 @@ export class BackendClient {
       response = await this.fetchImpl(url.toString(), init);
     } catch (error) {
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-      return { kind: "unreachable", timedOut };
+      return { kind: "unreachable", timedOut, notSent: !timedOut && isConnectError(error) };
     }
 
     const contentType = response.headers.get("content-type");
@@ -85,7 +94,7 @@ export class BackendClient {
     try {
       text = await response.text();
     } catch {
-      if (init.signal?.aborted) return { kind: "unreachable", timedOut: true };
+      if (init.signal?.aborted) return { kind: "unreachable", timedOut: true, notSent: false };
       return { kind: "unexpected", status: response.status, contentType };
     }
     let parsed: unknown;

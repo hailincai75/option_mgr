@@ -786,13 +786,14 @@ test.describe('FEAT-056 MCP refresh_quotes / get_unrealized_pnl', () => {
     expect(totals(await pnl(mcp.client, 2))).toEqual(TOTALS_1002) // accounts stay separate
   })
 
-  test('AC9: the 2 quote tools (of 11 since FEAT-057); refresh_quotes has no parameters, get_unrealized_pnl only accountId; descriptions carry every point of rule 6', async () => {
+  test('AC9: the 2 quote tools (of 14 since FEAT-058); refresh_quotes has no parameters, get_unrealized_pnl only accountId; descriptions carry every point of rule 6', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the original 8 are checked in feat-053-mcp.spec.ts and feat-055-mcp-stock.spec.ts
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close',
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, 'get_period_pnl',
+        'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!

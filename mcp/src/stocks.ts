@@ -6,6 +6,7 @@ import type { BackendClient } from "./backend.js";
 import {
   duplicateFailure,
   failureFromBackend,
+  findInAllPages,
   isRecord,
   LOCAL_MINUTE,
   pick,
@@ -103,7 +104,7 @@ interface StockDuplicateQuery {
 
 /**
  * 用股票交易列表查同账户、同标的、同类型、同股数、同金额的已有记录；买入 / 卖出还要求成交时间在同一分钟，转入不看日期。
- * 参数本身不合法（后端会拒绝）时跳过检查，让写接口返回后端自己的错误；查询因其它原因没有完成时不写入。
+ * 参数本身不合法（后端会拒绝）时跳过检查，让写接口返回后端自己的错误。
  */
 async function findStockDuplicates(client: BackendClient, q: StockDuplicateQuery): Promise<DuplicateCheck> {
   const symbol = q.symbol.trim().toUpperCase();
@@ -119,38 +120,21 @@ async function findStockDuplicates(client: BackendClient, q: StockDuplicateQuery
     date = minute[1];
   }
 
-  const found: Record<string, unknown>[] = [];
-  // 没有页数上限：转入不按日期筛选，必须看完该标的的全部转入
-  for (let page = 1; ; page++) {
-    const result = await client.request({
-      method: "GET",
-      path: "/api/stock-trades",
-      accountId: q.accountId,
-      query: { symbol, type: q.type, startDate: date, endDate: date, page, size: 100 },
-    });
-    if (result.kind === "httpError" && result.status < 500) return { kind: "none" };
-    if (result.kind !== "ok") return { kind: "failed", result: failureFromBackend(client.baseUrl, result) };
-    if (!isRecord(result.data) || !Array.isArray(result.data["items"]) || typeof result.data["totalPages"] !== "number") {
-      return { kind: "failed", result: unexpectedShape(client.baseUrl) };
-    }
-
-    const items = result.data["items"].filter(isRecord);
-    for (const item of items) {
-      if (
-        item["type"] === q.type &&
-        item["symbol"] === symbol &&
-        item["shares"] === q.shares &&
-        typeof item["amount"] === "string" &&
-        decimalKey(item["amount"]) === amount &&
-        // minuteKey 为空（转入）时恒成立
-        String(item["tradedAtLocal"] ?? "").startsWith(minuteKey)
-      ) {
-        found.push(item);
-      }
-    }
-    if (items.length === 0 || page >= result.data["totalPages"]) break;
-  }
-  return found.length > 0 ? { kind: "found", trades: found } : { kind: "none" };
+  // 转入不按日期筛选，必须看完该标的的全部转入
+  return findInAllPages(
+    client,
+    "/api/stock-trades",
+    q.accountId,
+    { symbol, type: q.type, startDate: date, endDate: date },
+    (item) =>
+      item["type"] === q.type &&
+      item["symbol"] === symbol &&
+      item["shares"] === q.shares &&
+      typeof item["amount"] === "string" &&
+      decimalKey(item["amount"]) === amount &&
+      // minuteKey 为空（转入）时恒成立
+      String(item["tradedAtLocal"] ?? "").startsWith(minuteKey),
+  );
 }
 
 const TYPE_LABELS: Record<StockTradeType, string> = { BUY: "买入", SELL: "卖出", TRANSFER_IN: "转入" };

@@ -498,14 +498,16 @@ test.describe('FEAT-055 MCP stock tools', () => {
     expect((await restTrades(2)).totalItems).toBe(101)
   })
 
-  test('AC8: the 4 stock tools (of 11 since FEAT-057) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
+  test('AC8: the 4 stock tools (of 14 since FEAT-058) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the original 4 are checked in feat-053-mcp.spec.ts, the 2 quote tools in
-    // feat-056-mcp-quotes.spec.ts, get_period_pnl in feat-057-mcp-period-pnl.spec.ts
+    // feat-056-mcp-quotes.spec.ts, get_period_pnl in feat-057-mcp-period-pnl.spec.ts, the last 3 in
+    // feat-058-mcp-option-events.spec.ts
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close', LIST, BUY, SELL, TRANSFER,
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
+        'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
       ].sort(),
     )
     interface Prop {
@@ -557,7 +559,9 @@ test.describe('FEAT-055 MCP stock tools', () => {
       ['stock delivered', /交出|交付/],
       ['generated automatically', /自动生成/],
       ['entering it again counts it twice', /重复(计算|记|录)/],
-      ['record the assignment / exercise on the web page', /网页/],
+      // FEAT-058 rule 8 (until then: on the web page)
+      ['record the assignment with its own tool', /record_option_assignment/],
+      ['record the exercise with its own tool', /record_option_exercise/],
       ['exception: the option predates the system → transfer in', /例外[\s\S]*转入/],
       // look at the positions first
       ['list_stock_positions first', /list_stock_positions/],

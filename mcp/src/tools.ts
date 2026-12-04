@@ -1,9 +1,9 @@
 /**
- * 账户与期权工具的处理逻辑（与 MCP 协议无关，便于单元测试）；股票工具在 stocks.ts，报价与未实现盈亏在 quotes.ts，周期盈亏在 periodPnl.ts。
+ * 账户与期权开仓 / 平仓工具的处理逻辑（与 MCP 协议无关，便于单元测试）；被指派 / 行权 / 作废在 optionEvents.ts，股票工具在 stocks.ts，报价与未实现盈亏在 quotes.ts，周期盈亏在 periodPnl.ts。
  * 只把工具参数转成现有 REST 接口请求、把结果原样返回；不做业务计算或业务校验（FEAT-053 规则 1）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { BackendClient, BackendResult } from "./backend.js";
+import type { BackendClient, BackendResult, QueryValue } from "./backend.js";
 
 export type OptionType = "CALL" | "PUT";
 
@@ -62,20 +62,25 @@ export function unreachableMessage(baseUrl: string, timedOut: boolean): string {
     : `Option Manager 后端没有运行（${baseUrl} 连不上），请先运行 start.cmd`;
 }
 
-/** 非成功的后端结果 → 工具失败结果；后端的 HTTP 状态、code、message、details 原样带出（规则 4） */
-export function failureFromBackend(baseUrl: string, result: Exclude<BackendResult, { kind: "ok" }>): CallToolResult {
+/** 非成功的后端结果 → 工具失败结果；后端的 HTTP 状态、code、message、details 原样带出（规则 4）。note 附加在 5xx 的 hint 和非 JSON 响应的说明之后 */
+export function failureFromBackend(
+  baseUrl: string,
+  result: Exclude<BackendResult, { kind: "ok" }>,
+  note?: string,
+): CallToolResult {
+  const suffix = note === undefined ? "" : `。${note}`;
   switch (result.kind) {
     case "unreachable":
       return failureText(unreachableMessage(baseUrl, result.timedOut));
     case "unexpected":
       return failureText(
         `后端返回了意外的响应（HTTP ${result.status}，不是 JSON${result.contentType ? `，Content-Type: ${result.contentType}` : ""}）。` +
-          `请确认 ${baseUrl} 上运行的是 Option Manager 后端`,
+          `请确认 ${baseUrl} 上运行的是 Option Manager 后端${suffix}`,
       );
     case "httpError": {
       const body = isRecord(result.body) ? result.body : { body: result.body };
       const payload: Record<string, unknown> = { httpStatus: result.status, ...body };
-      if (result.status >= 500) payload["hint"] = `后端返回了意外的响应（HTTP ${result.status}），请查看后端日志`;
+      if (result.status >= 500) payload["hint"] = `后端返回了意外的响应（HTTP ${result.status}），请查看后端日志${suffix}`;
       return { isError: true, content: [{ type: "text", text: jsonText(payload) }] };
     }
   }
@@ -116,6 +121,16 @@ const POSITION_FIELDS = [
   "daysPastExpiration",
   "remainingTradingDays",
   "expiresOnAdhocClosure",
+  // FEAT-058：能否记录被指派 / 行权 / 作废，以及可记录的张数和日期
+  "expiryPending",
+  "expirable",
+  "expiryContracts",
+  "assignable",
+  "assignChoices",
+  "assignmentDateMax",
+  "exercisable",
+  "exerciseChoices",
+  "exerciseDateMax",
 ] as const;
 
 const LOT_FIELDS = [
@@ -188,6 +203,32 @@ export type DuplicateCheck =
   | { kind: "none" }
   | { kind: "found"; trades: Record<string, unknown>[] }
   | { kind: "failed"; result: CallToolResult };
+
+/**
+ * 翻完列表接口的全部页（没有页数上限），收集符合 matches 的已有记录（股票、被指派 / 行权的查重）。
+ * 查询被后端以 4xx 拒绝（参数本身不合法）时跳过检查，让写接口返回后端自己的错误；因其它原因没有完成时不写入。
+ */
+export async function findInAllPages(
+  client: BackendClient,
+  path: string,
+  accountId: number,
+  query: Record<string, QueryValue>,
+  matches: (item: Record<string, unknown>) => boolean,
+): Promise<DuplicateCheck> {
+  const found: Record<string, unknown>[] = [];
+  for (let page = 1; ; page++) {
+    const result = await client.request({ method: "GET", path, accountId, query: { ...query, page, size: 100 } });
+    if (result.kind === "httpError" && result.status < 500) return { kind: "none" };
+    if (result.kind !== "ok") return { kind: "failed", result: failureFromBackend(client.baseUrl, result) };
+    if (!isRecord(result.data) || !Array.isArray(result.data["items"]) || typeof result.data["totalPages"] !== "number") {
+      return { kind: "failed", result: unexpectedShape(client.baseUrl) };
+    }
+    const items = result.data["items"].filter(isRecord);
+    found.push(...items.filter(matches));
+    if (items.length === 0 || page >= result.data["totalPages"]) break;
+  }
+  return found.length > 0 ? { kind: "found", trades: found } : { kind: "none" };
+}
 
 /**
  * 用交易列表接口查同账户、同合约、同方向、同张数、同净额、成交时间在同一分钟的已有记录。

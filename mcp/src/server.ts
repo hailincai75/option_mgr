@@ -1,5 +1,6 @@
 /**
- * MCP server：注册 11 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个）。
+ * MCP server：注册 14 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
+ * FEAT-058 被指派 / 行权 / 作废 3 个）。
  * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,6 +9,7 @@ import type { CallToolResult, ServerNotification, ServerRequest } from "@modelco
 import { z } from "zod";
 import { BackendClient, type FetchLike } from "./backend.js";
 import { resolveApiUrl } from "./config.js";
+import { recordOptionAssignment, recordOptionExercise, recordOptionExpiration } from "./optionEvents.js";
 import { getPeriodPnl } from "./periodPnl.js";
 import { getUnrealizedPnl, REFRESH_TIMEOUT_MS, refreshQuotes } from "./quotes.js";
 import { listStockPositions, recordStockBuy, recordStockSell, recordStockTransferIn } from "./stocks.js";
@@ -47,7 +49,7 @@ const STOCK_BUY_OR_TRANSFER_NOTE =
 const STOCK_ASSIGNMENT_NOTE =
   "【被指派 / 行权的股票不要录】put 被指派、call 行权得到的股票，以及 call 被指派、put 行权交出的股票，" +
   "由 Option Manager 的被指派 / 行权记录自动生成，用本工具再录一次会重复计算；" +
-  "遇到时不要调用本工具，请用户在 Option Manager 网页上记录被指派 / 行权（本 MCP 没有这个工具）。" +
+  "遇到时不要调用本工具，改用 record_option_assignment（被指派）或 record_option_exercise（行权）记录那笔期权。" +
   "例外：期权本身发生在开始使用 Option Manager 之前、系统里没有它的记录，这样得到且仍持有的股票用转入（record_stock_transfer_in）。";
 const STOCK_CHECK_POSITIONS_NOTE =
   "【先查持仓】录入前先调 list_stock_positions，看这些股票是否已在持仓里" +
@@ -59,6 +61,58 @@ const stockConfirmNote = (fields: string) => `调用前先向用户完整复述�
 const stockDupNote = (rule: string) =>
   `防重复：同账户、同标的、同类型、同股数、同金额${rule}已有记录时不录入并返回已有记录 id（code DUPLICATE_SUSPECTED）；` +
   "先向用户确认是另一笔相同的交易，才加 allowDuplicate: true。";
+
+// ---------------------------------------------------------------- 被指派 / 行权 / 作废的说明（FEAT-058 规则 8 的 a–k）
+// 每个工具自带它需要的全部内容。有的客户端会截断过长的说明（Claude Code 约 2048 个字符），所以每个工具的说明要短于它，
+// 防止记错类型的内容（a、b、d、c）放在最前面。
+
+/** a–d：三个工具都适用 */
+const EVENT_OUTCOME_NOTES =
+  "【结果由用户或券商确认】只有用户明确说了（或给出券商记录）是被指派、行权还是作废，才能调用；" +
+  "不得根据行情、行权价或「已到期」自行推断。用户只说「到期了」时，先问是哪一种结果。" +
+  "标的价只能用来提醒：看起来是实值却要记作废时，先请用户再核对券商。" +
+  "【等券商结果】到期当晚券商可能还没出结果。空头实值期权到期通常会被指派，多头实值期权到期通常会被自动行权，都不是作废。" +
+  "【该用哪个】空头被对方行权 = 被指派（record_option_assignment）；多头自己行权（含自动行权）= 行权（record_option_exercise）；" +
+  "没有任何股票交割 = 作废（record_option_expiration）。在市场上买回 / 卖出是平仓，用 record_option_close。" +
+  "【记错的后果】三种记录都不能修改，本 MCP 也不能删除；记错只能请用户到网页交易列表删除后重记。";
+
+/** 规则 7 */
+const EVENT_UNCERTAIN_NOTE =
+  "超时或 5xx 时可能已经记入，不要直接重试；先用 list_option_positions 和 list_stock_positions 核对。";
+const EVENT_ERROR_NOTE = "后端拒绝时返回它的 code 和中文 message，请转述原因。";
+
+/** e–k：被指派与行权只有用词、字段名和买卖方向不同 */
+function stockEventNotes(e: {
+  /** 被指派 / 行权 */
+  label: string;
+  feeLabel: string;
+  /** 得到股票 / 交出股票的期权类型 */
+  receive: "put" | "call";
+  deliver: "put" | "call";
+  choices: string;
+  dateField: string;
+  feeField: string;
+  resultField: string;
+}): string {
+  return (
+    `【股票和现金自动生成】${e.receive} ${e.label}得到股票，${e.deliver} ${e.label}交出股票，都由本记录自动生成。` +
+    "不要再用 record_stock_buy / record_stock_sell / record_stock_transfer_in 录一次。" +
+    `【日期】${e.dateField} 填实际${e.label}的美东日期，不是券商入账或交收的日期；` +
+    "到期时发生的填到期日（周五到期、周末或周一才看到，仍填周五）。日期是今天时，美东 16:00 起才能记。" +
+    `【张数】先调 list_option_positions，从 ${e.choices} 中选。` +
+    `同一合约一部分${e.label}、其余作废时，先记${e.label}，再记作废；反过来作废会清掉全部。` +
+    `【费用】券商收了${e.feeLabel}才填 ${e.feeField}；没有就省略（按 0.00）。不知道时先问。` +
+    `【股票批次】只有 ${e.deliver} ${e.label}可带 selectedLots。该标的有多个批次时，先用 list_stock_positions 列给用户，` +
+    "问用哪个批次；用户说默认就不传（FIFO）。股票不足被拒时，不要为了通过而补录股票，先与用户核对。" +
+    `【复述】调用前复述账户、类型（${e.label}）、合约、张数、日期、费用，以及将买入 / 交出的股数和批次；用户确认后再调用。` +
+    `【结果怎么读】realizedPnl "0.00" 是因为权利金已并入股票，不代表没赚到。向用户报告 ${e.resultField} 中的：` +
+    `得到股票（${e.receive}）—— 股数 shares、成本 stockCost、每股成本 stockCostPerShare；` +
+    `交出股票（${e.deliver}）—— 实收 proceeds、成本 soldCost、股票已实现 stockRealizedPnl、所用批次 soldLots 和 lotMode；` +
+    "以及现金变化 cashChange、冻结变化 frozenChange（负数 = 释放）。" +
+    `【防重复】同账户、同合约、同张数已有${e.label}记录时（不看日期、费用、批次）不写入，返回 DUPLICATE_SUSPECTED；` +
+    "用户确认是另一笔，才加 allowDuplicate: true。"
+  );
+}
 
 // ---------------------------------------------------------------- 报价与盈亏工具（FEAT-056 规则 6）
 
@@ -72,13 +126,15 @@ const accountId = z
   .int({ error: "accountId 必须是整数账户 id（先用 list_accounts 查）" })
   .describe("账户 id（整数），先用 list_accounts 查");
 
-const contractShape = {
-  accountId,
+const contractFields = {
   symbol: z.string({ error: "symbol 请用字符串" }).describe("标的，如 IXQZ（大小写不敏感）"),
   expirationDate: z.string({ error: "expirationDate 请用字符串 YYYY-MM-DD" }).describe("到期日 YYYY-MM-DD"),
   strike: z.string(STRING_AMOUNT("行权价")).describe("行权价，字符串，如 \"50\"、\"12.5\""),
   optionType: z.enum(["CALL", "PUT"]).describe("CALL 或 PUT"),
 };
+const contractShape = { accountId, ...contractFields };
+const contracts = (hint: string) =>
+  z.number({ error: "contracts 请用整数" }).int({ error: "contracts 请用整数" }).describe(hint);
 
 const netAmount = z
   .string(STRING_AMOUNT("金额"))
@@ -106,6 +162,29 @@ const strict = <T extends z.ZodRawShape>(shape: T) =>
     error: (issue) =>
       issue.code === "unrecognized_keys" ? `本工具没有这些参数：${(issue.keys as string[]).join("、")}` : undefined,
   });
+
+/** 指定股票批次：卖出、call 被指派、put 行权共用 */
+const selectedLots = (description: string) =>
+  z
+    .array(
+      strict({
+        tradeId: z
+          .number({ error: "tradeId 请用整数" })
+          .int({ error: "tradeId 请用整数" })
+          .describe("批次的股票记录 id（list_stock_positions 的 lots[].tradeId）"),
+        shares: stockShares.describe("从该批次卖出的股数（整数）"),
+      }),
+      { error: "selectedLots 请用数组 [{tradeId, shares}]" },
+    )
+    .optional()
+    .describe(description);
+
+const eventDate = (field: string, label: string) =>
+  z
+    .string({ error: `${field} 请用字符串 YYYY-MM-DD（美东日期）` })
+    .describe(`实际${label}的美东日期 YYYY-MM-DD；到期时发生的填到期日`);
+const eventFee = (label: string) =>
+  z.string(STRING_AMOUNT("金额")).optional().describe(`可选：${label}，字符串，如 "5.00"；没有就省略（按 0.00）`);
 
 const PROGRESS_INTERVAL_MS = 10_000;
 
@@ -171,7 +250,11 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       description:
         "列出某账户当前的期权持仓（含已过期未处理的），每个持仓带合约、方向（direction SHORT/LONG）、张数、closeAction（BTC/STC）、" +
         "到期状态，以及每个开仓批次 lots[]（tradeId、action、tradedAtLocal 美东时间、remainingContracts、remainingNetAmount、" +
-        "remainingFrozen、closeDefault）。平仓指定批次前先用它查 tradeId。不含行情、Greeks、未实现盈亏。" +
+        "remainingFrozen、closeDefault）。平仓指定批次前先用它查 tradeId。" +
+        "记录被指派 / 行权 / 作废前也先用它查：assignable / exercisable / expirable（现在能否记录）、" +
+        "assignChoices / exerciseChoices（可记的张数 contracts 和对应股数 shares）、expiryContracts（作废张数）、" +
+        "assignmentDateMax / exerciseDateMax（最晚可填的日期）、expiryPending（已到期、美东 17:30 前还不能作废）。" +
+        "这些只说明能不能记录，不说明实际结果；实际结果要由用户或券商确认。不含行情、Greeks、未实现盈亏。" +
         USE_PNL_NOTE +
         ACCOUNT_NOTE +
         COMMON_NOTE,
@@ -226,6 +309,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       title: "在 Option Manager 记录一笔平仓（BTC / STC）",
       description:
         "在 Option Manager 记录一笔期权平仓：BTC 买入平仓（平空头）/ STC 卖出平仓（平多头）。必须整笔平掉一笔或几笔开仓批次，不能部分平仓。" +
+        "被指派、行权、作废不要用平仓记录，用对应的工具（record_option_assignment / record_option_exercise / record_option_expiration）。" +
         "两种模式：(1) 指定批次：传 lotTradeIds（开仓交易 id 数组，先用 list_option_positions 查 lots[].tradeId），contracts 可省略；" +
         "(2) 不传 lotTradeIds = 按 FIFO 从最早的批次平，此时 contracts 必填。" +
         COMMON_NOTE +
@@ -258,6 +342,109 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => withClient((c) => recordOptionClose(c, args)),
+  );
+
+  server.registerTool(
+    "record_option_assignment",
+    {
+      title: "在 Option Manager 记录空头期权被指派",
+      description:
+        "在 Option Manager 记录空头 put / call 被指派。" +
+        COMMON_NOTE +
+        EVENT_OUTCOME_NOTES +
+        stockEventNotes({
+          label: "被指派",
+          feeLabel: "指派费",
+          receive: "put",
+          deliver: "call",
+          choices: "assignChoices",
+          dateField: "assignmentDate",
+          feeField: "assignmentFee",
+          resultField: "assignment",
+        }) +
+        EVENT_UNCERTAIN_NOTE +
+        EVENT_ERROR_NOTE,
+      inputSchema: strict({
+        ...contractShape,
+        contracts: contracts("被指派张数（整数），从 list_option_positions 的 assignChoices 中选"),
+        assignmentDate: eventDate("assignmentDate", "被指派"),
+        assignmentFee: eventFee("指派费"),
+        selectedLots: selectedLots("可选，只用于 call 被指派：交出哪些股票批次、每批多少股，合计必须等于交出的股数。不传 = FIFO"),
+        note,
+        allowDuplicate,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordOptionAssignment(c, args)),
+  );
+
+  server.registerTool(
+    "record_option_exercise",
+    {
+      title: "在 Option Manager 记录多头期权行权",
+      description:
+        "在 Option Manager 记录多头 call / put 行权。" +
+        COMMON_NOTE +
+        EVENT_OUTCOME_NOTES +
+        stockEventNotes({
+          label: "行权",
+          feeLabel: "行权费",
+          receive: "call",
+          deliver: "put",
+          choices: "exerciseChoices",
+          dateField: "exerciseDate",
+          feeField: "exerciseFee",
+          resultField: "exercise",
+        }) +
+        EVENT_UNCERTAIN_NOTE +
+        EVENT_ERROR_NOTE,
+      inputSchema: strict({
+        ...contractShape,
+        contracts: contracts("行权张数（整数），从 list_option_positions 的 exerciseChoices 中选"),
+        exerciseDate: eventDate("exerciseDate", "行权"),
+        exerciseFee: eventFee("行权费"),
+        selectedLots: selectedLots("可选，只用于 put 行权：交出哪些股票批次、每批多少股，合计必须等于交出的股数。不传 = FIFO"),
+        note,
+        allowDuplicate,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordOptionExercise(c, args)),
+  );
+
+  server.registerTool(
+    "record_option_expiration",
+    {
+      title: "在 Option Manager 记录期权到期作废",
+      description:
+        "在 Option Manager 记录同一账户一个或多个期权持仓到期作废（空头、多头都可以）：全部成功或全部不保存。" +
+        COMMON_NOTE +
+        EVENT_OUTCOME_NOTES +
+        "【没有股票】作废不产生股票和现金；有股票交割就不是作废。" +
+        "【时间】没有日期参数，固定记在到期日美东 16:00；到期日美东 17:30 起才能记。" +
+        "【张数】作废总是整个持仓：先调 list_option_positions，contracts 填该持仓的 expiryContracts。" +
+        "同一合约一部分被指派 / 行权、其余作废时，先记被指派 / 行权，再记作废；反过来作废会清掉全部。" +
+        "【复述】调用前复述账户、类型（到期作废），并逐个列出持仓的合约、方向和张数；用户确认后再调用。" +
+        "【结果怎么读】向用户报告 expirations[] 中每个持仓的已实现盈亏 realizedPnl，以及合计 realizedPnlTotal；" +
+        "现金变化 cashChange（作废为 0.00）、冻结变化 frozenChange 和合计 frozenChangeTotal（负数 = 释放）。" +
+        "被拒绝时 failures[] 逐个列出不能作废的持仓和原因，所有持仓都没有记入。" +
+        EVENT_UNCERTAIN_NOTE +
+        EVENT_ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        positions: z
+          .array(
+            strict({
+              ...contractFields,
+              contracts: contracts("作废张数（整数），填 list_option_positions 的 expiryContracts"),
+            }),
+            { error: "positions 请用数组 [{symbol, expirationDate, strike, optionType, contracts}]" },
+          )
+          .describe("要作废的持仓，至少 1 项，同一合约只能出现一次"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordOptionExpiration(c, args)),
   );
 
   server.registerTool(
@@ -334,19 +521,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       inputSchema: strict({
         accountId,
         symbol: stockSymbol,
-        selectedLots: z
-          .array(
-            strict({
-              tradeId: z
-                .number({ error: "tradeId 请用整数" })
-                .int({ error: "tradeId 请用整数" })
-                .describe("批次的股票记录 id（list_stock_positions 的 lots[].tradeId）"),
-              shares: stockShares.describe("从该批次卖出的股数（整数）"),
-            }),
-            { error: "selectedLots 请用数组 [{tradeId, shares}]" },
-          )
-          .optional()
-          .describe("可选：指定卖出哪些批次、每批多少股。不传 = FIFO"),
+        selectedLots: selectedLots("可选：指定卖出哪些批次、每批多少股。不传 = FIFO"),
         shares: stockShares.optional().describe("卖出股数（整数）。不传 selectedLots 时必填"),
         amount: stockAmount("实收总额（已扣手续费）"),
         tradedAtLocal,

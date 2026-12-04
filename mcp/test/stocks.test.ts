@@ -120,8 +120,8 @@ describe("tools/list (acceptance 8)", () => {
         "call 被指派、put 行权交出的股票",
         "自动生成",
         "重复计算",
-        "网页上记录被指派 / 行权",
-        "本 MCP 没有这个工具",
+        "record_option_assignment（被指派）",
+        "record_option_exercise（行权）",
         "期权本身发生在开始使用 Option Manager 之前",
         "仍持有的股票用转入",
         // 先查持仓
