@@ -121,8 +121,7 @@ public class StockTradeController {
             StockLot l = c.lots().get(i);
             lots.add(new StockTradeDtos.LotChoiceResponse(l.sourceId(), l.type(), l.tradedAt(), local(l.tradedAt()),
                     transferDate(l.type(), l.tradedAt()), l.remainingShares(), l.remainingCost(),
-                    StockPosition.perShare(l.remainingCost(), l.remainingShares()), i == 0,
-                    c.selected().get(l.sourceId())));
+                    l.costPerShare(), i == 0, c.selected().get(l.sourceId())));
         }
         return new StockTradeDtos.LotChoicesResponse(c.symbol(), c.sellTradeId(), c.mode(), c.tradedAt(),
                 local(c.tradedAt()), lots);

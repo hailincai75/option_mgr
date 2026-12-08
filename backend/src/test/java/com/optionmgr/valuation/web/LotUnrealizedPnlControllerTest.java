@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * clock. Scenario (requirement): 2026-11-16 (Monday) 10:00 fetch, fictional ZZQ. Account 1: C = short 9C (A STO 1
  * 18.34, B STO 1 37.34), P = long 8P (L1 BTO 1 25.65, L2 BTO 2 41.30), stock S1 100 @ 950.00 and S2 100 @ 780.65.
  * Account B: S3 101 @ 880.00, S4 99 @ 860.00. S1 is a plain buy here (the lot type does not change the math).
+ * FEAT-059 criteria 1-5 ({@code costPerShare} of the stock lots) use their own scenario.
  */
 @SpringBootTest(properties = "optionmgr.quotes.transport=in-memory")
 @AutoConfigureMockMvc
@@ -314,7 +315,116 @@ class LotUnrealizedPnlControllerTest {
         assertUnavailable(s.at("/lots/0"), "NO_QUOTE", "无报价");
     }
 
+    // ---------------------------------------------------------------- FEAT-059 cost per share of the stock lots
+
+    /** FEAT-059 scenario: account 1 ZZQ S1 (transfer-in) and S2, QXV S3 (never quoted); account B ZZQ S4. */
+    void costPerShareScenario() throws Exception {
+        deposit(1, "20000.00");
+        ObjectNode s1 = stockBody("TRANSFER_IN", "ZZQ", 100, "950.00");
+        s1.put("tradeDate", "2026-10-01");
+        assertThat(postJson(1, "/api/stock-trades", s1).status()).isEqualTo(201);
+        stockTrade(1, "BUY", 150, "1250.65", "2026-11-03T10:00");
+        ObjectNode s3 = stockBody("BUY", "QXV", 10, "125.00");
+        s3.put("tradedAtLocal", "2026-11-04T10:00");
+        assertThat(postJson(1, "/api/stock-trades", s3).status()).isEqualTo(201);
+        accountB = newAccount("乙账户");
+        deposit(accountB, "20000.00");
+        stockTrade(accountB, "BUY", 80, "700.00", "2026-11-05T10:00");
+        zzq("8.65");
+        run("2026-11-16T10:00:00");
+    }
+
+    @Test
+    void feat059_ac1_ac4_costPerShareWithAndWithoutQuote() throws Exception {
+        costPerShareScenario();
+        JsonNode s = stockRow("1", 1);
+        assertThat(s.get("averageCost").asText()).isEqualTo("8.8026");
+        assertThat(s.at("/quote/price").asText()).isEqualTo("8.65");
+        assertCostLot(s.at("/lots/0"), 100, "950.00", "9.5000");
+        assertLot(s.at("/lots/0"), "865.00", "-85.00", "-8.95");
+        assertCostLot(s.at("/lots/1"), 150, "1250.65", "8.3377");
+        assertLot(s.at("/lots/1"), "1297.50", "46.85", "3.75");
+
+        JsonNode q = stockRow("1", 1, "QXV");
+        assertThat(q.at("/quote/price").isNull()).isTrue();
+        assertCostLot(q.at("/lots/0"), 10, "125.00", "12.5000");
+        assertUnavailable(q.at("/lots/0"), "NO_QUOTE", "无报价");
+    }
+
+    @Test
+    void feat059_ac2_partialSaleUsesTheRemainingCostAndEqualsLotChoices() throws Exception {
+        costPerShareScenario();
+        at("2026-11-16T10:20:00");
+        ObjectNode sale = stockBody("SELL", "ZZQ", 147, "1270.00");
+        sale.put("tradedAtLocal", "2026-11-16T10:20");
+        ObjectNode part = sale.putArray("selectedLots").addObject();
+        part.put("tradeId", stockRow("1", 1).at("/lots/1/tradeId").asLong());
+        part.put("shares", 147);
+        Res r = postJson(1, "/api/stock-trades", sale);
+        assertThat(r.status()).as(r.raw()).isEqualTo(201);
+
+        JsonNode lots = stockRow("1", 1).get("lots");
+        assertCostLot(lots.get(0), 100, "950.00", "9.5000");
+        assertCostLot(lots.get(1), 3, "25.01", "8.3367");
+        assertThat(lots.get(1).get("marketValue").asText()).isEqualTo("25.95");
+
+        JsonNode choices = ok(get("/api/stock-trades/lot-choices").header(AccountRef.HEADER, "1")
+                .param("symbol", "ZZQ").param("tradedAtLocal", "2026-11-16T10:20")).get("lots");
+        assertThat(choices).hasSize(2);
+        for (int i = 0; i < 2; i++) {
+            assertThat(choices.get(i).get("costPerShare")).isEqualTo(lots.get(i).get("costPerShare"));
+        }
+    }
+
+    @Test
+    void feat059_ac3_manualPriceDoesNotChangeCostPerShare() throws Exception {
+        costPerShareScenario();
+        ok(put("/api/market-data/overrides/underlyings/ZZQ").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"price\":\"9.00\"}"));
+        JsonNode s = stockRow("1", 1);
+        assertThat(s.at("/quote/price").asText()).isEqualTo("9.00");
+        assertCostLot(s.at("/lots/0"), 100, "950.00", "9.5000");
+        assertThat(s.at("/lots/0/marketValue").asText()).isEqualTo("900.00");
+        assertCostLot(s.at("/lots/1"), 150, "1250.65", "8.3377");
+        assertThat(s.at("/lots/1/marketValue").asText()).isEqualTo("1350.00");
+
+        assertThat(call(delete("/api/market-data/overrides/underlyings/ZZQ")).status()).isEqualTo(204);
+        s = stockRow("1", 1);
+        assertThat(s.at("/quote/price").asText()).isEqualTo("8.65");
+        assertCostLot(s.at("/lots/0"), 100, "950.00", "9.5000");
+        assertCostLot(s.at("/lots/1"), 150, "1250.65", "8.3377");
+    }
+
+    @Test
+    void feat059_ac5_allAccounts() throws Exception {
+        costPerShareScenario();
+        JsonNode b = stockRow("ALL", accountB);
+        assertThat(b.at("/quote/price").asText()).isEqualTo("8.65");
+        assertCostLot(b.at("/lots/0"), 80, "700.00", "8.7500");
+        assertLot(b.at("/lots/0"), "692.00", "-8.00", "-1.14");
+        JsonNode a = stockRow("ALL", 1).get("lots");
+        assertCostLot(a.get(0), 100, "950.00", "9.5000");
+        assertCostLot(a.get(1), 150, "1250.65", "8.3377");
+        assertThat(a).isEqualTo(stockRow("1", 1).get("lots"));
+    }
+
+    static void assertCostLot(JsonNode lot, int remainingShares, String remainingCost, String costPerShare) {
+        assertThat(lot.get("remainingShares").asInt()).isEqualTo(remainingShares);
+        assertThat(lot.get("remainingCost").asText()).isEqualTo(remainingCost);
+        assertThat(lot.get("costPerShare").isTextual()).isTrue();
+        assertThat(lot.get("costPerShare").asText()).isEqualTo(costPerShare);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    ObjectNode stockBody(String type, String symbol, int shares, String amount) {
+        ObjectNode n = json.createObjectNode();
+        n.put("type", type);
+        n.put("symbol", symbol);
+        n.put("shares", shares);
+        n.put("amount", amount);
+        return n;
+    }
 
     static void assertRow(JsonNode n, String mv, String pnl, String pct) {
         assertThat(n.get("unrealizedStatus").asText()).isEqualTo("OK");
@@ -378,11 +488,7 @@ class LotUnrealizedPnlControllerTest {
     }
 
     void stockTrade(long account, String type, int shares, String amount, String time) throws Exception {
-        ObjectNode n = json.createObjectNode();
-        n.put("type", type);
-        n.put("symbol", "ZZQ");
-        n.put("shares", shares);
-        n.put("amount", amount);
+        ObjectNode n = stockBody(type, "ZZQ", shares, amount);
         n.put("tradedAtLocal", time);
         Res r = postJson(account, "/api/stock-trades", n);
         assertThat(r.status()).as(r.raw()).isEqualTo(201);
@@ -413,11 +519,15 @@ class LotUnrealizedPnlControllerTest {
     }
 
     JsonNode stockRow(String header, long account) throws Exception {
+        return stockRow(header, account, "ZZQ");
+    }
+
+    JsonNode stockRow(String header, long account, String symbol) throws Exception {
         for (JsonNode p : ok(get("/api/stock-positions").header(AccountRef.HEADER, header)).get("positions")) {
-            if (p.get("symbol").asText().equals("ZZQ") && p.get("accountId").asLong() == account) {
+            if (p.get("symbol").asText().equals(symbol) && p.get("accountId").asLong() == account) {
                 return p;
             }
         }
-        throw new AssertionError("no stock position ZZQ in account " + account);
+        throw new AssertionError("no stock position " + symbol + " in account " + account);
     }
 }

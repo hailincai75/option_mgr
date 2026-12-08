@@ -10,4 +10,9 @@ import java.time.Instant;
  */
 public record StockLot(long sourceId, StockTradeType type, Instant tradedAt, int originalShares,
                        BigDecimal originalCost, int remainingShares, BigDecimal remainingCost, String note) {
+
+    /** Remaining cost / remaining shares, 4 decimals HALF_UP (Q88), display only. The lot must have shares left. */
+    public BigDecimal costPerShare() {
+        return StockPosition.perShare(remainingCost, remainingShares);
+    }
 }

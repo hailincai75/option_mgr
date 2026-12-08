@@ -340,6 +340,8 @@ test.describe('FEAT-055 MCP stock tools', () => {
     expect(filtered.map(view)).toEqual((await restPositions(2)).filter((p) => p.symbol === SYM).map(view))
     // no quotes, market value or unrealized P&L, on rows or lots
     expect(JSON.stringify(filtered)).not.toMatch(/quote|marketValue|unrealized/i)
+    // FEAT-059 rule 6: the REST lots got costPerShare, the MCP lots did not (exact field set, `view` above only picks)
+    for (const l of filtered[0]!.lots) expect(Object.keys(l).sort()).toEqual([...LOT_FIELDS].sort())
 
     // account 1 is empty: an empty array, not an error (accounts are independent, Q53)
     expect(await listPositions(mcp.client, { accountId: 1 })).toEqual([])

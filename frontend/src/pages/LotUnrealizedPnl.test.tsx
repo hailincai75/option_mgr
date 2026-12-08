@@ -151,6 +151,7 @@ function stockLot(
   tradeId: number,
   shares: number,
   cost: string,
+  costPerShare: string,
   unrealized: UnrealizedFields,
 ): StockPositionLot {
   return {
@@ -163,6 +164,7 @@ function stockLot(
     remainingShares: shares,
     originalCost: cost,
     remainingCost: cost,
+    costPerShare,
     note: null,
     ...unrealized,
   }
@@ -190,8 +192,8 @@ const STOCK_A = stock({
   averageCost: '8.6533',
   ...values('1730.00', '-0.65', '-0.04'),
   lots: [
-    stockLot(11, 100, '950.00', values('865.00', '-85.00', '-8.95')),
-    stockLot(12, 100, '780.65', values('865.00', '84.35', '10.81')),
+    stockLot(11, 100, '950.00', '9.5000', values('865.00', '-85.00', '-8.95')),
+    stockLot(12, 100, '780.65', '7.8065', values('865.00', '84.35', '10.81')),
   ],
 })
 /** AC 9: 乙账户 at 8.65 (in 全部账户), plus a 0-cost lot (percent null → —). */
@@ -202,8 +204,8 @@ const STOCK_B = stock({
   averageCost: '8.7000',
   ...values('1730.00', '-10.00', '-0.57'),
   lots: [
-    stockLot(13, 101, '880.00', values('873.65', '-6.35', '-0.72')),
-    stockLot(14, 99, '860.00', values('856.35', '-3.65', '-0.42')),
+    stockLot(13, 101, '880.00', '8.7129', values('873.65', '-6.35', '-0.72')),
+    stockLot(14, 99, '860.00', '8.6869', values('856.35', '-3.65', '-0.42')),
   ],
 })
 const STOCK_NO_PRICE = stock({
@@ -211,7 +213,7 @@ const STOCK_NO_PRICE = stock({
   shares: 10,
   totalCost: '0.00',
   ...NO_QUOTE,
-  lots: [stockLot(15, 10, '0.00', NO_QUOTE)],
+  lots: [stockLot(15, 10, '0.00', '0.0000', NO_QUOTE)],
 })
 
 const ACCOUNTS: Account[] = [
@@ -401,7 +403,13 @@ describe('FEAT-048 lot unrealized P&L in the positions page lot tables', () => {
     const headers = headersOf(s1)
     const cost = headers.indexOf('剩余成本')
     expect(cost).toBeGreaterThan(-1)
-    expect(headers.slice(cost, cost + 4)).toEqual(['剩余成本', '市值', '未实现盈亏', '备注'])
+    expect(headers.slice(cost, cost + 5)).toEqual([
+      '剩余成本',
+      '现价',
+      '市值',
+      '未实现盈亏',
+      '备注',
+    ])
   })
 
   it('shows the backend label in gray when a lot cannot be computed (AC 6)', async () => {
@@ -470,7 +478,7 @@ describe('FEAT-048 lot unrealized P&L in the positions page lot tables', () => {
       symbol: 'ZZS',
       shares: 10,
       ...values('86.50', '86.50', null),
-      lots: [stockLot(16, 10, '0.00', values('86.50', '86.50', null))],
+      lots: [stockLot(16, 10, '0.00', '0.0000', values('86.50', '86.50', null))],
     })
     // A lot as returned before FEAT-048: none of the five fields.
     const older: OptionPositionLot = {

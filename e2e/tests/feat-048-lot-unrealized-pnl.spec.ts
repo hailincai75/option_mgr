@@ -355,9 +355,10 @@ test.describe('FEAT-048 持仓批次的未实现盈亏', () => {
     expect(await colorOf(ui.lot(s, 'stock', ids.S1).getByTestId('stock-lot-unrealized-pnl'))).toBe('red')
     expect(await colorOf(ui.lot(s, 'stock', ids.S2).getByTestId('stock-lot-unrealized-pnl'))).toBe('green')
     const sh = await ui.headers(s)
+    // FEAT-059 added 现价 between 剩余成本 and 市值
     const si = sh.indexOf('剩余成本')
     expect(si, `stock lot headers ${sh.join(',')}`).toBeGreaterThanOrEqual(0)
-    expect(sh.slice(si, si + 3)).toEqual(['剩余成本', '市值', '未实现盈亏'])
+    expect(sh.slice(si, si + 4)).toEqual(['剩余成本', '现价', '市值', '未实现盈亏'])
   })
 
   test('AC4 页面上 BTC 1 张 C 净额 20.65：确认页已实现 −2.31；展开中的批次表只剩 B −20.00 / +17.34（+46.44%），与行相同', async ({ page }) => {

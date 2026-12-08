@@ -71,7 +71,7 @@ public class StockPositionController {
     private static StockLotResponse toLot(StockLot l, RowValuation v) {
         return new StockLotResponse(l.sourceId(), l.type(), l.tradedAt(), StockTradeController.local(l.tradedAt()),
                 StockTradeController.transferDate(l.type(), l.tradedAt()), l.originalShares(), l.remainingShares(),
-                l.originalCost(), l.remainingCost(), l.note(), v.marketValue(), v.unrealizedPnl(), v.percent(),
-                v.status(), v.label());
+                l.originalCost(), l.remainingCost(), l.costPerShare(), l.note(), v.marketValue(), v.unrealizedPnl(),
+                v.percent(), v.status(), v.label());
     }
 }

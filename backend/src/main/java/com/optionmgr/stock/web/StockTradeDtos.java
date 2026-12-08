@@ -167,7 +167,9 @@ public final class StockTradeDtos {
 
     public record StockLotResponse(long tradeId, StockTradeType type, Instant tradedAt, String tradedAtLocal,
                                    LocalDate tradeDate, int originalShares, int remainingShares,
-                                   BigDecimal originalCost, BigDecimal remainingCost, String note,
+                                   BigDecimal originalCost, BigDecimal remainingCost,
+                                   /* FEAT-059: remaining cost / remaining shares, display only (Q88) */
+                                   BigDecimal costPerShare, String note,
                                    /* FEAT-048: valued with the row's quote.price; status / label = the row's (Q239) */
                                    BigDecimal marketValue, BigDecimal unrealizedPnl,
                                    BigDecimal unrealizedPnlPercent,

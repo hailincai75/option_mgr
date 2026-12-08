@@ -1311,6 +1311,8 @@ export interface StockPositionLot extends UnrealizedFields {
   remainingShares: number
   originalCost: MoneyString
   remainingCost: MoneyString
+  /** FEAT-059: remainingCost ÷ remainingShares, HALF_UP 4 decimals, display only (Q88). */
+  costPerShare: PriceString
   note: string | null
 }
 

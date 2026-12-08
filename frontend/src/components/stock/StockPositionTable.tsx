@@ -2,9 +2,10 @@ import { Button, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { HTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { StockPosition, StockPositionLot } from '../../api/types'
+import type { StockPosition, StockPositionLot, UnderlyingQuote } from '../../api/types'
 import { EMPTY_VALUE, formatInteger, formatMoney } from '../../utils/format'
 import { QuoteTimeCell, UnderlyingPriceCell } from '../quote/QuoteCells'
+import { quotePriceText } from '../quote/quoteLabels'
 import { MarketValueCell, UnrealizedPnlCell } from '../unrealized/UnrealizedCells'
 import { stockTimeText, stockTypeLabel } from './stockLabels'
 import { stocksUrlForSymbol } from './stockListFilters'
@@ -13,7 +14,7 @@ import { rowAccountKey } from '../account/rowAccountKey'
 
 const NUMERIC = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const
 
-const lotColumns: ColumnsType<StockPositionLot> = [
+const lotColumns = (quote: UnderlyingQuote | undefined): ColumnsType<StockPositionLot> => [
   {
     title: '来源',
     key: 'source',
@@ -52,6 +53,17 @@ const lotColumns: ColumnsType<StockPositionLot> = [
       </span>
     ),
   },
+  // FEAT-059: the backend's per-share cost, formatted like the row's 每股平均成本.
+  {
+    title: '每股成本',
+    key: 'costPerShare',
+    align: 'right',
+    render: (_value: unknown, lot) => (
+      <span data-testid="stock-lot-cost-per-share" style={NUMERIC}>
+        {formatMoney(lot.costPerShare)}
+      </span>
+    ),
+  },
   {
     title: '剩余成本',
     key: 'remainingCost',
@@ -59,6 +71,17 @@ const lotColumns: ColumnsType<StockPositionLot> = [
     render: (_value: unknown, lot) => (
       <span data-testid="stock-lot-remaining-cost" style={NUMERIC}>
         {formatMoney(lot.remainingCost)}
+      </span>
+    ),
+  },
+  // FEAT-059: the position row's 现价, number only (labels and actions stay on the row).
+  {
+    title: '现价',
+    key: 'price',
+    align: 'right',
+    render: () => (
+      <span data-testid="stock-lot-price" style={NUMERIC}>
+        {quotePriceText(quote?.price)}
       </span>
     ),
   },
@@ -94,12 +117,18 @@ const lotColumns: ColumnsType<StockPositionLot> = [
   },
 ]
 
-function StockLotTable({ lots }: { lots: StockPositionLot[] }) {
+interface StockLotTableProps {
+  lots: StockPositionLot[]
+  /** Quote of the position row the lots belong to. */
+  quote: UnderlyingQuote | undefined
+}
+
+function StockLotTable({ lots, quote }: StockLotTableProps) {
   return (
     <Table<StockPositionLot>
       rowKey="tradeId"
       size="small"
-      columns={lotColumns}
+      columns={lotColumns(quote)}
       dataSource={lots}
       pagination={false}
       onRow={(lot) =>
@@ -291,7 +320,9 @@ export function StockPositionTable({
         }) as HTMLAttributes<HTMLElement>
       }
       expandable={{
-        expandedRowRender: (position) => <StockLotTable lots={position.lots} />,
+        expandedRowRender: (position) => (
+          <StockLotTable lots={position.lots} quote={position.quote} />
+        ),
         expandIcon: ({ expanded, onExpand, record }) => (
           <Button
             type="text"
