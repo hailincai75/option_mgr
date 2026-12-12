@@ -3,7 +3,7 @@ import type { ColumnsType } from 'antd/es/table'
 import type { HTMLAttributes } from 'react'
 import type { CoveredLot, OptionTrade } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatDateTimeNY, formatMoney } from '../../utils/format'
-import { SIGNED_MONEY_COLORS, tradeActionLabel } from './tradeLabels'
+import { lotActionText, SIGNED_MONEY_COLORS, tradeActionLabel } from './tradeLabels'
 
 interface TradeConfirmationProps {
   trade: OptionTrade
@@ -51,7 +51,7 @@ const coveredLotColumns: ColumnsType<CoveredLot> = [
     title: '方向',
     key: 'action',
     render: (_value: unknown, lot) => (
-      <span data-testid="covered-lot-action">{tradeActionLabel(lot.action)}</span>
+      <span data-testid="covered-lot-action">{lotActionText(lot)}</span>
     ),
   },
   {

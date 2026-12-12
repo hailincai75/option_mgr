@@ -1,52 +1,13 @@
-import type { StatisticsWinLoss } from '../../api/types'
 import {
   binLabel,
   endingLegendLabel,
-  excludedText,
   percentText,
   plotNumber,
   ratioText,
   weekLabel,
 } from './statisticsLabels'
 
-function winLoss(partial: Partial<StatisticsWinLoss>): StatisticsWinLoss {
-  return {
-    includedCount: 0,
-    excludedCount: 0,
-    excluded: [],
-    winCount: 0,
-    lossCount: 0,
-    breakevenCount: 0,
-    winRatePercent: null,
-    averageWin: null,
-    averageLoss: null,
-    winLossRatio: null,
-    largestWin: null,
-    largestLoss: null,
-    histogram: { binWidth: null, bins: [] },
-    ...partial,
-  }
-}
-
 describe('statisticsLabels', () => {
-  it('describes excluded records (Q276)', () => {
-    expect(excludedText(winLoss({}))).toBeNull()
-    expect(
-      excludedText(winLoss({ excludedCount: 2, excluded: [{ reason: 'ASSIGNMENT', count: 2 }] })),
-    ).toBe('未计入 2 笔（指派转入股票）')
-    expect(
-      excludedText(
-        winLoss({
-          excludedCount: 3,
-          excluded: [
-            { reason: 'ASSIGNMENT', count: 2 },
-            { reason: 'EXERCISE', count: 1 },
-          ],
-        }),
-      ),
-    ).toBe('未计入 3 笔（指派转入股票 2 笔、行权转入股票 1 笔）')
-  })
-
   it('shows backend percent and ratio strings as is, null as —', () => {
     expect(percentText('75.0')).toBe('75.0%')
     expect(percentText(null)).toBe('—')

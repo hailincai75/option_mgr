@@ -1,16 +1,18 @@
 import { Checkbox, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { HTMLAttributes } from 'react'
-import type { UnrealizedFields } from '../../api/types'
+import type { OptionLotCarriedFrom, UnrealizedFields } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatDateTimeNY, formatMoney } from '../../utils/format'
 import { SignedMoney } from '../position/PositionCells'
 import { UnrealizedPnlCell } from '../unrealized/UnrealizedCells'
-import { tradeActionLabel } from './tradeLabels'
+import { lotActionText } from './tradeLabels'
 
 /** One selectable opening lot of a close (FEAT-051, Q258); every value comes from the backend. */
 export interface CloseLotOption {
   tradeId: number
   action: string
+  /** FEAT-062: the original opening of a carried-over (拆股调整开仓) lot. */
+  carriedFrom?: OptionLotCarriedFrom | null
   tradedAt: string
   contracts: number
   /** Opening net amount, signed by cash direction (STO +, BTO −). */
@@ -95,7 +97,7 @@ export function CloseLotPicker({
       title: '方向',
       key: 'action',
       render: (_value: unknown, lot) => (
-        <span data-testid={id('lot-action')}>{tradeActionLabel(lot.action)}</span>
+        <span data-testid={id('lot-action')}>{lotActionText(lot)}</span>
       ),
     },
     {

@@ -10,6 +10,7 @@ import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.stock.domain.StockPosition;
 import com.optionmgr.stock.service.StockPositionService;
+import com.optionmgr.trade.domain.AdjustedContract;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.domain.CoverageStatus;
 import com.optionmgr.trade.domain.CoverageTimeline;
@@ -52,12 +53,15 @@ public class OptionPositionService {
     private final AdhocClosureService adhocClosures;
     private final ExpirationAdjustmentRepository adjustments;
     private final CloseLotStore closeLots;
+    private final AdjustedContractService adjustedContracts;
     private final Clock clock;
 
     public OptionPositionService(OptionTradeRepository trades, CashLedgerService ledger,
                                  StockPositionService stockPositions, CoverageService coverage,
                                  TradingCalendarService tradingCalendar, AdhocClosureService adhocClosures,
-                                 ExpirationAdjustmentRepository adjustments, CloseLotStore closeLots, Clock clock) {
+                                 ExpirationAdjustmentRepository adjustments, CloseLotStore closeLots,
+                                 AdjustedContractService adjustedContracts, Clock clock) {
+        this.adjustedContracts = adjustedContracts;
         this.closeLots = closeLots;
         this.adjustments = adjustments;
         this.adhocClosures = adhocClosures;
@@ -82,7 +86,19 @@ public class OptionPositionService {
                                   Map<String, Long> stockShares, Map<ContractKey, RowCoverage> coverage,
                                   BigDecimal availableCash, Map<String, Long> availableShares,
                                   TradingCalendar calendar, Map<LocalDate, String> adhocClosures,
-                                  Map<ContractKey, Adjustability> adjustable) {
+                                  Map<ContractKey, Adjustability> adjustable,
+                                  Map<ContractKey, AdjustedContract> adjustedContracts) {
+
+        /** FEAT-062: the adjusted contract of a row; null for an ordinary contract. */
+        public AdjustedContract adjusted(OptionPosition p) {
+            return adjustedContracts.get(p.contract());
+        }
+
+        /** FEAT-062: the row's deliverable symbol (its own symbol for an ordinary contract). */
+        public String deliverableSymbol(OptionPosition p) {
+            AdjustedContract a = adjusted(p);
+            return a == null ? p.contract().symbol() : a.deliverableSymbol();
+        }
 
         /** FEAT-043: the expiration adjustment a row allows; null when the row cannot be adjusted. */
         public Adjustability adjustability(OptionPosition p) {
@@ -121,7 +137,7 @@ public class OptionPositionService {
 
         /** FEAT-041: current shares of the position's underlying (0 when none). */
         public long underlyingShares(OptionPosition p) {
-            return stockShares.getOrDefault(p.contract().symbol(), 0L);
+            return stockShares.getOrDefault(deliverableSymbol(p), 0L);
         }
     }
 
@@ -210,16 +226,21 @@ public class OptionPositionService {
         for (StockPosition sp : stockPositions.currentPositions(accountId)) {
             stockShares.put(sp.symbol(), sp.shares());
         }
+        Map<ContractKey, AdjustedContract> adjustedByKey = adjustedContracts.byAccount(accountId);
         Map<ContractKey, RowCoverage> rows = new HashMap<>();
         Map<String, CoverageService.Snapshot> snapshots = new HashMap<>();
         Map<String, Long> availableShares = new HashMap<>();
         for (OptionPosition p : positions) {
             if (p.direction() == PositionDirection.SHORT && p.contract().optionType() == OptionType.CALL) {
-                CoverageService.Snapshot snapshot = snapshots.computeIfAbsent(p.contract().symbol(),
+                AdjustedContract a = adjustedByKey.get(p.contract());
+                CoverageService.Snapshot snapshot = snapshots.computeIfAbsent(
+                        a == null ? p.contract().symbol() : a.deliverableSymbol(),
                         sym -> coverage.snapshot(accountId, sym));
-                rows.put(p.contract(), rowCoverage(p, snapshot.timeline()));
+                rows.put(p.contract(), rowCoverage(p, snapshot.timeline(),
+                        a == null ? null : a.deliverableSharesPerContract()));
             }
-            if (p.direction() == PositionDirection.LONG && p.contract().optionType() == OptionType.PUT) {
+            if (p.direction() == PositionDirection.LONG && p.contract().optionType() == OptionType.PUT
+                    && !adjustedByKey.containsKey(p.contract())) {
                 // FEAT-014: what a put exercise could deliver now (Q113)
                 CoverageService.Snapshot snapshot = snapshots.computeIfAbsent(p.contract().symbol(),
                         sym -> coverage.snapshot(accountId, sym));
@@ -232,13 +253,15 @@ public class OptionPositionService {
         Map<LocalDate, String> closures = adhocClosures.activeClosures();
         return new PositionSummary(now, today, positions, frozenTotal, Map.copyOf(expiryContracts),
                 Map.copyOf(stockShares), Map.copyOf(rows), availableCash, Map.copyOf(availableShares), calendar,
-                Map.copyOf(closures), adjustable(accountId, positions, byContract, closures, calendar));
+                Map.copyOf(closures), adjustable(accountId, positions, byContract, closures, calendar, adjustedByKey),
+                Map.copyOf(adjustedByKey));
     }
 
     /** FEAT-043: adjustable rows (rule 1, checks 3.1 / 3.2, Q131 only once). */
     private Map<ContractKey, Adjustability> adjustable(long accountId, List<OptionPosition> positions,
                                                        Map<ContractKey, List<LotTrade>> byContract,
-                                                       Map<LocalDate, String> closures, TradingCalendar calendar) {
+                                                       Map<LocalDate, String> closures, TradingCalendar calendar,
+                                                       Map<ContractKey, AdjustedContract> adjustedByKey) {
         if (positions.stream().noneMatch(p -> closures.containsKey(p.contract().expirationDate()))) {
             return Map.of();
         }
@@ -247,7 +270,8 @@ public class OptionPositionService {
         Map<ContractKey, Adjustability> out = new HashMap<>();
         for (OptionPosition p : positions) {
             ContractKey c = p.contract();
-            if (!closures.containsKey(c.expirationDate()) || adjusted.contains(c)) {
+            // FEAT-062: an adjusted contract's expiration cannot be adjusted
+            if (!closures.containsKey(c.expirationDate()) || adjusted.contains(c) || adjustedByKey.containsKey(c)) {
                 continue;
             }
             List<ExpirationAdjustmentRules.Record> records = byContract.get(c).stream()
@@ -262,7 +286,8 @@ public class OptionPositionService {
         return Map.copyOf(out);
     }
 
-    static RowCoverage rowCoverage(OptionPosition p, CoverageTimeline timeline) {
+    /** @param sharesPerContract FEAT-062: an adjusted contract's deliverable shares; null = multiplier */
+    static RowCoverage rowCoverage(OptionPosition p, CoverageTimeline timeline, Integer sharesPerContract) {
         long available = timeline.current(CoverageTimeline.checked()).available();
         long covered = 0;
         int uncoveredContracts = 0;
@@ -270,7 +295,8 @@ public class OptionPositionService {
         CoverageTimeline.Shortfall earliest = null;
         Map<Long, LotCoverage> lots = new LinkedHashMap<>();
         for (PositionLot l : p.lots()) {
-            long required = (long) l.remainingContracts() * l.multiplier();
+            long required = (long) l.remainingContracts()
+                    * (sharesPerContract == null ? l.multiplier() : sharesPerContract);
             boolean checked = timeline.lot(l.tradeId()).map(CoverageTimeline.CallLot::checked).orElse(true);
             if (checked) {
                 covered += required;

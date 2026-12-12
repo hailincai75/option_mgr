@@ -16,6 +16,10 @@ import com.optionmgr.valuation.domain.RowGreeks;
 import com.optionmgr.valuation.domain.RowValuation;
 import com.optionmgr.valuation.domain.UnrealizedSummary;
 import com.optionmgr.valuation.domain.UnrealizedValuation;
+import com.optionmgr.trade.domain.AdjustedContract;
+import com.optionmgr.valuation.domain.ValuationSource;
+import com.optionmgr.valuation.domain.ValuationStatus;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,6 +45,70 @@ public class UnrealizedValuationService {
         this.options = options;
         this.stocks = stocks;
         this.quotes = quotes;
+    }
+
+    /**
+     * FEAT-062: everything a position row shows about its value.
+     *
+     * @param quote                       the row's {@code optionQuote} (an adjusted contract: manual mark only)
+     * @param source                      null unless the row is OK
+     * @param label                       adjusted contracts only: 按交割物估值 (、交割现金未定) / 手动 mark
+     * @param deliverableValuePerContract DELIVERABLE only: value per contract, HALF_UP 2
+     */
+    public record OptionRowValue(QuoteViews.OptionQuote quote, RowValuation row, List<RowValuation> lots,
+                                 ValuationSource source, String label, BigDecimal deliverableValuePerContract,
+                                 RowGreeks greeks) {
+    }
+
+    /**
+     * FEAT-017 / 018 / 048 / 062: the valuation, lots and Greeks of one option row. An ordinary contract uses its
+     * quote; an adjusted contract ({@code adjusted} not null) is EXPIRED_PENDING, else valued by its manual mark, else
+     * by its deliverable at the deliverable symbol's displayed price, else NO_QUOTE; it has no Greeks.
+     */
+    public static OptionRowValue optionRow(OptionPosition p, AdjustedContract adjusted, LocalDate today,
+                                           QuoteViews.QuoteBook book) {
+        boolean longPosition = p.direction() == PositionDirection.LONG;
+        if (adjusted == null) {
+            QuoteViews.OptionQuote quote = book.option(p.contract());
+            RowValuation row = option(p, today, quote);
+            ValuationSource source = row.status() != ValuationStatus.OK ? null
+                    : quote.manual() ? ValuationSource.MANUAL_MARK : ValuationSource.QUOTE;
+            return new OptionRowValue(quote, row, optionLots(p, row, quote), source, null, null,
+                    greeks(p, today, quote, book.stored(p.contract())));
+        }
+        QuoteViews.OptionQuote quote = adjustedQuote(book.option(p.contract()));
+        RowGreeks greeks = GreeksValuation.notApplicable();
+        List<LotValuation.OptionLotSize> sizes = p.lots().stream()
+                .map(l -> new LotValuation.OptionLotSize(l.remainingContracts(), l.remainingNetAmount())).toList();
+        if (p.contract().expirationDate().isBefore(today) || quote.mark() != null) {
+            // EXPIRED_PENDING (whatever the mark) or the manual mark x multiplier
+            RowValuation row = option(p, today, quote);
+            ValuationSource source = row.status() == ValuationStatus.OK ? ValuationSource.MANUAL_MARK : null;
+            return new OptionRowValue(quote, row, optionLots(p, row, quote), source,
+                    source == null ? null : "手动 mark", null, greeks);
+        }
+        QuoteViews.UnderlyingQuote underlying = book.underlying(adjusted.deliverableSymbol());
+        BigDecimal price = underlying == null ? null : underlying.price();
+        if (price == null) {
+            RowValuation row = option(p, today, quote);
+            return new OptionRowValue(quote, row, optionLots(p, row, quote), null, null, null, greeks);
+        }
+        // a unit of one contract: value per contract x contracts (multiplier 1)
+        BigDecimal value = adjusted.valuePerContract(price);
+        RowValuation row = UnrealizedValuation.option(longPosition, p.contracts(), 1, p.openingNetTotal(),
+                p.contract().expirationDate(), today, value);
+        List<RowValuation> lots = LotValuation.optionLots(row, longPosition, 1, value, sizes);
+        return new OptionRowValue(quote, row, lots, ValuationSource.DELIVERABLE,
+                adjusted.cashPending() ? "按交割物估值、交割现金未定" : "按交割物估值",
+                AdjustedContract.displayValue(value), greeks);
+    }
+
+    /** FEAT-062: an adjusted contract has no automatic quote; only its manual mark is kept. */
+    static QuoteViews.OptionQuote adjustedQuote(QuoteViews.OptionQuote q) {
+        boolean manual = q != null && q.manual();
+        return new QuoteViews.OptionQuote(null, null, manual ? q.mark() : null, null, null, null, null, null,
+                ContractStatus.NEVER_QUOTED, null, manual, manual ? q.manualEnteredAt() : null,
+                manual ? q.manualEnteredAtLocal() : null, false, null, null, null);
     }
 
     /** One option row; {@code quote} is the row's {@code optionQuote}. */
@@ -112,7 +180,7 @@ public class UnrealizedValuationService {
         List<RowValuation> stockRows = new ArrayList<>();
         for (int i = 0; i < accountIds.size(); i++) {
             OptionPositionService.PositionSummary s = summaries.get(i);
-            s.positions().forEach(p -> optionRows.add(option(p, s.asOfDate(), book.option(p.contract()))));
+            s.positions().forEach(p -> optionRows.add(optionRow(p, s.adjusted(p), s.asOfDate(), book).row()));
             stocks.currentPositions(accountIds.get(i))
                     .forEach(p -> stockRows.add(stock(p, book.underlying(p.symbol()))));
         }
@@ -146,8 +214,9 @@ public class UnrealizedValuationService {
         Map<String, Long> shares = new HashMap<>();
         for (int i = 0; i < accountIds.size(); i++) {
             OptionPositionService.PositionSummary s = summaries.get(i);
-            s.positions().forEach(p -> rows.add(new GreeksSummary.OptionRow(p.contract().symbol(),
-                    greeks(p, s.asOfDate(), book.option(p.contract()), book.stored(p.contract())))));
+            // FEAT-062: an adjusted contract goes into its deliverable symbol's group, without Greeks
+            s.positions().forEach(p -> rows.add(new GreeksSummary.OptionRow(s.deliverableSymbol(p),
+                    optionRow(p, s.adjusted(p), s.asOfDate(), book).greeks())));
             for (StockPosition p : stocks.currentPositions(accountIds.get(i))) {
                 shares.merge(p.symbol(), p.shares(), Long::sum);
             }

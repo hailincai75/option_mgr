@@ -1,5 +1,11 @@
 # FEAT-017 未实现盈亏与市值（只读，实时计算，不存库）
 
+> **FEAT-063 修订**：`GET /api/pnl-summary` 的 `unrealized` 由与 `unrealized-summary` 同一段代码算出（另加行情时间 `quotesLastSuccessAt*`），两者数字相同；本接口不变。见 [FEAT-063.md](FEAT-063.md)。
+
+> **FEAT-062 修订**：调整后合约行无手动 mark 时按交割物估值（`valuationSource` `DELIVERABLE`），交割标的无报价为 `NO_QUOTE`；`unrealized-summary` 照行状态计入。见 [FEAT-062.md](FEAT-062.md)。
+
+> **FEAT-028 修订**：`GET /api/stock-positions` 可出现持股为 0 的行（只有待入账零股）：有报价时 `marketValue` / `unrealizedPnl` 为 `"0.00"`、`unrealizedPnlPercent` 为 `null`；这种行不计入 `unrealized-summary`。待入账零股不计市值和未实现。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：`GET /api/positions/unrealized-summary` 接受 `X-Account-Id: ALL`（结构不变，全部账户之和）。见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-048 修订**：期权 / 股票持仓的每个批次（`lots[]`）也带同名 5 个字段，用行的同一个 mark / 现价；行上的值、合计接口都不变，且各批次市值 / 未实现之和始终等于行（最后一个批次取余数，Q238 A）。见 [FEAT-048.md](FEAT-048.md)。

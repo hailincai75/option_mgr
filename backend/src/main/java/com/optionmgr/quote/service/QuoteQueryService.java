@@ -65,6 +65,12 @@ public class QuoteQueryService {
                 tracked.symbols());
     }
 
+    /** FEAT-063 (Q341 A): time of the last successful market-data run, {@code null} if never; same as {@code status()}. */
+    @Transactional(readOnly = true)
+    public Instant lastSuccessAt() {
+        return statuses.findById((short) 1).map(MarketDataStatusEntity::getLastSuccessAt).orElse(null);
+    }
+
     /** {@code GET /api/market-data/status}: stale / warning computed now (Q141). */
     @Transactional(readOnly = true)
     public QuoteViews.Status status() {

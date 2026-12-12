@@ -28,7 +28,7 @@ import org.springframework.http.HttpMethod;
  * <pre>
  *  Q0 (甲) deposit 10,000.00 (11-01 10:00); T1 = 转入 300 QRTV 4,314.00 on 2026-11-05 (stock #1, 14.3800);
  *          STO 3 QRTV 2026-11-20 6 P net 36.00 (11-10 10:00, option #1); put ASG 3 on 2026-11-20 fee 0.00 (option #2)
- *          → A1 = ASSIGN_BUY 300 sh cost 1,764.00 (stock #2, 5.8800, 2026-11-20 16:00) → 8,236.00 / 0.00 / 8,236.00
+ *          → A1 = ASSIGN_BUY 300 sh cost 1,800.00 (stock #2, 6.0000, 2026-11-20 16:00) → 8,236.00 / 0.00 / 8,236.00
  *  Q  = Q0 + STO 3 QRTV 2026-12-18 7 C net 45.00 (11-23 10:00, option #3) → 8,281.00 / 0 / 8,281.00; QRTV 600/300/300
  * </pre>
  * Record ids are taken from the responses and kept in {@link #ids} (stock: T1, A1, S, ...; option: P6, ASG6, C7, ...).
@@ -72,7 +72,7 @@ abstract class Feat054StockLotsSystemTestBase extends Feat035AllAccountsSystemTe
         assertThat(ids.get("T1")).as("T1 = stock #1 after the reset").isEqualTo(1L);
         assertThat(ids.get("A1")).as("A1 = stock #2 after the reset").isEqualTo(2L);
         assertThat(cash(A)).isEqualTo("8236.00 / 0.00 / 8236.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1764.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1800.00");
     }
 
     /** Scenario Q = Q0 + STO 3 QRTV 2026-12-18 7 C 45.00 (11-23 10:00). */

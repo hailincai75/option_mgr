@@ -261,12 +261,12 @@ class HasAuditLogSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("cascade: editing an opening STO put corrects the put assignment's stock cost, but only the edited trade is marked")
+    @DisplayName("cascade: editing an opening STO put re-derives the put assignment's realized P&L (FEAT-061: stock cost no longer moves), but only the edited trade is marked")
     void cascadeCorrectedRecordNotMarked() {
         // FEAT-051 (Q255): BTC / STC keep their saved lots, so the old cascade used here (editing L1 1 → 2 re-matched
         // the BTC and corrected its frozen release −24.70 → −24.69) is now rejected with CLOSE_LOTS_INVALID. An ASG is
-        // still replayed by FIFO (Q260) and its stock cost is corrected when a covered open's net changes (FEAT-013),
-        // so it carries the same "cascade-corrected record keeps its flag" check.
+        // still replayed by FIFO (Q260); since FEAT-061 its stock cost is strike × shares + fee and only its realizedPnl
+        // (= covered opens' net) follows the edit, with no stockCost side effect; it carries the same "cascade-corrected record keeps its flag" check.
         deposit("5000.00", "2026-11-02T09:30");
         long l1 = okTrade(zzqx("STO", 1, "40", "PUT", "120.00", "2026-11-03T10:00")).get("id").asLong();
         long l2 = okTrade(zzqx("STO", 1, "5", "PUT", "10.00", "2026-11-03T11:00")).get("id").asLong();
@@ -282,14 +282,18 @@ class HasAuditLogSystemTest extends OptionTradeSystemTestBase {
         Resp asg = postRaw(TRADES + "/assignments", a.toString(), MediaType.APPLICATION_JSON);
         assertThat(asg.status()).as("ASG -> %s", asg.body()).isEqualTo(201);
         long c1 = asg.body().get("id").asLong();
-        assertThat(asg.body().get("assignment").get("stockCost").asText()).isEqualTo("3880.00");
+        assertThat(asg.body().get("assignment").get("stockCost").asText()).isEqualTo("4000.00");
+        assertThat(asg.body().get("realizedPnl").asText()).isEqualTo("120.00");
 
         Resp put = putTradeWithMultiplier(l1, 1, "130.00", "2026-11-03T10:00", 100);
         assertThat(put.status()).as("PUT L1 -> %s", put.body()).isEqualTo(200);
         assertThat(getTrade(c1).get("assignment").get("stockCost").asText())
-                .as("ASG was cascade-corrected").isEqualTo("3870.00");
-        assertThat(get("/api/audit-log").body().get("items").get(0).get("sideEffects")).as("side effect recorded")
-                .hasSize(1);
+                .as("ASG stock cost unchanged (FEAT-061)").isEqualTo("4000.00");
+        assertThat(getTrade(c1).get("realizedPnl").asText()).as("ASG realizedPnl follows the edited open").isEqualTo("130.00");
+        JsonNode sideEffects = get("/api/audit-log").body().get("items").get(0).get("sideEffects");
+        for (JsonNode se : sideEffects) {
+            assertThat(se.get("field").asText()).as("no stockCost side effect (FEAT-061)").isNotEqualTo("stockCost");
+        }
 
         assertThat(tradeFlags()).containsEntry(l1, true).containsEntry(l2, false).containsEntry(c1, false);
         assertThat(getTrade(c1).get("hasAuditLog").asBoolean()).isFalse();

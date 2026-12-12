@@ -615,7 +615,7 @@ describe('TradeListPage', () => {
     ).toBeInTheDocument()
     expect(
       within(formItemOf(byTestId('trade-filter-action-bto'))).getByText(
-        '方向只能是 BTO、STO、BTC、STC、EXP、ASG、EXR',
+        '方向只能是 BTO、STO、BTC、STC、EXP、ASG、EXR、SPLIT_REMOVE、SPLIT_OPEN',
       ),
     ).toBeInTheDocument()
     expect(byTestId('trade-filter-strike')).toHaveValue('abc')

@@ -1,5 +1,9 @@
 # FEAT-014 主动行权（多头期权，`EXR`）
 
+> **FEAT-061 起修订**：期权 `realizedPnl` = 被行权批次开仓净额之和（多头为负，即 −`premium`）；call `stockCost` = `purchaseAmount + exerciseFee`，put `proceeds` = `saleAmount − exerciseFee`（都不含权利金）；`EXERCISE_PROCEEDS_NOT_POSITIVE` 文案改为 `行权后股票卖出实收将为 −5.00，请检查行权费`，修改开仓净额不再触发。以下凡与此冲突的描述以 [FEAT-061.md](FEAT-061.md) 为准。
+
+> **FEAT-062 修订**：调整后合约行权 → 422 `OPTION_ADJUSTED_NOT_DELIVERABLE`；持仓行 `exercisable` 为 `false`。见 [FEAT-062.md](FEAT-062.md)。
+
 沿用 FEAT-013 / FEAT-041 的全部做法（记录形式"期权记录 + 生成的股票记录 + 一条现金流水，同生同灭"、日期规则、整笔批次、合约 / 股票 / 现金重放、不可修改、删除、按账户隔离、`hasAuditLog` 恒为 `false`），把"被指派"换成"行权"、"空头"换成"多头"。本节只写**新增或不同**的部分。示例标的均为虚构。
 
 **兼容性一览**（所有接口仍要求 `X-Account-Id`，只读写该账户；用另一账户的 id → 404 `NOT_FOUND`）：

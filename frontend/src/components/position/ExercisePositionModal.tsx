@@ -44,13 +44,13 @@ const FIELD_NAMES: readonly (keyof ExerciseFormValues)[] = [
   'note',
 ]
 
-/** FEAT-014 rule 4 (Q111), call. */
+/** FEAT-014 call, FEAT-061 rule 2. */
 const CALL_EXERCISE_EXPLANATION =
-  '按行权价买入股票：买股金额 = 行权价 × 股数，股票成本 = 买股金额 + 被行权批次的权利金 + 行权费，现金减少（买股金额 + 行权费）；期权已实现盈亏记 0.00。记错可以在交易列表中删除。'
+  '按行权价买入股票：买股金额 = 行权价 × 股数，股票成本 = 买股金额 + 行权费，现金减少（买股金额 + 行权费）；期权已实现盈亏 = −被行权批次的权利金（开仓净额）。记错可以在交易列表中删除。'
 
-/** FEAT-014 rule 4 (Q111), put; Q113: shares covering a call cannot be sold. */
+/** FEAT-014 put, FEAT-061 rule 2; Q113: shares covering a call cannot be sold. */
 const PUT_EXERCISE_EXPLANATION =
-  '按行权价交出股票，默认按 FIFO，也可指定批次；行权金额 = 行权价 × 股数，卖出实收 = 行权金额 − 被行权批次的权利金 − 行权费，现金增加（行权金额 − 行权费）；期权已实现盈亏记 0.00。被 call 覆盖的股票不能卖出。记错可以在交易列表中删除。'
+  '按行权价交出股票，默认按 FIFO，也可指定批次；行权金额 = 行权价 × 股数，卖出实收 = 行权金额 − 行权费，现金增加（行权金额 − 行权费）；期权已实现盈亏 = −被行权批次的权利金（开仓净额）。被 call 覆盖的股票不能卖出。记错可以在交易列表中删除。'
 
 function SignedMoney({ value, testId }: { value: string | null; testId: string }) {
   if (value === null) return <span data-testid={testId}>{EMPTY_VALUE}</span>

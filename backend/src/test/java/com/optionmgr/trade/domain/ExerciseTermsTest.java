@@ -21,7 +21,7 @@ class ExerciseTermsTest {
     }
 
     @Test
-    void exerciseClosesEarliestWholeLongLotsWithZeroOptionPnl() {
+    void exerciseClosesEarliestWholeLongLotsAndTheOptionPnlIsTheirNet() {
         ContractHistory h = ContractReplay.replay(List.of(
                 trade(1, "2026-11-04T15:00:00Z", TradeAction.BTO, 2, "-300.00"),
                 trade(2, "2026-11-05T15:00:00Z", TradeAction.BTO, 1, "-160.00"),
@@ -30,7 +30,7 @@ class ExerciseTermsTest {
         assertThat(step.isValid()).isTrue();
         CloseMatch m = step.match().orElseThrow();
         assertThat(m.coveredLots()).hasSize(2);
-        assertThat(m.realizedPnl()).isEqualByComparingTo("0.00");
+        assertThat(m.realizedPnl()).isEqualByComparingTo("-460.00");
         assertThat(h.openLots()).isEmpty();
     }
 
@@ -52,35 +52,35 @@ class ExerciseTermsTest {
     }
 
     @Test
-    void callExerciseFiguresUseTheNegativePremiumOfLongLots() {
-        // Q111: stock cost = 30 x 300 + 460 + 0
+    void callExerciseStockCostIgnoresThePremium() {
+        // FEAT-061 Q329: stock cost = 30 x 300 + 0 (premium not in the cost)
         AssignmentTerms t = new AssignmentTerms(new BigDecimal("30"), 3, 100, new BigDecimal("0.00"),
                 new BigDecimal("-460.00"), BigDecimal.ZERO);
         assertThat(t.purchaseAmount()).isEqualByComparingTo("9000.00");
-        assertThat(t.stockCost()).isEqualByComparingTo("9460.00");
-        assertThat(t.stockCostPerShare()).hasToString("31.5333");
+        assertThat(t.stockCost()).isEqualByComparingTo("9000.00");
+        assertThat(t.stockCostPerShare()).hasToString("30.0000");
         assertThat(t.cashChange()).isEqualByComparingTo("-9000.00");
         assertThat(t.frozenChange()).isEqualByComparingTo("0.00");
         // Q96: rounded up, multiplier 1
         AssignmentTerms small = new AssignmentTerms(new BigDecimal("12.345"), 1, 1, BigDecimal.ZERO,
                 new BigDecimal("-0.50"), BigDecimal.ZERO);
         assertThat(small.purchaseAmount()).hasToString("12.35");
-        assertThat(small.stockCost()).hasToString("12.85");
+        assertThat(small.stockCost()).hasToString("12.35");
     }
 
     @Test
-    void putExerciseFiguresUseTheNegativePremiumOfLongLots() {
-        // Q111: proceeds = 45 x 100 - 120 - 0
+    void putExerciseProceedsIgnoreThePremium() {
+        // FEAT-061 Q329: proceeds = 45 x 100 - 0 (premium not in the proceeds)
         CallAssignmentTerms t = new CallAssignmentTerms(new BigDecimal("45"), 1, 100, BigDecimal.ZERO,
                 new BigDecimal("-120.00"));
         assertThat(t.saleAmount()).isEqualByComparingTo("4500.00");
-        assertThat(t.proceeds()).isEqualByComparingTo("4380.00");
+        assertThat(t.proceeds()).isEqualByComparingTo("4500.00");
         assertThat(t.cashChange()).isEqualByComparingTo("4500.00");
         // Q99: rounded down, multiplier 1
         CallAssignmentTerms small = new CallAssignmentTerms(new BigDecimal("12.345"), 1, 1, BigDecimal.ZERO,
                 new BigDecimal("-0.40"));
         assertThat(small.saleAmount()).hasToString("12.34");
-        assertThat(small.proceeds()).hasToString("11.94");
+        assertThat(small.proceeds()).hasToString("12.34");
     }
 
     @Test

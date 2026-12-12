@@ -57,16 +57,12 @@ public final class RealizedStatistics {
             return new PnlSummary.Entry(type, symbol, closedAt, realizedPnl);
         }
 
-        /** Q276: assigned / exercised option rows (0.00, premium moved to the stock) are not won or lost. */
+        /**
+         * FEAT-061 Q330 (replaces Q276): assigned / exercised option rows now carry the premium as their P&amp;L and
+         * are won or lost like any other row, so nothing is excluded any more ({@code excluded} stays, always empty).
+         */
         ExcludedReason excludedReason() {
-            if (type != ClosedRecordType.OPTION) {
-                return null;
-            }
-            return switch (action) {
-                case ASG -> ExcludedReason.ASSIGNMENT;
-                case EXR -> ExcludedReason.EXERCISE;
-                default -> null;
-            };
+            return null;
         }
     }
 

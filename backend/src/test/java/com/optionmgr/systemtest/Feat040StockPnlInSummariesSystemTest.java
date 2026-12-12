@@ -896,24 +896,33 @@ class Feat040StockPnlInSummariesSystemTest extends OptionTradeSystemTestBase {
         assertThat(pnl(dash().get("realizedPnl"))).isEqualTo("141.51 (5)");
     }
 
+    /** pnl-summary without the FEAT-063 fields {@code unrealized} / {@code realizedPlusUnrealized}, as text. */
+    static String realizedOnly(JsonNode pnl) {
+        com.fasterxml.jackson.databind.node.ObjectNode c = pnl.deepCopy();
+        c.remove(List.of("unrealized", "realizedPlusUnrealized"));
+        return c.toString();
+    }
+
     @Test
     @DisplayName("AC13 转入/买入没有盈亏：转入 QFZ、买入 QRTV 后盈亏和笔数都不变；股票持仓个数变化")
     void ac13TransferAndBuyNoPnl() {
         scenarioM();
         String closedBefore = closed("size=100").toString();
-        String sumBefore = sum("").toString();
+        // FEAT-063: pnl-summary also carries the current unrealized snapshot, which a new (unquoted) stock position
+        // changes on purpose; only the realized part must stay the same
+        String sumBefore = realizedOnly(sum(""));
         JsonNode dBefore = dash();
         stock("S8", "TRANSFER_IN", "QFZ", 100, "300.00", "2026-11-10", null);
         stock("S9", "BUY", "QRTV", 10, "70.00", "2026-11-10T10:00", null);
         assertThat(closed("size=100").toString()).isEqualTo(closedBefore);
-        assertThat(sum("").toString()).isEqualTo(sumBefore);
+        assertThat(realizedOnly(sum(""))).isEqualTo(sumBefore);
         JsonNode d = dash();
         assertThat(d.get("realizedPnl")).isEqualTo(dBefore.get("realizedPnl"));
         assertThat(d.get("currentMonthRealizedPnl")).isEqualTo(dBefore.get("currentMonthRealizedPnl"));
         assertThat(d.get("stockPositions").get("positionCount").asInt()).isEqualTo(4);
         // a deposit / withdrawal does not change P&L either
         withdraw("100.00", "2026-11-12T10:00");
-        assertThat(sum("").toString()).isEqualTo(sumBefore);
+        assertThat(realizedOnly(sum(""))).isEqualTo(sumBefore);
     }
 
     @Test

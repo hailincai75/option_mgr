@@ -1,5 +1,9 @@
 # FEAT-041 卖出 call 被指派（`ASG` 扩展到空头 call）
 
+> **FEAT-061 起修订**：期权 `realizedPnl` = 被指派批次开仓净额之和；`proceeds` / `ASSIGN_SELL.amount` = `saleAmount − assignmentFee`（不再加权利金），只有指派费可使其 ≤ 0；"Q8 暂定"口径结束（Q332）。以下凡与此冲突的描述以 [FEAT-061.md](FEAT-061.md) 为准。
+
+> **FEAT-062 修订**：调整后合约被指派 → 422 `OPTION_ADJUSTED_NOT_DELIVERABLE`；持仓行 `assignable` 为 `false`。见 [FEAT-062.md](FEAT-062.md)。
+
 沿用 FEAT-013 的全部做法（同一接口 `POST /api/option-trades/assignments`、`ASG` 记录、时间 / 日期规则、整笔批次、不可修改、删除、重放、按账户隔离、`hasAuditLog` 恒为 `false`）。本节只写**新增或不同**的部分；put 被指派的数字、文案全部不变。
 
 **兼容性一览**

@@ -61,12 +61,17 @@ public class OptionAssignmentService {
     private final StockTradeService stocks;
     private final CoverageService coverage;
     private final com.optionmgr.stock.service.StockSellLotStore sellLots;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
+    private final AdjustedContractService adjusted;
     private final Clock clock;
 
     public OptionAssignmentService(OptionTradeRepository trades, OptionTradeService tradeService,
                                    StockTradeRepository stockTrades, CashLedgerService ledger,
                                    StockTradeService stocks, CoverageService coverage,
-                                   com.optionmgr.stock.service.StockSellLotStore sellLots, Clock clock) {
+                                 com.optionmgr.stock.service.StockSellLotStore sellLots,
+                                 com.optionmgr.stock.service.StockSplitGuard splitGuard, AdjustedContractService adjusted, Clock clock) {
+        this.adjusted = adjusted;
+        this.splitGuard = splitGuard;
         this.sellLots = sellLots;
         this.coverage = coverage;
         this.stocks = stocks;
@@ -102,6 +107,9 @@ public class OptionAssignmentService {
 
         Instant at = AssignmentTerms.recordedAt(cmd.assignmentDate());
         ledger.lockAccount(accountId);
+        splitGuard.checkOptionLock(accountId, contract, at); // FEAT-062 rule 10
+        adjusted.rejectDelivery(accountId, contract); // FEAT-062 rule 8
+        splitGuard.checkStockLock(accountId, cmd.contract().symbol(), at); // FEAT-028 R7: its stock record
         OptionTradeService.ContractTrades existing = tradeService.load(accountId, contract);
         LotTrade candidate = new LotTrade(LotTrade.NOT_YET_ENTERED, at, TradeAction.ASG, cmd.contracts(),
                 LotTrade.INHERIT_MULTIPLIER, Money.ZERO, Money.ZERO, note);
@@ -135,11 +143,8 @@ public class OptionAssignmentService {
         }
         AssignmentTerms terms = AssignmentTerms.of(contract, cmd.contracts(), multiplier, fee, match);
 
-        // 7. stock cost > 0 (this assignment, and later ones re-matched to other lots)
-        if (terms.stockCost().signum() <= 0) {
-            throw new ApiException(ErrorCode.STOCK_COST_NOT_POSITIVE, "被指派后股票成本将为 "
-                    + Money.display(terms.stockCost()) + "，请检查被指派批次的开仓净额");
-        }
+        // 7. FEAT-061: the stock cost (purchase + fee) is always > 0, so STOCK_COST_NOT_POSITIVE no longer applies;
+        // later assignments re-matched to other lots keep their stored cost (it does not depend on the lots)
         List<OptionTradeService.CostCorrection> costs = tradeService.costCorrections(accountId, contract, existing,
                 history, LotTrade.NOT_YET_ENTERED);
         OptionTradeService.rejectNonPositiveCost(costs, "补录");
@@ -163,7 +168,7 @@ public class OptionAssignmentService {
                 terms.shares(), terms.stockCost(), at, assignment.getId(), now));
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
-        coverage.includeLegacy(accountId, contract.symbol()); // FEAT-039: more shares may cover legacy lots
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)); // FEAT-039: more shares may cover legacy lots
         return new OptionTradeService.TradeView(assignment, entry, Optional.of(match), lot, null);
     }
 
@@ -202,7 +207,7 @@ public class OptionAssignmentService {
 
         // FEAT-039 (rule 4): delivering the shares must leave the CHECKED short calls covered (a legacy lot's
         // assignment can take shares that cover other calls)
-        CoverageService.Snapshot snapshot = coverage.snapshot(accountId, contract.symbol(),
+        CoverageService.Snapshot snapshot = coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract),
                 CoverageService.Proposal.contract(contract, history.steps().stream().map(ReplayedTrade::trade).toList())
                         .withStock(records -> {
                             List<StockRecord> all = new ArrayList<>(records);
@@ -234,7 +239,7 @@ public class OptionAssignmentService {
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         stockTrades.flush();
-        coverage.includeLegacy(accountId, contract.symbol());
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract));
         return tradeService.views(accountId, List.of(assignment)).get(0);
     }
 

@@ -178,21 +178,38 @@ public class StockTradeController {
         return type == StockTradeType.TRANSFER_IN ? StockTimes.marketDate(tradedAt) : null;
     }
 
-    private static StockTradeResponse toResponse(String accountName, StockTradeService.StockTradeView view) {
+    static StockTradeResponse toResponse(String accountName, StockTradeService.StockTradeView view) {
         StockTradeEntity t = view.trade();
         SaleMatch sale = view.sale().orElse(null);
-        return new StockTradeResponse(t.getAccountId(), accountName, t.getId(), t.getType(), t.getSymbol(),
-                t.getShares(), t.getAmount(),
+        StockTradeType type = t.getType();
+        if (type.isFromSplit()) {
+            // FEAT-028: SPLIT / FRACTION_CASH
+            boolean split = type == StockTradeType.SPLIT;
+            java.util.Optional<com.optionmgr.stock.domain.FractionalShares> f =
+                    StockSplitDtos.fractionShares(view.split());
+            return new StockTradeResponse(t.getAccountId(), accountName, t.getId(), type, t.getSymbol(), null,
+                    split ? null : f.map(com.optionmgr.stock.domain.FractionalShares::display).orElse(null),
+                    split ? null : t.getAmount(), view.cashChange(),
+                    split ? null : f.map(x -> x.perShare(t.getAmount())).orElse(null),
+                    t.getTradedAt(), local(t.getTradedAt()), StockTimes.marketDate(t.getTradedAt()), t.getNote(),
+                    view.ledgerEntryId(), t.getCreatedAt(), t.hasAuditLog(),
+                    sale == null ? null : sale.soldCost(), sale == null ? null : sale.realizedPnl(), null, null,
+                    null, null, split ? null : t.getSplitTradeId(), false, false,
+                    split ? view.split().map(o -> StockSplitDtos.detail(o, view.fractionCash(), false, view.options())).orElse(null)
+                            : null);
+        }
+        return new StockTradeResponse(t.getAccountId(), accountName, t.getId(), type, t.getSymbol(),
+                t.getShares(), null, t.getAmount(),
                 view.cashChange(), StockPosition.perShare(t.getAmount(), t.getShares()), t.getTradedAt(),
-                local(t.getTradedAt()), transferDate(t.getType(), t.getTradedAt()), t.getNote(), view.ledgerEntryId(),
+                local(t.getTradedAt()), transferDate(type, t.getTradedAt()), t.getNote(), view.ledgerEntryId(),
                 t.getCreatedAt(), t.hasAuditLog(),
                 sale == null ? null : sale.soldCost(),
                 sale == null ? null : sale.realizedPnl(),
                 sale == null ? null : sale.mode(),
                 sale == null ? null : sale.lots().stream().map(StockTradeController::toSoldLot).toList(),
-                t.getType().isFromExercise() ? null : t.getOptionTradeId(),
-                t.getType().isFromExercise() ? t.getOptionTradeId() : null,
-                !t.getType().isGenerated(), !t.getType().isGenerated());
+                type.isFromExercise() ? null : t.getOptionTradeId(),
+                type.isFromExercise() ? t.getOptionTradeId() : null,
+                null, !type.isGenerated(), !type.isGenerated(), null);
     }
 
     /** One sold lot part (also used for a call assignment's delivered shares, FEAT-041). */

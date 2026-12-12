@@ -1,5 +1,7 @@
 # FEAT-043 临时休市时调整合约到期日（Q43 的例外）
 
+> **FEAT-062 修订**：调整后合约不能调整到期日（`expirationAdjustable` `false`，请求 → 422 `OPTION_ADJUSTED_NOT_DELIVERABLE`）。见 [FEAT-062.md](FEAT-062.md)。
+
 > **FEAT-035 修订**：调整响应的 `position` 与持仓行同一结构，也带 `accountId`、`accountName`；`X-Account-Id: ALL` 时调整请求 → 400 `ALL_ACCOUNTS_READ_ONLY`。见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-048 修订**：`position.lots[]` 同样新增批次的 `marketValue`、`unrealizedPnl`、`unrealizedPnlPercent`、`unrealizedStatus`、`unrealizedLabel`。见 [FEAT-048.md](FEAT-048.md)。

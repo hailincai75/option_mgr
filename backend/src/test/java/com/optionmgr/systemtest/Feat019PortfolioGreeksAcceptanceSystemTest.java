@@ -25,7 +25,7 @@ class Feat019PortfolioGreeksAcceptanceSystemTest extends Feat019PortfolioGreeksS
                   "gamma": "-3.13", "theta": "2.47", "vega": "-5.03",
                   "underlyingPrice": "61.10", "underlyingPriceManual": false, "underlyingPriceLabel": null,
                   "dollarExposure": "4988.82", "exposureStatus": "OK", "exposureLabel": null, "manualPriceNote": null,
-                  "optionRowCount": 1, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0,
+                  "optionRowCount": 1, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": null, "missingLabel": null
                 },
@@ -34,14 +34,14 @@ class Feat019PortfolioGreeksAcceptanceSystemTest extends Feat019PortfolioGreeksS
                   "gamma": "4.48", "theta": "-3.24", "vega": "5.89",
                   "underlyingPrice": "52.40", "underlyingPriceManual": false, "underlyingPriceLabel": null,
                   "dollarExposure": "4569.80", "exposureStatus": "OK", "exposureLabel": null, "manualPriceNote": null,
-                  "optionRowCount": 3, "includedCount": 2, "noQuoteCount": 1, "expiredPendingCount": 0,
+                  "optionRowCount": 3, "includedCount": 2, "noQuoteCount": 1, "expiredPendingCount": 0, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": "1 个持仓无报价，未计入", "missingLabel": null
                 }
               ],
               "portfolio": {
                 "dollarExposure": "9558.62", "theta": "-0.77", "vega": "0.86",
-                "noQuoteCount": 1, "expiredPendingCount": 0, "noUnderlyingPriceCount": 0,
+                "noQuoteCount": 1, "expiredPendingCount": 0, "adjustedCount": 0, "noUnderlyingPriceCount": 0,
                 "deltaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                 "excludedLabel": "1 个持仓无报价，未计入", "noUnderlyingPriceLabel": null, "missingLabel": null
               }
@@ -56,12 +56,12 @@ class Feat019PortfolioGreeksAcceptanceSystemTest extends Feat019PortfolioGreeksS
                   "gamma": "-15.36", "theta": "13.68", "vega": "-21.33",
                   "underlyingPrice": "52.40", "underlyingPriceManual": false, "underlyingPriceLabel": null,
                   "dollarExposure": "9989.01", "exposureStatus": "OK", "exposureLabel": null, "manualPriceNote": null,
-                  "optionRowCount": 1, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0,
+                  "optionRowCount": 1, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": null, "missingLabel": null }
               ],
               "portfolio": { "dollarExposure": "9989.01", "theta": "13.68", "vega": "-21.33",
-                "noQuoteCount": 0, "expiredPendingCount": 0, "noUnderlyingPriceCount": 0,
+                "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0, "noUnderlyingPriceCount": 0,
                 "deltaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                 "excludedLabel": null, "noUnderlyingPriceLabel": null, "missingLabel": null }
             }
@@ -76,12 +76,12 @@ class Feat019PortfolioGreeksAcceptanceSystemTest extends Feat019PortfolioGreeksS
                   "underlyingPrice": null, "underlyingPriceManual": false, "underlyingPriceLabel": "无标的价",
                   "dollarExposure": null, "exposureStatus": "NO_UNDERLYING_PRICE", "exposureLabel": "无标的价",
                   "manualPriceNote": null,
-                  "optionRowCount": 0, "includedCount": 0, "noQuoteCount": 0, "expiredPendingCount": 0,
+                  "optionRowCount": 0, "includedCount": 0, "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": null, "missingLabel": null }
               ],
               "portfolio": { "dollarExposure": "0.00", "theta": "0.00", "vega": "0.00",
-                "noQuoteCount": 0, "expiredPendingCount": 0, "noUnderlyingPriceCount": 1,
+                "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0, "noUnderlyingPriceCount": 1,
                 "deltaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                 "excludedLabel": null, "noUnderlyingPriceLabel": "1 个标的无标的价，美元敞口未计入", "missingLabel": null }
             }

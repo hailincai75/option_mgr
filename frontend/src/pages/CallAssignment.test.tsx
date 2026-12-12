@@ -264,7 +264,7 @@ describe('FEAT-041 记录被指派 dialog for a short call', () => {
     expect(within(modal).getByTestId('assign-date')).toHaveValue('2026-11-20')
     expect(within(modal).getByText('券商收取的指派手续费，从卖出实收中扣')).toBeInTheDocument()
     expect(within(modal).getByTestId('assign-explanation')).toHaveTextContent(
-      '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。',
+      '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 − 指派费，期权已实现盈亏 = 被指派批次的权利金（开仓净额）。持股不足时请先录入股票。',
     )
   })
 
@@ -501,7 +501,7 @@ describe('FEAT-041 closed trades (Q100: 2 rows)', () => {
     expect(within(option).getByTestId('closed-cell-action')).toHaveTextContent('被指派')
     expect(within(option).getByTestId('closed-cell-pnl')).toHaveTextContent(/^0\.00$/)
     expect(within(option).getByTestId('closed-cell-assignment')).toHaveTextContent(
-      '权利金已计入股票卖出（300 股 IXQZ，实收 2,785.00）',
+      '交出 300 股 IXQZ，实收 2,785.00',
     )
     const stockLink = within(option).getByTestId('closed-assignment-stock-link')
     expect(stockLink).toHaveTextContent('股票记录 #3')

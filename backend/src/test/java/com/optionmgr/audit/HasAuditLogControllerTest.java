@@ -145,7 +145,8 @@ class HasAuditLogControllerTest {
 
     @Test
     void recordsCorrectedAsSideEffectsStayFalse() throws Exception {
-        // editing F1's net amount corrects the stock cost of the assignment that covers F1 (连带变化). FEAT-051: a
+        // editing F1's net amount changes the option P&L of the assignment that covers F1 but, since FEAT-061, not its
+        // stock cost, so no side effect is written; the assignment must still not be flagged. FEAT-051: a
         // BTC's lots are stored (Q255), so a BTC is no longer corrected - an assignment (FIFO, Q260) still is.
         transfer("DEPOSIT", "100.00", "2026-10-26T10:00:00");
         long f1 = openF("2026-11-02T10:00:00");
@@ -169,7 +170,7 @@ class HasAuditLogControllerTest {
 
         JsonNode audit = getJson("/api/audit-log").get("items").get(0);
         assertThat(audit.get("objectId").asLong()).isEqualTo(f1);
-        assertThat(audit.get("sideEffects").get(0).get("tradeId").asLong()).isEqualTo(fa);
+        assertThat(audit.get("sideEffects")).isEmpty();
 
         assertThat(tradeRow(f1).get("hasAuditLog").asBoolean()).isTrue();
         assertThat(tradeRow(f2).get("hasAuditLog").asBoolean()).isFalse();

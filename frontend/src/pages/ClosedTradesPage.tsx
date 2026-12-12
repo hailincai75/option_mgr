@@ -27,17 +27,17 @@ import { decimalSign, formatMoney } from '../utils/format'
 
 const EXPIRY_NOTE = '到期作废的平仓净额为 0.00，记在到期日 16:00（美东）。'
 
-/** FEAT-013: page note sentence about assignments (requirement wording). */
+/** FEAT-013 / FEAT-061: page note sentence about put assignments. */
 const ASSIGNMENT_NOTE =
-  '被指派（卖出 put）的期权已实现盈亏为 0.00，权利金计入股票成本，股票卖出时体现在股票盈亏中。'
+  '被指派（卖出 put）的期权已实现盈亏为被指派批次的开仓净额（权利金），记在被指派日；股票按行权价 × 股数 + 指派费计成本。'
 
-/** FEAT-041: page note sentence about call assignments (Q8 provisional rule, Q100). */
+/** FEAT-041 / FEAT-061 (Q100, Q332): page note sentence about call assignments. */
 const CALL_ASSIGNMENT_NOTE =
-  '被指派（卖出 call，暂定口径）的期权已实现盈亏为 0.00，权利金计入股票卖出实收；股票“指派卖出”行按 FIFO 显示股票盈亏，一次被指派计 2 笔。'
+  '被指派（卖出 call）的期权已实现盈亏为被指派批次的开仓净额（权利金）；股票“指派卖出”实收 = 行权价 × 股数 − 指派费，按 FIFO 显示股票盈亏，一次被指派计 2 笔。'
 
-/** FEAT-014: page note sentence about exercises (Q111, Q114). */
+/** FEAT-014 / FEAT-061 (Q114, Q328): page note sentence about exercises. */
 const EXERCISE_NOTE =
-  '行权（多头）的期权已实现盈亏为 0.00：call 行权的权利金计入股票成本，put 行权的权利金从股票卖出实收中扣除；put 行权另有“行权卖出”股票行，一次计 2 笔。'
+  '行权（多头）的期权已实现盈亏为付出的开仓净额（负数），记在行权日：call 行权的股票成本 = 行权价 × 股数 + 行权费，put 行权的卖出实收 = 行权价 × 股数 − 行权费；put 行权另有“行权卖出”股票行，一次计 2 笔。'
 
 /** FEAT-040: page note sentence about stock sales (requirement wording). */
 const STOCK_NOTE =

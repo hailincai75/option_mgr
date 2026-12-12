@@ -30,8 +30,13 @@ public class StockSellLotStore {
         this.rows = rows;
     }
 
-    /** Replay input of some records (of one or several symbols): outflows carry their stored selection. */
-    public List<StockRecord> records(Collection<StockTradeEntity> trades) {
+    /**
+     * Replay input of some records (of one or several symbols): outflows carry their stored selection. FEAT-028:
+     * FRACTION_CASH records are not replayed (they change no shares or lots) and are left out.
+     */
+    public List<StockRecord> records(Collection<StockTradeEntity> all) {
+        List<StockTradeEntity> trades = all.stream()
+                .filter(t -> t.getType() != com.optionmgr.stock.domain.StockTradeType.FRACTION_CASH).toList();
         List<Long> sales = trades.stream().filter(t -> t.getType().isSale()).map(StockTradeEntity::getId).toList();
         Map<Long, Selection> selections = forSales(sales);
         return trades.stream().map(t -> {

@@ -72,7 +72,51 @@ public class StockTradeEntity {
     @Column(name = "entry_seq", insertable = false, updatable = false)
     private Long entrySeq;
 
+    /** FEAT-028: the ratio of a SPLIT; null otherwise. */
+    @Column(name = "ratio_old")
+    private Integer ratioOld;
+
+    @Column(name = "ratio_new")
+    private Integer ratioNew;
+
+    /** FEAT-028: the SPLIT a FRACTION_CASH belongs to; null otherwise. */
+    @Column(name = "split_trade_id")
+    private Long splitTradeId;
+
     protected StockTradeEntity() {
+    }
+
+    /** FEAT-028: a split at {@code effectiveAt} (effective date 09:30 New York); shares and amount 0. */
+    public static StockTradeEntity split(long accountId, String symbol, com.optionmgr.stock.domain.StockSplitRatio ratio,
+                                         Instant effectiveAt, String note, Instant createdAt) {
+        StockTradeEntity e = new StockTradeEntity(accountId, StockTradeType.SPLIT, symbol, 0,
+                com.optionmgr.common.money.Money.ZERO, effectiveAt, note, createdAt);
+        e.ratioOld = ratio.ratioOld();
+        e.ratioNew = ratio.ratioNew();
+        return e;
+    }
+
+    /** FEAT-028: cash received for the fractional share of split {@code splitTradeId}. */
+    public static StockTradeEntity fractionCash(long accountId, String symbol, long splitTradeId, BigDecimal amount,
+                                                Instant receivedAt, String note, Instant createdAt) {
+        StockTradeEntity e = new StockTradeEntity(accountId, StockTradeType.FRACTION_CASH, symbol, 0, amount,
+                receivedAt, note, createdAt);
+        e.splitTradeId = splitTradeId;
+        return e;
+    }
+
+    /** FEAT-028: the ratio of a SPLIT; null otherwise. */
+    public com.optionmgr.stock.domain.StockSplitRatio splitRatio() {
+        return ratioOld == null ? null : new com.optionmgr.stock.domain.StockSplitRatio(ratioOld, ratioNew);
+    }
+
+    public Long getSplitTradeId() {
+        return splitTradeId;
+    }
+
+    /** FEAT-028: a split's note (the only editable field, rule 11). */
+    public void changeNote(String note) {
+        this.note = note;
     }
 
     /** Entry order across option and stock records; {@link Long#MAX_VALUE} for a record inserted just now. */
@@ -149,6 +193,9 @@ public class StockTradeEntity {
     }
 
     public StockRecord toRecord() {
+        if (type == StockTradeType.SPLIT) {
+            return StockRecord.split(id, tradedAt, splitRatio());
+        }
         return new StockRecord(id, type, tradedAt, shares, amount, note);
     }
 

@@ -4,11 +4,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useIsAllAccounts } from '../account/AccountContext'
 import { useAccountQuery } from '../account/useAccountQuery'
 import { ApiError } from '../api/client'
+import { deleteFractionCash, deleteStockSplit } from '../api/stockSplits'
 import { deleteStockTrade, listStockTrades, stockTradeQueryKeys } from '../api/stockTrades'
 import type { StockTrade } from '../api/types'
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal'
 import { QueryError } from '../components/QueryError'
+import { EditSplitNoteModal } from '../components/stock/EditSplitNoteModal'
 import { EditStockTradeModal } from '../components/stock/EditStockTradeModal'
+import { FractionCashModal } from '../components/stock/FractionCashModal'
 import { StockFilterForm } from '../components/stock/StockFilterForm'
 import { stockTradeSummary } from '../components/stock/stockLabels'
 import {
@@ -25,6 +28,33 @@ import {
   type StockListUrlState,
 } from '../components/stock/stockListFilters'
 import { StockTradeTable } from '../components/stock/StockTradeTable'
+
+/** FEAT-028: delete dialog title / request / warning by record type. */
+function deleteProps(trade: StockTrade): {
+  title: string
+  onConfirm: () => Promise<void>
+  warning?: string
+} {
+  if (trade.type === 'SPLIT') {
+    return {
+      title: `删除拆股 / 合股 #${String(trade.id)}`,
+      onConfirm: () => deleteStockSplit(trade.id),
+      warning: '删除后该标的批次恢复为拆股 / 合股前，待入账零股一并删除；会写入审计记录。',
+    }
+  }
+  if (trade.type === 'FRACTION_CASH') {
+    const splitId = trade.splitTradeId ?? 0
+    return {
+      title: `删除零股入账 #${String(trade.id)}`,
+      onConfirm: () => deleteFractionCash(splitId),
+      warning: '删除后零股回到待入账，现金和已实现盈亏随之撤销；会写入审计记录。',
+    }
+  }
+  return {
+    title: `删除股票交易 #${String(trade.id)}`,
+    onConfirm: () => deleteStockTrade(trade.id),
+  }
+}
 
 /** Field errors the backend reported for the filter query parameters (400 with details). */
 function serverFilterErrors(error: Error | null): Partial<Record<StockFilterField, string>> {
@@ -233,7 +263,25 @@ export function StockTradesPage() {
           <div>{content}</div>
         </Space>
       </Card>
-      {editing !== null && (
+      {editing !== null && editing.type === 'SPLIT' && (
+        <EditSplitNoteModal
+          key={editing.id}
+          trade={editing}
+          onDone={() => {
+            setEditing(null)
+          }}
+        />
+      )}
+      {editing !== null && editing.type === 'FRACTION_CASH' && (
+        <FractionCashModal
+          key={editing.id}
+          target={{ mode: 'edit', trade: editing }}
+          onDone={() => {
+            setEditing(null)
+          }}
+        />
+      )}
+      {editing !== null && editing.type !== 'SPLIT' && editing.type !== 'FRACTION_CASH' && (
         <EditStockTradeModal
           key={editing.id}
           trade={editing}
@@ -245,9 +293,8 @@ export function StockTradesPage() {
       {deleting !== null && (
         <DeleteConfirmModal
           key={deleting.id}
-          title={`删除股票交易 #${String(deleting.id)}`}
+          {...deleteProps(deleting)}
           summary={stockTradeSummary(deleting)}
-          onConfirm={() => deleteStockTrade(deleting.id)}
           onDone={() => {
             setDeleting(null)
           }}

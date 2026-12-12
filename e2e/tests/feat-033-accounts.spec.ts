@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { apiTrade, TradeForm } from '../support/trade'
+import { fixNow, nyInstant } from '../support/clock'
 
 /**
  * FEAT-033 多账户 E2E. After the per-test reset there is only account 1 "默认账户"; the next new account gets id 2.
@@ -316,6 +317,8 @@ test.describe('FEAT-033 多账户', () => {
   })
 
   test('平仓对话框打开时切换账户 → 对话框关闭；资金页现金表单内容被丢弃', async ({ page }) => {
+    // the seeded put expires 2026-11-20: pin today before it so the close button exists (real clock drifted past it)
+    await fixNow(page, nyInstant('2026-11-13T10:00'))
     await seedDefault()
     const sid = await apiCreateAccount('小账户')
     await page.goto('/positions')

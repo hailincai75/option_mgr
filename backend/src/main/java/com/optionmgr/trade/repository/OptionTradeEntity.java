@@ -3,6 +3,7 @@ package com.optionmgr.trade.repository;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.domain.CoverageStatus;
 import com.optionmgr.trade.domain.OptionType;
+import com.optionmgr.trade.domain.PositionDirection;
 import com.optionmgr.trade.domain.TradeAction;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -50,7 +51,7 @@ public class OptionTradeEntity {
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(nullable = false, length = 3)
+    @Column(nullable = false, length = 12)
     private TradeAction action;
 
     @Column(nullable = false)
@@ -95,7 +96,83 @@ public class OptionTradeEntity {
     @Column(name = "entry_seq", insertable = false, updatable = false)
     private Long entrySeq;
 
+    /** FEAT-062: the stock split / reverse split that created a SPLIT_REMOVE / SPLIT_OPEN record; null otherwise. */
+    @Column(name = "split_trade_id")
+    private Long splitTradeId;
+
+    /** FEAT-062: LONG / SHORT of the position a SPLIT_REMOVE closed or a SPLIT_OPEN carried; null otherwise. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "split_direction", length = 5)
+    private PositionDirection splitDirection;
+
+    /** FEAT-062: a SPLIT_OPEN's original opening trade (BTO / STO, or an earlier SPLIT_OPEN's origin). */
+    @Column(name = "carried_from_trade_id")
+    private Long carriedFromTradeId;
+
+    /** FEAT-062: the original lot's trade time (shown as the carried lot's opening time). */
+    @Column(name = "carried_opened_at")
+    private Instant carriedOpenedAt;
+
     protected OptionTradeEntity() {
+    }
+
+    /** FEAT-062: the record closing a contract's whole position at a split (net 0, no ledger entry). */
+    public static OptionTradeEntity splitRemove(long accountId, ContractKey contract, int contracts, int multiplier,
+                                                PositionDirection direction, long splitTradeId, Instant splitAt,
+                                                Instant createdAt) {
+        OptionTradeEntity e = new OptionTradeEntity(accountId, contract, TradeAction.SPLIT_REMOVE, contracts,
+                multiplier, BigDecimal.ZERO.setScale(2), splitAt, null, createdAt);
+        e.splitTradeId = splitTradeId;
+        e.splitDirection = direction;
+        return e;
+    }
+
+    /**
+     * FEAT-062: one remaining lot carried to the adjusted contract (net = the lot's remaining opening net, no ledger
+     * entry). A short call keeps its lot's coverage status.
+     */
+    public static OptionTradeEntity splitOpen(long accountId, ContractKey adjusted, int contracts, int multiplier,
+                                              BigDecimal netAmount, PositionDirection direction, long splitTradeId,
+                                              Instant splitAt, long carriedFromTradeId, Instant carriedOpenedAt,
+                                              String note, CoverageStatus coverageStatus, Instant createdAt) {
+        OptionTradeEntity e = new OptionTradeEntity(accountId, adjusted, TradeAction.SPLIT_OPEN, contracts,
+                multiplier, netAmount, splitAt, note, createdAt);
+        e.splitTradeId = splitTradeId;
+        e.splitDirection = direction;
+        e.carriedFromTradeId = carriedFromTradeId;
+        e.carriedOpenedAt = carriedOpenedAt;
+        if (direction == PositionDirection.SHORT && adjusted.optionType() == OptionType.CALL) {
+            e.coverageStatus = coverageStatus == null ? CoverageStatus.CHECKED : coverageStatus;
+        }
+        return e;
+    }
+
+    /**
+     * FEAT-062: the action the position replay sees: a SPLIT_OPEN replays as the BTO / STO of its direction; every
+     * other record as itself.
+     */
+    public TradeAction replayAction() {
+        if (action != TradeAction.SPLIT_OPEN) {
+            return action;
+        }
+        return splitDirection == PositionDirection.SHORT ? TradeAction.STO : TradeAction.BTO;
+    }
+
+    public Long getSplitTradeId() {
+        return splitTradeId;
+    }
+
+    public PositionDirection getSplitDirection() {
+        return splitDirection;
+    }
+
+    public Long getCarriedFromTradeId() {
+        return carriedFromTradeId;
+    }
+
+    public Instant getCarriedOpenedAt() {
+        return carriedOpenedAt;
     }
 
     public CoverageStatus getCoverageStatus() {

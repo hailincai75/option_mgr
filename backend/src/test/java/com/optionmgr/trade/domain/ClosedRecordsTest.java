@@ -73,7 +73,7 @@ class ClosedRecordsTest {
         ClosedRecordFilter f = new ClosedRecordFilter(options(null, null, null, Set.of()), null);
         assertThat(f.stockSales().symbol()).isEqualTo("IXQZ");
         assertThat(f.stockSales().types()).containsExactlyInAnyOrder(StockTradeType.SELL, StockTradeType.ASSIGN_SELL,
-                StockTradeType.EXERCISE_SELL);
+                StockTradeType.EXERCISE_SELL, StockTradeType.FRACTION_CASH); // FEAT-028: fraction cash is a sale
         assertThat(f.stockSales().startDate()).isEqualTo(LocalDate.of(2026, 11, 1));
         assertThat(f.stockSales().endDate()).isNull();
     }

@@ -27,7 +27,18 @@ public final class OptionTradeSpecifications {
                     ? cb.equal(root.get("accountId"), accountIds.iterator().next())
                     : root.get("accountId").in(accountIds));
             if (f.symbol() != null) {
-                p.add(cb.equal(root.get("symbol"), f.symbol()));
+                // FEAT-062: symbol or deliverable symbol (records of adjusted contracts delivering it)
+                jakarta.persistence.criteria.Subquery<Long> adjusted = query.subquery(Long.class);
+                jakarta.persistence.criteria.Root<OptionContractAdjustmentEntity> a =
+                        adjusted.from(OptionContractAdjustmentEntity.class);
+                adjusted.select(a.get("id")).where(
+                        cb.equal(a.get("accountId"), root.get("accountId")),
+                        cb.equal(a.get("newSymbol"), root.get("symbol")),
+                        cb.equal(a.get("expirationDate"), root.get("expirationDate")),
+                        cb.equal(a.get("strike"), root.get("strike")),
+                        cb.equal(a.get("optionType"), root.get("optionType")),
+                        cb.equal(a.get("deliverableSymbol"), f.symbol()));
+                p.add(cb.or(cb.equal(root.get("symbol"), f.symbol()), cb.exists(adjusted)));
             }
             if (f.expirationDate() != null) {
                 p.add(cb.equal(root.get("expirationDate"), f.expirationDate()));

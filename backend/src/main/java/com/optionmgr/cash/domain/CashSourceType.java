@@ -25,5 +25,8 @@ public enum CashSourceType {
     /** FEAT-011 stock purchase; source id = stock_trade.id; amount = -paid, frozen change 0. */
     STOCK_BUY,
     /** FEAT-011 stock sale; source id = stock_trade.id; amount = +received, frozen change 0. */
-    STOCK_SELL
+    STOCK_SELL,
+    /** FEAT-028 cash received for a split's fractional share; source id = stock_trade.id of the FRACTION_CASH
+     *  record; amount = +received (&gt;= 0), frozen change 0. */
+    STOCK_FRACTION_CASH
 }

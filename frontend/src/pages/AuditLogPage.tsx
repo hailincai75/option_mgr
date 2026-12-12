@@ -73,6 +73,10 @@ function AuditFilterForm({ initialValues, errors, onApply, onClear }: FilterForm
           <Radio value="ACCOUNT" data-testid="audit-filter-type-account">
             账户
           </Radio>
+          {/* FEAT-062: 每张交割现金 changes of adjusted contracts. */}
+          <Radio value="ADJUSTED_CONTRACT" data-testid="audit-filter-type-adjusted-contract">
+            调整后合约
+          </Radio>
         </Radio.Group>
       </Form.Item>
       <Form.Item label="对象 ID" {...itemProps('objectId')}>

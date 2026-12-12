@@ -293,7 +293,7 @@ class Feat021GroupByUnderlyingSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("AC6 12-18 18:00 IXQZ 60P 被指派 → IXQZ 股票 100/0/100/5800.00/58.0000，58P 仍在（已过期 28 天）；到期日当天 QRTV 行 dte 0 / EXPIRES_TODAY；删除指派 → 股票消失、60P 恢复")
+    @DisplayName("AC6 12-18 18:00 IXQZ 60P 被指派 → IXQZ 股票 100/0/100/6000.00/60.0000（FEAT-061 不扣权利金），58P 仍在（已过期 28 天）；到期日当天 QRTV 行 dte 0 / EXPIRES_TODAY；删除指派 → 股票消失、60P 恢复")
     void putAssignmentAddsStockToTheSameSymbol() {
         scenario();
         clock.set(FRI_1218_1800);
@@ -314,7 +314,7 @@ class Feat021GroupByUnderlyingSystemTest extends OptionTradeSystemTestBase {
         assertThat(optionRows()).containsExactlyElementsOf(after);
         // symbol ascending: IXQZ, QRTV, ZWLK; cost 60 × 100 − 200.00 premium (Q8)
         assertThat(stockRows()).containsExactly(
-                stock("IXQZ", 100, 0, 100, "5800.00", "58.0000"), STOCK_QRTV, STOCK_ZWLK);
+                stock("IXQZ", 100, 0, 100, "6000.00", "60.0000"), STOCK_QRTV, STOCK_ZWLK);
 
         deleteTrade(asg);
         assertThat(optionRows()).containsExactlyElementsOf(before);

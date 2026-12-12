@@ -11,6 +11,8 @@ const ACTION_OPTION_LABELS: Record<string, string> = {
   EXP: '到期作废',
   ASG: '被指派',
   EXR: '行权',
+  SPLIT_REMOVE: '拆股移除',
+  SPLIT_OPEN: '拆股调整开仓',
 }
 
 /** Form values; `type` (record type, FEAT-040) only when `recordType` is set. */

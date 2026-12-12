@@ -44,7 +44,17 @@ export interface RecordStockTransferInArgs extends StockWriteArgs {
 
 // ---------------------------------------------------------------- list_stock_positions
 
-const POSITION_FIELDS = ["symbol", "shares", "coveredShares", "availableShares", "totalCost", "averageCost"] as const;
+const POSITION_FIELDS = [
+  "symbol",
+  "shares",
+  "coveredShares",
+  "availableShares",
+  "totalCost",
+  "averageCost",
+  // FEAT-060 规则 6（Q327）：待现金入账的零股，pendingFractions[].splitTradeId 即 record_fractional_cash 的 fractionId
+  "pendingFractionalShares",
+  "pendingFractions",
+] as const;
 
 const LOT_FIELDS = [
   "tradeId",
@@ -56,6 +66,8 @@ const LOT_FIELDS = [
   "originalCost",
   "remainingCost",
   "note",
+  // FEAT-060 规则 6：该批次经历的拆股 / 合股调整
+  "splitAdjustments",
 ] as const;
 
 export async function listStockPositions(client: BackendClient, args: ListPositionsArgs): Promise<CallToolResult> {

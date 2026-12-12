@@ -275,8 +275,8 @@ class StatisticsControllerTest {
         JsonNode a = s.get("monthlyRealized");
         assertThat(a.get("closedCount").asInt()).isEqualTo(6);
         assertThat(a.get("realizedPnlTotal").asText()).isEqualTo("285.00");
-        assertThat(realizedMonths(s)).containsExactly("2026-09 1 80.00 80.00", "2026-10 3 -30.00 50.00",
-                "2026-11 2 235.00 285.00");
+        assertThat(realizedMonths(s)).containsExactly("2026-09 1 80.00 80.00", "2026-10 3 45.00 125.00",
+                "2026-11 2 160.00 285.00");
         JsonNode summary = getJson("/api/pnl-summary");
         assertThat(summary.get("closedCount").asInt()).isEqualTo(6);
         assertThat(summary.get("realizedPnlTotal").asText()).isEqualTo("285.00");
@@ -291,7 +291,7 @@ class StatisticsControllerTest {
                 "2026-10 3 345.00 0.00 345.00", "2026-11 4 410.00 50.00 360.00");
 
         // AC 3: chart C, highest first; same per-symbol numbers as the P&L summary
-        assertThat(symbols(s)).containsExactly("IXQZ 4 315.00 | 3 80.00 | 1 235.00",
+        assertThat(symbols(s)).containsExactly("IXQZ 4 315.00 | 3 215.00 | 1 100.00",
                 "ZVNX 1 90.00 | 1 90.00 | 0 0.00", "QRTL 1 -120.00 | 1 -120.00 | 0 0.00");
         List<String> summarySymbols = new ArrayList<>();
         summary.get("bySymbol").forEach(g -> summarySymbols.add(g.get("symbol").asText() + " " + part(g) + " | "
@@ -300,23 +300,22 @@ class StatisticsControllerTest {
 
         // AC 4: chart D
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(4);
-        assertThat(d.get("excludedCount").asInt()).isEqualTo(2);
-        assertThat(d.get("excluded")).hasSize(1);
-        assertThat(d.get("excluded").get(0).get("reason").asText()).isEqualTo("ASSIGNMENT");
-        assertThat(d.get("excluded").get(0).get("count").asInt()).isEqualTo(2);
-        assertThat(d.get("winCount").asInt()).isEqualTo(3);
+        // FEAT-061 Q330: the two assignments are counted (premium 75.00 and 60.00)
+        assertThat(d.get("includedCount").asInt()).isEqualTo(6);
+        assertThat(d.get("excludedCount").asInt()).isZero();
+        assertThat(d.get("excluded")).isEmpty();
+        assertThat(d.get("winCount").asInt()).isEqualTo(5);
         assertThat(d.get("lossCount").asInt()).isEqualTo(1);
         assertThat(d.get("breakevenCount").asInt()).isZero();
-        assertThat(d.get("winRatePercent").asText()).isEqualTo("75.0");
-        assertThat(d.get("averageWin").asText()).isEqualTo("135.00");
+        assertThat(d.get("winRatePercent").asText()).isEqualTo("83.3");
+        assertThat(d.get("averageWin").asText()).isEqualTo("81.00");
         assertThat(d.get("averageLoss").asText()).isEqualTo("-120.00");
-        assertThat(d.get("winLossRatio").asText()).isEqualTo("1.13");
-        assertThat(d.get("largestWin").asText()).isEqualTo("235.00");
+        assertThat(d.get("winLossRatio").asText()).isEqualTo("0.68");
+        assertThat(d.get("largestWin").asText()).isEqualTo("100.00");
         assertThat(d.get("largestLoss").asText()).isEqualTo("-120.00");
         assertThat(d.get("histogram").get("binWidth").asText()).isEqualTo("50");
-        assertThat(bins(s)).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=0", "50..100=2",
-                "100..150=0", "150..200=0", "200..250=1");
+        assertThat(bins(s)).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=0", "50..100=4",
+                "100..150=1");
 
         // AC 5: chart E
         assertThat(s.get("endings").get("totalContracts").asInt()).isEqualTo(6);
@@ -354,26 +353,26 @@ class StatisticsControllerTest {
         assertThat(s.get("range").asText()).isEqualTo("CUSTOM");
         assertThat(s.get("startDate").asText()).isEqualTo("2026-10-01");
         assertThat(s.get("endDate").asText()).isEqualTo("2026-10-31");
-        assertThat(realizedMonths(s)).containsExactly("2026-10 3 -30.00 -30.00");
-        assertThat(s.get("monthlyRealized").get("realizedPnlTotal").asText()).isEqualTo("-30.00");
+        assertThat(realizedMonths(s)).containsExactly("2026-10 3 45.00 45.00");
+        assertThat(s.get("monthlyRealized").get("realizedPnlTotal").asText()).isEqualTo("45.00");
         assertThat(premiumMonths(s)).containsExactly("2026-10 3 345.00 0.00 345.00");
         assertThat(s.get("monthlyPremium").get("net").asText()).isEqualTo("345.00");
-        assertThat(symbols(s)).containsExactly("ZVNX 1 90.00 | 1 90.00 | 0 0.00", "IXQZ 1 0.00 | 1 0.00 | 0 0.00",
+        assertThat(symbols(s)).containsExactly("ZVNX 1 90.00 | 1 90.00 | 0 0.00", "IXQZ 1 75.00 | 1 75.00 | 0 0.00",
                 "QRTL 1 -120.00 | 1 -120.00 | 0 0.00");
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(2);
-        assertThat(d.get("excludedCount").asInt()).isEqualTo(1);
-        assertThat(d.get("winRatePercent").asText()).isEqualTo("50.0");
-        assertThat(d.get("averageWin").asText()).isEqualTo("90.00");
-        assertThat(d.get("winLossRatio").asText()).isEqualTo("0.75");
+        assertThat(d.get("includedCount").asInt()).isEqualTo(3);
+        assertThat(d.get("excludedCount").asInt()).isZero();
+        assertThat(d.get("winRatePercent").asText()).isEqualTo("66.7");
+        assertThat(d.get("averageWin").asText()).isEqualTo("82.50");
+        assertThat(d.get("winLossRatio").asText()).isEqualTo("0.69");
         assertThat(d.get("histogram").get("binWidth").asText()).isEqualTo("50");
-        assertThat(bins(s)).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=0", "50..100=1");
+        assertThat(bins(s)).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=0", "50..100=2");
         assertThat(endings(s)).containsExactly("CLOSE 2 1 50.0", "EXPIRE 1 1 25.0", "ASSIGN 1 1 25.0",
                 "EXERCISE 0 0 0.0");
         // = P&L summary of the same range
         JsonNode summary = getJson("/api/pnl-summary?startDate=2026-10-01&endDate=2026-10-31");
         assertThat(summary.get("closedCount").asInt()).isEqualTo(3);
-        assertThat(summary.get("realizedPnlTotal").asText()).isEqualTo("-30.00");
+        assertThat(summary.get("realizedPnlTotal").asText()).isEqualTo("45.00");
     }
 
     @Test
@@ -388,8 +387,8 @@ class StatisticsControllerTest {
         assertThat(months.subList(0, 9)).allSatisfy(m -> assertThat(m).endsWith(" 0 0.00 0.00"));
         assertThat(months.get(0)).startsWith("2025-12 ");
         assertThat(months.get(8)).startsWith("2026-08 ");
-        assertThat(months.subList(9, 12)).containsExactly("2026-09 1 80.00 80.00", "2026-10 3 -30.00 50.00",
-                "2026-11 2 235.00 285.00");
+        assertThat(months.subList(9, 12)).containsExactly("2026-09 1 80.00 80.00", "2026-10 3 45.00 125.00",
+                "2026-11 2 160.00 285.00");
         assertThat(premiumMonths(s)).hasSize(12);
         // B - E same as ALL
         JsonNode all = stats("range=ALL");
@@ -487,12 +486,12 @@ class StatisticsControllerTest {
         scenarioS();
         call(delete(URI.create("/api/option-trades/" + t5ExpiryId)), 204);
         JsonNode s = stats("range=ALL");
-        assertThat(realizedMonths(s)).containsExactly("2026-09 1 80.00 80.00", "2026-10 2 -120.00 -40.00",
-                "2026-11 2 235.00 195.00");
+        assertThat(realizedMonths(s)).containsExactly("2026-09 1 80.00 80.00", "2026-10 2 -45.00 35.00",
+                "2026-11 2 160.00 195.00");
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(3);
-        assertThat(d.get("winRatePercent").asText()).isEqualTo("66.7");
-        assertThat(d.get("averageWin").asText()).isEqualTo("157.50");
+        assertThat(d.get("includedCount").asInt()).isEqualTo(5);
+        assertThat(d.get("winRatePercent").asText()).isEqualTo("80.0");
+        assertThat(d.get("averageWin").asText()).isEqualTo("78.75");
         assertThat(endings(s).get(1)).isEqualTo("EXPIRE 0 0 0.0");
 
         JsonNode w = getJson(WEEKS);

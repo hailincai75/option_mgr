@@ -37,9 +37,9 @@ abstract class Feat019PortfolioGreeksSystemTestBase extends Feat018GreeksSystemT
     static final List<String> GROUP_FIELDS = List.of("symbol", "optionDelta", "stockDelta", "netDelta", "gamma",
             "theta", "vega", "underlyingPrice", "underlyingPriceManual", "underlyingPriceLabel", "dollarExposure",
             "exposureStatus", "exposureLabel", "manualPriceNote", "optionRowCount", "includedCount", "noQuoteCount",
-            "expiredPendingCount", "deltaMissingCount", "gammaMissingCount", "thetaMissingCount", "vegaMissingCount",
+            "expiredPendingCount", "adjustedCount", "deltaMissingCount", "gammaMissingCount", "thetaMissingCount", "vegaMissingCount",
             "excludedLabel", "missingLabel");
-    static final List<String> PORTFOLIO_FIELDS = List.of("dollarExposure", "theta", "vega", "noQuoteCount",
+    static final List<String> PORTFOLIO_FIELDS = List.of("dollarExposure", "theta", "vega", "noQuoteCount", "adjustedCount",
             "expiredPendingCount", "noUnderlyingPriceCount", "deltaMissingCount", "thetaMissingCount",
             "vegaMissingCount", "excludedLabel", "noUnderlyingPriceLabel", "missingLabel");
 

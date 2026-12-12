@@ -406,6 +406,12 @@ async function afterAc1(client: Client): Promise<void> {
   await clearSourceRequests()
 }
 
+/** pnl-summary without the FEAT-063 snapshot fields. */
+function realizedPart(pnl: Record<string, unknown>): Record<string, unknown> {
+  const { unrealized: _u, realizedPlusUnrealized: _r, ...rest } = pnl
+  return rest
+}
+
 /** Everything a refresh must not touch (rule 3), for both accounts. */
 async function books(): Promise<unknown> {
   const of = async (a: number): Promise<unknown> => ({
@@ -414,7 +420,8 @@ async function books(): Promise<unknown> {
     cash: await restGet('/api/cash/summary', a),
     ledger: await restGet('/api/cash/ledger?page=1&size=100', a),
     closed: await restGet('/api/closed-trades?page=1&size=100', a),
-    realized: await restGet('/api/pnl-summary', a),
+    // FEAT-063: pnl-summary also carries the current unrealized snapshot (moves with quotes); books = realized part only
+    realized: realizedPart(await restGet<Record<string, unknown>>('/api/pnl-summary', a)),
     dashboard: await restGet('/api/dashboard', a),
   })
   return { one: await of(1), two: await of(2) }
@@ -794,6 +801,8 @@ test.describe('FEAT-056 MCP refresh_quotes / get_unrealized_pnl', () => {
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close',
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
+        // FEAT-060 / FEAT-062 split tools
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!

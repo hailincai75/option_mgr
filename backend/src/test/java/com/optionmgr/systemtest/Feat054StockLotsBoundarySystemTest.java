@@ -121,11 +121,11 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         assertThat(same.get("symbol").asText()).isEqualTo(SYM);
         assertThat(choices(same)).as("the existing 10:00 sale is before a new 10:00 outflow").containsExactly(
                 "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true null",
-                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 200 1176.00 5.8800 false null");
+                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 200 1200.00 6.0000 false null");
         assertThat(choices(okChoices(SYM, "2026-11-24T09:59"))).as("later sale's shares are not deducted")
                 .containsExactly(
                         "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true null",
-                        "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1764.00 5.8800 false null");
+                        "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1800.00 6.0000 false null");
         assertThat(choices(okChoices(SYM, "2026-11-20T15:59"))).as("A1 (16:00) does not exist yet").containsExactly(
                 "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true null");
         assertThat(choices(okChoices(SYM, "2026-11-20T16:00"))).as("new outflow after the 16:00 ASSIGN_BUY")
@@ -162,7 +162,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         assertThat(ch.get("sellTradeId").asLong()).isEqualTo(s);
         assertThat(choices(ch)).containsExactly(
                 "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true null",
-                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1764.00 5.8800 false 100");
+                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1800.00 6.0000 false 100");
         JsonNode moved = okSellChoices(s, "2026-11-20T10:00");
         assertThat(moved.get("tradedAtLocal").asText()).isEqualTo("2026-11-20T10:00:00");
         assertThat(choices(moved)).containsExactly(
@@ -193,7 +193,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         assertThat(rejectedLots(sellResp(null, "600.00", "2026-11-20T15:59", 2, 100), before, STOCK_TRADES))
                 .isEqualTo("所选批次（" + A1_DESC + "）在成交时间 2026-11-20 15:59 还不存在");
         JsonNode s = okSellLots("S", "600.00", "2026-11-20T16:00", 2, 100);
-        assertThat(s.get("realizedPnl").asText()).isEqualTo("12.00");
+        assertThat(s.get("realizedPnl").asText()).isEqualTo("0.00");
         JsonNode s2 = okSellLots("S2", "1500.00", "2026-11-05T00:00", 1, 100);
         assertThat(sold(s2.get("soldLots"))).containsExactly(T1_SOLD + " 100 1438.00");
         assertThat(s2.get("realizedPnl").asText()).isEqualTo("62.00");
@@ -214,15 +214,15 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         assertThat(b.get("soldCost").asText()).isEqualTo("3.34");
         assertThat(c.get("soldCost").asText()).isEqualTo("3.33");
         assertThat(c.get("realizedPnl").asText()).isEqualTo("1.67");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1764.00");
-        // a sale across two lots, partially: T1 50 (14.38 × 50 = 719.00) + A1 150 (882.00)
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1800.00");
+        // a sale across two lots, partially: T1 50 (14.38 × 50 = 719.00) + A1 150 (900.00)
         JsonNode m = okSellLots(null, "1700.00", "2026-11-24T13:00", 2, 150, 1, 50);
         assertThat(m.get("shares").asInt()).isEqualTo(200);
         assertThat(sold(m.get("soldLots"))).as("soldLots in lot (tradedAt, id) order").containsExactly(
-                T1_SOLD + " 50 719.00", A1_SOLD + " 150 882.00");
-        assertThat(m.get("soldCost").asText()).isEqualTo("1601.00");
-        assertThat(m.get("realizedPnl").asText()).isEqualTo("99.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 250 3595.00", "A1 ASSIGN_BUY 150 882.00");
+                T1_SOLD + " 50 719.00", A1_SOLD + " 150 900.00");
+        assertThat(m.get("soldCost").asText()).isEqualTo("1619.00");
+        assertThat(m.get("realizedPnl").asText()).isEqualTo("81.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 250 3595.00", "A1 ASSIGN_BUY 150 900.00");
     }
 
     // ============================================================================================== replay rules
@@ -244,11 +244,11 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         Resp ok = assignC7(3, 1, 200, 2, 100);
         assertThat(ok.status()).as("assign -> %s", ok.body()).isEqualTo(201);
         JsonNode a = ok.body().get("assignment");
-        assertThat(sold(a.get("soldLots"))).containsExactly(T1_SOLD + " 200 2876.00", A1_SOLD + " 100 588.00");
-        assertThat(a.get("soldCost").asText()).isEqualTo("3464.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-1319.00");
+        assertThat(sold(a.get("soldLots"))).containsExactly(T1_SOLD + " 200 2876.00", A1_SOLD + " 100 600.00");
+        assertThat(a.get("soldCost").asText()).isEqualTo("3476.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-1376.00");
         assertThat(sold(stockById(ids.get("S")).get("soldLots"))).containsExactly(T1_SOLD + " 100 1438.00");
-        assertThat(lots(A)).containsExactly("A1 ASSIGN_BUY 200 1176.00");
+        assertThat(lots(A)).containsExactly("A1 ASSIGN_BUY 200 1200.00");
     }
 
     @Test
@@ -271,7 +271,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         JsonNode sale = stockById(s);
         assertThat(sold(sale.get("soldLots"))).containsExactly(T1_SOLD + " 100 1500.00");
         assertThat(sale.get("realizedPnl").asText()).isEqualTo("-800.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 200 3000.00", "A1 ASSIGN_BUY 300 1764.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 200 3000.00", "A1 ASSIGN_BUY 300 1800.00");
         // moving T1 earlier (still before the sale) keeps the stored lot
         Resp earlier = putStock(t1, transferEdit(300, "4500.00", "2026-11-04"));
         assertThat(earlier.status()).as("earlier date -> %s", earlier.body()).isEqualTo(200);
@@ -284,13 +284,13 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         scenarioQ0();
         long s1 = okSellLots("S", "700.00", "2026-11-24T10:00", 2, 100).get("id").asLong();
         long s2 = okSellLots("S2", "1400.00", "2026-11-24T11:00", 2, 200).get("id").asLong();
-        assertThat(stockById(s2).get("soldCost").asText()).isEqualTo("1176.00");
+        assertThat(stockById(s2).get("soldCost").asText()).isEqualTo("1200.00");
         Resp d = deleteStock(s1);
         assertThat(d.status()).as("delete -> %s", d.body()).isEqualTo(204);
         assertThat(stored(s1)).isEmpty();
         JsonNode later = stockById(s2);
-        assertThat(sold(later.get("soldLots"))).containsExactly(A1_SOLD + " 200 1176.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 100 588.00");
+        assertThat(sold(later.get("soldLots"))).containsExactly(A1_SOLD + " 200 1200.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 100 600.00");
         JsonNode audit = auditItems("STOCK_TRADE").get(0);
         assertThat(audit.get("operation").asText()).isEqualTo("DELETE");
         assertThat(audit.get("before").get("lotMode").asText()).isEqualTo("SPECIFIED");
@@ -308,7 +308,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         Resp d = deleteOption(asg);
         assertThat(d.status()).as("delete ASG -> %s", d.body()).isEqualTo(204);
         assertThat(stored(sellId)).isEmpty();
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1764.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 300 1800.00");
         assertThat(cash(A)).isEqualTo("8281.00 / 0.00 / 8281.00");
         JsonNode audit = auditItems("OPTION_TRADE").get(0);
         assertThat(audit.get("operation").asText()).isEqualTo("DELETE");
@@ -317,7 +317,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
 
         Resp again = assignC7(3, 1, 300);
         assertThat(again.status()).isEqualTo(201);
-        assertThat(again.body().get("assignment").get("stockRealizedPnl").asText()).isEqualTo("-2169.00");
+        assertThat(again.body().get("assignment").get("stockRealizedPnl").asText()).isEqualTo("-2214.00");
     }
 
     // ============================================================================================== PUT modes
@@ -368,7 +368,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         Resp moved = putStock(spec, sellEdit(null, 100, "700.00", "2026-11-24T09:00", null));
         assertThat(moved.status()).as("move time -> %s", moved.body()).isEqualTo(200);
         assertThat(moved.body().get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(moved.body().get("soldLots"))).containsExactly(A1_SOLD + " 100 588.00");
+        assertThat(sold(moved.body().get("soldLots"))).containsExactly(A1_SOLD + " 100 600.00");
 
         Map<String, Object> before = snapshot();
         assertThat(rejectedLots(putStock(spec, sellEdit(null, 150, "700.00", "2026-11-24T09:00", null)), before,
@@ -383,7 +383,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         assertThat(replace.status()).as("selectedLots without lotMode -> %s", replace.body()).isEqualTo(200);
         assertThat(replace.body().get("lotMode").asText()).isEqualTo("SPECIFIED");
         assertThat(sold(replace.body().get("soldLots"))).containsExactly(T1_SOLD + " 100 1438.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 50 719.00", "A1 ASSIGN_BUY 300 1764.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 50 719.00", "A1 ASSIGN_BUY 300 1800.00");
     }
 
     @Test
@@ -402,7 +402,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
     // ============================================================================================== exercise FIFO
 
     @Test
-    @DisplayName("put 行权不选批次 = FIFO：交出 T1 100 股 1,438.00、−698.00；exercise.lotMode FIFO；EXERCISE_SELL 也保存")
+    @DisplayName("put 行权不选批次 = FIFO：交出 T1 100 股 1,438.00、800.00 − 1,438.00 = −638.00（FEAT-061 实收不扣 BTO 权利金）；exercise.lotMode FIFO；EXERCISE_SELL 也保存")
     void putExerciseFifo() {
         scenarioQ();
         openOpt("BTO", 1, "2026-12-18", "8", "PUT", "60.00", "2026-11-24T10:00");
@@ -410,7 +410,7 @@ class Feat054StockLotsBoundarySystemTest extends Feat054StockLotsSystemTestBase 
         JsonNode e = t.get("exercise");
         assertThat(e.get("lotMode").asText()).isEqualTo("FIFO");
         assertThat(sold(e.get("soldLots"))).containsExactly(T1_SOLD + " 100 1438.00");
-        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("-698.00");
+        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("-638.00");
         assertThat(stored(e.get("stockTradeId").asLong())).containsExactly("T1 100 FIFO 1");
         // a specified exercise must take exactly contracts × multiplier shares
         openOpt("BTO", 1, "2026-12-18", "9", "PUT", "70.00", "2026-11-24T11:00");

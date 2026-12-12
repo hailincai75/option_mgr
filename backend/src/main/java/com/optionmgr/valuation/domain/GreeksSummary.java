@@ -53,12 +53,15 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
                         boolean underlyingPriceManual, String underlyingPriceLabel, BigDecimal dollarExposure,
                         ExposureStatus exposureStatus, String exposureLabel, String manualPriceNote,
                         int optionRowCount, int includedCount, int noQuoteCount, int expiredPendingCount,
-                        Missing missing, String excludedLabel, String missingLabel) {
+                        Missing missing, String excludedLabel, String missingLabel,
+                        /* FEAT-062: adjusted contract rows (no Greeks) */
+                        int adjustedCount) {
     }
 
     public record Portfolio(BigDecimal dollarExposure, BigDecimal theta, BigDecimal vega, int noQuoteCount,
                             int expiredPendingCount, int noUnderlyingPriceCount, Missing missing,
-                            String excludedLabel, String noUnderlyingPriceLabel, String missingLabel) {
+                            String excludedLabel, String noUnderlyingPriceLabel, String missingLabel,
+                            int adjustedCount) {
     }
 
     /**
@@ -86,6 +89,7 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
         int noQuote = 0;
         int expired = 0;
         int noPrice = 0;
+        int adjusted = 0;
         Missing missing = Missing.NONE;
         for (String symbol : symbols) {
             Underlying u = underlying.apply(symbol);
@@ -105,13 +109,14 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
             }
             noQuote += g.noQuoteCount();
             expired += g.expiredPendingCount();
+            adjusted += g.adjustedCount();
             missing = missing.plus(g.missing());
         }
         Missing portfolioMissing = new Missing(missing.delta(), 0, missing.theta(), missing.vega());
         Portfolio p = new Portfolio(exposure, theta, vega, noQuote, expired, noPrice, portfolioMissing,
-                UnrealizedSummary.excludedLabel(noQuote, expired),
+                UnrealizedSummary.excludedLabel(noQuote, expired, adjusted),
                 noPrice == 0 ? null : noPrice + " 个标的无标的价，美元敞口未计入",
-                missingLabel(portfolioMissing));
+                missingLabel(portfolioMissing), adjusted);
         return new GreeksSummary(List.copyOf(groups), p);
     }
 
@@ -123,6 +128,7 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
         int included = 0;
         int noQuote = 0;
         int expired = 0;
+        int adjusted = 0;
         int md = 0;
         int mg = 0;
         int mt = 0;
@@ -131,6 +137,7 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
             switch (r.status()) {
                 case NO_QUOTE -> noQuote++;
                 case EXPIRED_PENDING -> expired++;
+                case NOT_APPLICABLE -> adjusted++;
                 case OK -> {
                     included++;
                     BigDecimal d = position(r.delta());
@@ -178,7 +185,7 @@ public record GreeksSummary(List<Group> groups, Portfolio portfolio) {
                 u.price() == null ? NO_UNDERLYING_PRICE : null, exposure, status, status.label(),
                 status == ExposureStatus.OK && u.manual() ? MANUAL_PRICE_NOTE : null,
                 rows.size(), included, noQuote, expired, missing,
-                UnrealizedSummary.excludedLabel(noQuote, expired), missingLabel(missing));
+                UnrealizedSummary.excludedLabel(noQuote, expired, adjusted), missingLabel(missing), adjusted);
     }
 
     private static BigDecimal position(RowGreeks.Greek g) {

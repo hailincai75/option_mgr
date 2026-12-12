@@ -309,7 +309,9 @@ class Feat035AllAccountsAcceptanceSystemTest extends Feat035AllAccountsSystemTes
     @DisplayName("AC7 盈亏汇总 ALL：QRTV 2 笔 +90.00（期权 +90.00、股票 0.00）；2026-11 1 笔 +60.00、2026-10 1 笔 +30.00；11 月范围 QRTV 1 笔 +60.00；乙账户 QRTV 1 笔 +30.00")
     void ac7_pnlSummary() {
         scenarioS();
-        assertThat(okAs(ALL, PNL)).isEqualTo(parse("""
+        JsonNode all = okAs(ALL, PNL);
+        // FEAT-063 added the top-level `unrealized` / `realizedPlusUnrealized`; the realized part is unchanged
+        assertThat(realizedPart(all)).isEqualTo(parse("""
                 {
                   "startDate": null,
                   "endDate": null,
@@ -328,8 +330,13 @@ class Feat035AllAccountsAcceptanceSystemTest extends Feat035AllAccountsSystemTes
                       "option": { "closedCount": 1, "realizedPnl": "30.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } }
                   ]
                 }"""));
+        // FEAT-063: unrealized = unrealized-summary (ALL) + quote time; realized + unrealized = 90.00 + (−11.95) / 0.00 + 230.00 / 90.00 + 218.05
+        assertPnlUnrealizedConsistent(ALL, all);
+        assertThat(all.get("realizedPlusUnrealized")).isEqualTo(parse(
+                "{\"option\": \"78.05\", \"stock\": \"230.00\", \"total\": \"308.05\"}"));
 
         JsonNode nov = okAs(ALL, PNL + "?startDate=2026-11-01&endDate=2026-11-30");
+        assertPnlUnrealizedConsistent(ALL, nov); // FEAT-063: same snapshot, realizedPlusUnrealized null (Q339)
         assertThat(nov.get("startDate").asText()).isEqualTo("2026-11-01");
         assertThat(nov.get("endDate").asText()).isEqualTo("2026-11-30");
         assertThat(nov.get("closedCount").asInt()).isEqualTo(1);

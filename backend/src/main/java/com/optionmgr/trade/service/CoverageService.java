@@ -21,6 +21,8 @@ import com.optionmgr.trade.domain.OptionType;
 import com.optionmgr.trade.domain.PositionLot;
 import com.optionmgr.trade.domain.ReplayedTrade;
 import com.optionmgr.trade.domain.TradeAction;
+import com.optionmgr.trade.repository.OptionContractAdjustmentEntity;
+import com.optionmgr.trade.repository.OptionContractAdjustmentRepository;
 import com.optionmgr.trade.repository.OptionTradeEntity;
 import com.optionmgr.trade.repository.OptionTradeRepository;
 import java.time.Instant;
@@ -52,10 +54,16 @@ public class CoverageService {
     private final OptionTradeRepository optionTrades;
     private final StockTradeRepository stockTrades;
     private final CloseLotStore closeLots;
+    private final com.optionmgr.stock.service.StockSellLotStore sellLots;
+
+    private final OptionContractAdjustmentRepository adjustments;
 
     public CoverageService(OptionTradeRepository optionTrades, StockTradeRepository stockTrades,
-                           CloseLotStore closeLots) {
+                           CloseLotStore closeLots, com.optionmgr.stock.service.StockSellLotStore sellLots,
+                           OptionContractAdjustmentRepository adjustments) {
+        this.adjustments = adjustments;
         this.closeLots = closeLots;
+        this.sellLots = sellLots;
         this.optionTrades = optionTrades;
         this.stockTrades = stockTrades;
     }
@@ -70,11 +78,22 @@ public class CoverageService {
      * @param newCallAssignment the new ASG (NOT_YET_ENTERED) delivers the new ASSIGN_SELL (NOT_YET_ENTERED)
      */
     public record Proposal(UnaryOperator<List<StockRecord>> stockChange, ContractKey contract,
-                           List<LotTrade> contractTrades, Set<Long> treatedChecked, boolean newCallAssignment) {
+                           List<LotTrade> contractTrades, Set<Long> treatedChecked, boolean newCallAssignment,
+                           SplitOptions splitOptions) {
 
         public Proposal {
             Objects.requireNonNull(stockChange, "stockChange");
             treatedChecked = Set.copyOf(treatedChecked);
+        }
+
+        public Proposal(UnaryOperator<List<StockRecord>> stockChange, ContractKey contract,
+                        List<LotTrade> contractTrades, Set<Long> treatedChecked, boolean newCallAssignment) {
+            this(stockChange, contract, contractTrades, treatedChecked, newCallAssignment, null);
+        }
+
+        /** FEAT-062: a new split's option side (removals of the old contracts, carried lots of the adjusted ones). */
+        public Proposal withSplitOptions(SplitOptions options) {
+            return new Proposal(stockChange, contract, contractTrades, treatedChecked, newCallAssignment, options);
         }
 
         public static Proposal none() {
@@ -102,6 +121,20 @@ public class CoverageService {
 
         public Proposal withNewCallAssignment() {
             return new Proposal(stockChange, contract, contractTrades, treatedChecked, true);
+        }
+    }
+
+    /**
+     * FEAT-062: call contracts whose trades are replaced (old contracts with their SPLIT_REMOVE, adjusted contracts
+     * with their carried lots), the shares per contract of the adjusted ones and the carried lot ids counted as
+     * CHECKED.
+     */
+    public record SplitOptions(Map<ContractKey, List<LotTrade>> contracts, Map<ContractKey, Integer> sharesPerContract,
+                               Set<Long> checkedIds) {
+        public SplitOptions {
+            contracts = Map.copyOf(contracts);
+            sharesPerContract = Map.copyOf(sharesPerContract);
+            checkedIds = Set.copyOf(checkedIds);
         }
     }
 
@@ -158,15 +191,14 @@ public class CoverageService {
      */
     @Transactional
     public List<SideEffect> includeLegacy(long accountId, String symbol) {
-        List<OptionTradeEntity> calls = optionTrades.findByAccountIdAndSymbolAndOptionTypeOrderByTradedAtAscIdAsc(
-                accountId, symbol, OptionType.CALL);
-        if (calls.stream().noneMatch(t -> t.getCoverageStatus() == CoverageStatus.LEGACY)) {
+        Calls calls = calls(accountId, symbol);
+        if (calls.trades().stream().noneMatch(t -> t.getCoverageStatus() == CoverageStatus.LEGACY)) {
             return List.of();
         }
         CoverageTimeline timeline = snapshot(accountId, symbol, Proposal.none(), calls).timeline();
         List<SideEffect> effects = new ArrayList<>();
         Map<Long, OptionTradeEntity> byId = new HashMap<>();
-        calls.forEach(t -> byId.put(t.getId(), t));
+        calls.trades().forEach(t -> byId.put(t.getId(), t));
         for (long id : timeline.inclusions()) {
             OptionTradeEntity lot = byId.get(id);
             lot.markCoverageChecked();
@@ -180,13 +212,13 @@ public class CoverageService {
     public void includeLegacyEverywhere() {
         Set<Map.Entry<Long, String>> keys = new LinkedHashSet<>();
         for (OptionTradeEntity t : optionTrades.findByCoverageStatus(CoverageStatus.LEGACY)) {
-            keys.add(Map.entry(t.getAccountId(), t.getSymbol()));
+            keys.add(Map.entry(t.getAccountId(), deliverableSymbol(t.getAccountId(), t.contract())));
         }
         keys.forEach(k -> includeLegacy(k.getKey(), k.getValue()));
     }
 
     public static SideEffect inclusionEffect(OptionTradeEntity lot) {
-        return new SideEffect(lot.getId(), TradeAction.STO.name(), lot.contract().label(), SideEffect.COVERAGE,
+        return new SideEffect(lot.getId(), lot.getAction().name(), lot.contract().label(), SideEffect.COVERAGE,
                 BEFORE_INCLUSION, AFTER_INCLUSION);
     }
 
@@ -205,33 +237,79 @@ public class CoverageService {
     }
 
     public Snapshot snapshot(long accountId, String symbol, Proposal p) {
-        return snapshot(accountId, symbol, p, optionTrades.findByAccountIdAndSymbolAndOptionTypeOrderByTradedAtAscIdAsc(
-                accountId, symbol, OptionType.CALL));
+        return snapshot(accountId, symbol, p, calls(accountId, symbol));
     }
 
-    private Snapshot snapshot(long accountId, String symbol, Proposal p, List<OptionTradeEntity> calls) {
+    /**
+     * FEAT-062: the symbol whose shares cover a contract's short calls: the deliverable symbol of an adjusted
+     * contract, else the contract's own symbol.
+     */
+    public String deliverableSymbol(long accountId, ContractKey contract) {
+        return adjustments.findByAccountIdAndNewSymbolAndExpirationDateAndStrikeAndOptionType(accountId,
+                        contract.symbol(), contract.expirationDate(), contract.strike(), contract.optionType())
+                .map(OptionContractAdjustmentEntity::getDeliverableSymbol).orElse(contract.symbol());
+    }
+
+    /**
+     * The call records covering {@code symbol}: its own (ordinary) contracts and (FEAT-062) the adjusted contracts
+     * delivering it, with the shares per contract of the adjusted ones.
+     */
+    private record Calls(List<OptionTradeEntity> trades, Map<ContractKey, Integer> sharesPerContract) {
+    }
+
+    private Calls calls(long accountId, String symbol) {
+        Set<ContractKey> adjustedHere = new HashSet<>();
+        adjustments.findByAccountIdAndNewSymbol(accountId, symbol).forEach(a -> adjustedHere.add(a.contract()));
+        List<OptionTradeEntity> out = new ArrayList<>(
+                optionTrades.findByAccountIdAndSymbolAndOptionTypeOrderByTradedAtAscIdAsc(accountId, symbol,
+                        OptionType.CALL).stream().filter(t -> !adjustedHere.contains(t.contract())).toList());
+        Map<ContractKey, Integer> shares = new HashMap<>();
+        List<OptionContractAdjustmentEntity> delivering = adjustments.findByAccountIdAndDeliverableSymbol(accountId,
+                symbol).stream().filter(a -> a.contract().optionType() == OptionType.CALL).toList();
+        if (!delivering.isEmpty()) {
+            delivering.forEach(a -> shares.put(a.contract(), a.getDeliverableSharesPerContract()));
+            Set<String> symbols = new HashSet<>();
+            delivering.forEach(a -> symbols.add(a.getNewSymbol()));
+            optionTrades.findByAccountIdAndSymbolInAndOptionTypeOrderByTradedAtAscIdAsc(accountId, symbols,
+                    OptionType.CALL).stream().filter(t -> shares.containsKey(t.contract())).forEach(out::add);
+        }
+        return new Calls(out, shares);
+    }
+
+    private Snapshot snapshot(long accountId, String symbol, Proposal p, Calls callRecords) {
+        List<OptionTradeEntity> calls = callRecords.trades();
         // stock side
         List<StockTradeEntity> stockEntities = stockTrades.findByAccountIdAndSymbolOrderByTradedAtAscIdAsc(accountId,
                 symbol);
         Map<Long, Long> stockSeq = new HashMap<>();
         Map<Long, Long> deliveredBy = new HashMap<>(); // ASG option id -> ASSIGN_SELL stock id
-        List<StockRecord> stored = new ArrayList<>(stockEntities.size());
         for (StockTradeEntity e : stockEntities) {
             stockSeq.put(e.getId(), e.entrySeq());
             if (e.getOptionTradeId() != null) {
                 deliveredBy.put(e.getOptionTradeId(), e.getId());
             }
-            stored.add(e.toRecord());
         }
+        // FEAT-054 stored lots (a split's share change depends on them); FEAT-028: no FRACTION_CASH
+        List<StockRecord> stored = sellLots.records(stockEntities);
         if (p.newCallAssignment()) {
             deliveredBy.put(LotTrade.NOT_YET_ENTERED, StockRecord.NOT_YET_ENTERED);
         }
         Map<Long, Key> stockKeys = new LinkedHashMap<>();
         List<ShareMove> moves = new ArrayList<>();
-        for (StockRecord r : p.stockChange().apply(stored)) {
-            Key key = new Key(r.tradedAt(), stockSeq.getOrDefault(r.id(), Long.MAX_VALUE));
+        List<StockRecord> changed = p.stockChange().apply(stored);
+        Map<Long, Long> splitDelta = new HashMap<>();
+        if (changed.stream().anyMatch(r -> r.type() == com.optionmgr.stock.domain.StockTradeType.SPLIT)) {
+            com.optionmgr.stock.domain.StockReplay.replay(changed).splits()
+                    .forEach(o -> splitDelta.put(o.splitId(), o.sharesAfter() - o.sharesBefore()));
+        }
+        for (StockRecord r : changed) {
+            boolean split = r.type() == com.optionmgr.stock.domain.StockTradeType.SPLIT;
+            // FEAT-028 (Q316): a split comes after every other record at its time
+            Key key = new Key(r.tradedAt(), split ? Long.MAX_VALUE : stockSeq.getOrDefault(r.id(), Long.MAX_VALUE));
             stockKeys.put(r.id(), key);
-            moves.add(new ShareMove(key, r.type().createsLot() ? r.shares() : -(long) r.shares()));
+            long delta = split ? splitDelta.getOrDefault(r.id(), 0L)
+                    : r.type().createsLot() ? r.shares() : -(long) r.shares();
+            moves.add(new ShareMove(key, delta));
         }
 
         // option side: every call contract of the symbol, the proposed one replaced
@@ -242,15 +320,28 @@ public class CoverageService {
         for (OptionTradeEntity t : calls) {
             byId.put(t.getId(), t);
             contracts.computeIfAbsent(t.contract(), c -> new ArrayList<>()).add(new LotTrade(t.getId(),
-                    t.getTradedAt(), t.getAction(), t.getContracts(), t.getMultiplier(), Money.ZERO, Money.ZERO, null,
+                    t.getTradedAt(), t.replayAction(), t.getContracts(), t.getMultiplier(), Money.ZERO, Money.ZERO, null,
                     selections.get(t.getId())));
         }
+        Map<ContractKey, Integer> sharesPerContract = new HashMap<>(callRecords.sharesPerContract());
         if (p.contract() != null && p.contract().optionType() == OptionType.CALL
-                && p.contract().symbol().equals(symbol)) {
+                && deliverableSymbol(accountId, p.contract()).equals(symbol)) {
             contracts.put(p.contract(), p.contractTrades());
         }
+        Set<Long> checkedIds = new HashSet<>(p.treatedChecked());
+        if (p.splitOptions() != null) {
+            p.splitOptions().contracts().forEach((c, ts) -> {
+                if (c.optionType() == OptionType.CALL) {
+                    contracts.put(c, ts);
+                }
+            });
+            sharesPerContract.putAll(p.splitOptions().sharesPerContract());
+            checkedIds.addAll(p.splitOptions().checkedIds());
+        }
         List<CallLot> lots = new ArrayList<>();
-        for (List<LotTrade> trades : contracts.values()) {
+        for (Map.Entry<ContractKey, List<LotTrade>> contractTrades : contracts.entrySet()) {
+            List<LotTrade> trades = contractTrades.getValue();
+            Integer perContract = sharesPerContract.get(contractTrades.getKey());
             Map<Long, Key> openedAt = new LinkedHashMap<>();
             Map<Long, Long> required = new HashMap<>();
             Map<Long, Key> releasedAt = new HashMap<>();
@@ -259,7 +350,9 @@ public class CoverageService {
                 long seq = optionSeq(byId, t.tradeId());
                 if (t.action() == TradeAction.STO) {
                     openedAt.put(t.tradeId(), new Key(t.tradedAt(), seq));
-                    required.put(t.tradeId(), (long) t.contracts() * t.multiplier());
+                    // FEAT-062: an adjusted contract needs its deliverable shares per contract
+                    required.put(t.tradeId(), (long) t.contracts() * (perContract == null ? t.multiplier()
+                            : perContract));
                     continue;
                 }
                 Optional<CloseMatch> match = step.match();
@@ -279,7 +372,7 @@ public class CoverageService {
             }
             openedAt.forEach((id, key) -> {
                 OptionTradeEntity e = byId.get(id);
-                boolean checked = id == LotTrade.NOT_YET_ENTERED || p.treatedChecked().contains(id)
+                boolean checked = id == LotTrade.NOT_YET_ENTERED || checkedIds.contains(id)
                         || (e != null && e.getCoverageStatus() == CoverageStatus.CHECKED);
                 lots.add(new CallLot(id, key, required.get(id), releasedAt.get(id), checked));
             });

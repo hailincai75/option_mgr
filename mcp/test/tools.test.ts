@@ -64,7 +64,7 @@ function writes(requests: RecordedRequest[]) {
 }
 
 describe("tools/list", () => {
-  it("registers exactly the 14 tools (3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
+  it("registers exactly the 18 tools (4 split tools: splits.test.ts, 3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
     const { fetch } = fakeFetch(() => json(200, []));
     const client = await connect({ apiUrl: LOCAL, fetch });
     const { tools } = await client.listTools();
@@ -75,6 +75,10 @@ describe("tools/list", () => {
         "list_accounts",
         "list_option_positions",
         "list_stock_positions",
+        "preview_stock_split",
+        "record_fractional_cash",
+        "record_stock_split",
+        "set_adjusted_option_cash",
         "record_option_assignment",
         "record_option_close",
         "record_option_exercise",
@@ -720,4 +724,15 @@ describe("input schema (rule 3, edge cases)", () => {
     const { tradedAtLocal: _omit, ...rest } = OPEN_ARGS;
     await rejected(rest);
   });
+});
+
+describe("FEAT-061 rule 8 / acceptance 10: no tool description keeps the old premium-in-stock wording", () => {
+  it.each(["已并入股票", "并入股票成本", "并入当次股票卖出实收", "权利金已计入股票", "期权已实现盈亏记 0.00", "盈亏 0.00", 'realizedPnl "0.00"'])(
+    "no description contains %s",
+    async (phrase) => {
+      const { fetch } = fakeFetch(() => json(200, []));
+      const { tools } = await (await connect({ apiUrl: LOCAL, fetch })).listTools();
+      for (const t of tools) expect(t.description ?? "", t.name).not.toContain(phrase);
+    },
+  );
 });

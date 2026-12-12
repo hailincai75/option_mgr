@@ -33,4 +33,14 @@ public record ContractKey(String symbol, LocalDate expirationDate, BigDecimal st
     public String label() {
         return symbol + " " + expirationDate + " " + strikeText(strike) + " " + optionType.code();
     }
+
+    /** FEAT-062 message form, e.g. {@code ZEXA 2027-01-15 5C}. */
+    public String shortLabel() {
+        return symbol + " " + expirationDate + " " + strikeText(strike) + optionType.code();
+    }
+
+    /** The same expiration / strike / type under another symbol. */
+    public ContractKey withSymbol(String newSymbol) {
+        return new ContractKey(newSymbol, expirationDate, strike, optionType);
+    }
 }

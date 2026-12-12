@@ -41,6 +41,7 @@ function lotOptions(position: OptionPosition): CloseLotOption[] {
   return position.lots.map((lot, index) => ({
     tradeId: lot.tradeId,
     action: lot.action,
+    carriedFrom: lot.carriedFrom ?? null,
     tradedAt: lot.tradedAt,
     contracts: lot.remainingContracts,
     netAmount: lot.remainingNetAmount,

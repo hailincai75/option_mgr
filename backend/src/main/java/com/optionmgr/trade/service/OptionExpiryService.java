@@ -54,10 +54,13 @@ public class OptionExpiryService {
     private final OptionTradeService tradeService;
     private final CashLedgerService ledger;
     private final CoverageService coverage;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
     private final Clock clock;
 
     public OptionExpiryService(OptionTradeRepository trades, OptionTradeService tradeService, CashLedgerService ledger,
-                               CoverageService coverage, Clock clock) {
+                               CoverageService coverage, com.optionmgr.stock.service.StockSplitGuard splitGuard,
+                               Clock clock) {
+        this.splitGuard = splitGuard;
         this.coverage = coverage;
         this.trades = trades;
         this.tradeService = tradeService;
@@ -177,6 +180,8 @@ public class OptionExpiryService {
                     "到期日（" + contract.expirationDate() + "）美东 17:30 起才能作废");
         }
 
+        // FEAT-062 rule 10: the expiry is recorded at the cutoff (expiration date 16:00)
+        splitGuard.checkOptionLock(accountId, contract, ExpirationTimes.tradingCutoff(contract.expirationDate()));
         OptionTradeService.ContractTrades existing = tradeService.load(accountId, contract);
 
         // 3. a position at the cutoff (records at the same instant are earlier entries, so they come first)
@@ -233,8 +238,9 @@ public class OptionExpiryService {
         }
         ledger.correctFrozenChanges(accountId, corrections);
         // FEAT-039: an expiry only releases lots (no check); legacy lots may now be covered
-        coverage.includeLegacy(accountId, contract.symbol());
-        return new OptionTradeService.TradeView(expiry, entry, Optional.of(match));
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract));
+        return new OptionTradeService.TradeView(expiry, entry, Optional.of(match)).withAdjusted(
+                tradeService.adjustedContract(accountId, contract));
     }
 
     /** New York "yyyy-MM-dd HH:mm", with seconds when they are not 0 (a 16:00:30 trade is later than 16:00). */

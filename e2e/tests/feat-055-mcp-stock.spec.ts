@@ -341,7 +341,8 @@ test.describe('FEAT-055 MCP stock tools', () => {
     // no quotes, market value or unrealized P&L, on rows or lots
     expect(JSON.stringify(filtered)).not.toMatch(/quote|marketValue|unrealized/i)
     // FEAT-059 rule 6: the REST lots got costPerShare, the MCP lots did not (exact field set, `view` above only picks)
-    for (const l of filtered[0]!.lots) expect(Object.keys(l).sort()).toEqual([...LOT_FIELDS].sort())
+    // FEAT-060 (Q327): each MCP lot also passes splitAdjustments through
+    for (const l of filtered[0]!.lots) expect(Object.keys(l).sort()).toEqual([...LOT_FIELDS, 'splitAdjustments'].sort())
 
     // account 1 is empty: an empty array, not an error (accounts are independent, Q53)
     expect(await listPositions(mcp.client, { accountId: 1 })).toEqual([])
@@ -510,6 +511,7 @@ test.describe('FEAT-055 MCP stock tools', () => {
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close', LIST, BUY, SELL, TRANSFER,
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
       ].sort(),
     )
     interface Prop {
@@ -863,7 +865,7 @@ test.describe('FEAT-055 MCP stock tools', () => {
     const positions = await listPositions(mcp.client, { accountId: 2, symbol: SYM })
     expect(positions).toHaveLength(1)
     expect(positions[0]!.lots.map((l) => [l.tradeId, l.type, l.tradedAtLocal, l.remainingShares, l.remainingCost])).toEqual([
-      [a1.id, 'ASSIGN_BUY', '2026-11-20T16:00:00', 300, '1764.00'],
+      [a1.id, 'ASSIGN_BUY', '2026-11-20T16:00:00', 300, '1800.00'], // FEAT-061: 6 × 300, premium not in the cost
     ])
 
     // rule 4: only records of the same type are compared (Q305 A: relies on the descriptions)

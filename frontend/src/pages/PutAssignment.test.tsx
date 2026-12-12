@@ -322,7 +322,7 @@ describe('FEAT-013 记录被指派 dialog', () => {
     expect(date).toHaveAttribute('max', '2026-11-20')
     expect(within(modal).getByTestId('assign-fee')).toHaveValue('0.00')
     expect(within(modal).getByTestId('assign-explanation')).toHaveTextContent(
-      '期权一侧已实现盈亏记 0.00',
+      '股票成本 = 行权价 × 股数 + 指派费，期权已实现盈亏 = 被指派批次的权利金（开仓净额）',
     )
 
     // Both choices are offered with their share counts.
@@ -629,7 +629,7 @@ describe('FEAT-013 closed trades', () => {
     expect(cell('closed-cell-pnl')).toHaveTextContent(/^0\.00$/)
     expect(cell('closed-cell-pnl').style.color).toBe('')
     expect(cell('closed-cell-assignment')).toHaveTextContent(
-      '权利金已计入股票成本（300 股 XYZ，成本 13,130.00）',
+      '得到 300 股 XYZ，成本 13,130.00',
     )
     const link = cell('closed-assignment-stock-link')
     expect(link).toHaveTextContent('股票记录 #1')

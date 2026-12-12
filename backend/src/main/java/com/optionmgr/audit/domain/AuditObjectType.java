@@ -9,5 +9,7 @@ public enum AuditObjectType {
     /** FEAT-033 account (create / rename, Q59). */
     ACCOUNT,
     /** FEAT-011 stock_trade (buy / sell / transfer-in). */
-    STOCK_TRADE
+    STOCK_TRADE,
+    /** FEAT-062 adjusted contract (deliverable cash edits). */
+    ADJUSTED_CONTRACT
 }

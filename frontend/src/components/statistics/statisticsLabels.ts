@@ -1,9 +1,4 @@
-import type {
-  StatisticsEndingType,
-  StatisticsExcludedReason,
-  StatisticsRange,
-  StatisticsWinLoss,
-} from '../../api/types'
+import type { StatisticsEndingType, StatisticsRange } from '../../api/types'
 import { EMPTY_VALUE, formatInteger, MINUS_SIGN } from '../../utils/format'
 
 /** FEAT-031 texts. */
@@ -15,7 +10,7 @@ export const STATISTICS_NEEDS_ACCOUNT_TEXT = '统计需要选择一个账户'
 
 export const STATISTICS_EMPTY_TEXT = '所选范围内没有记录'
 export const STATISTICS_NO_POSITIONS_TEXT = '当前没有期权持仓'
-/** 图 D histogram when every record of the range was excluded (assignment / exercise rows). */
+/** 图 D histogram when no record of the range counts (FEAT-061: assignments / exercises count). */
 export const STATISTICS_NO_INCLUDED_TEXT = '没有计入胜负的记录'
 
 export const STATISTICS_RANGE_LABELS: Record<StatisticsRange, string> = {
@@ -55,26 +50,7 @@ export const ENDING_TYPE_LABELS: Record<StatisticsEndingType, string> = {
   EXERCISE: '行权',
 }
 
-export const EXCLUDED_REASON_LABELS: Record<StatisticsExcludedReason, string> = {
-  ASSIGNMENT: '指派转入股票',
-  EXERCISE: '行权转入股票',
-}
-
 export const EXPIRED_UNPROCESSED_LABEL = '已过期未处理'
-
-/** "未计入 2 笔（指派转入股票）" / "未计入 3 笔（指派转入股票 2 笔、行权转入股票 1 笔）"; null when none. */
-export function excludedText(winLoss: StatisticsWinLoss): string | null {
-  if (winLoss.excludedCount === 0) return null
-  const parts = winLoss.excluded.map((item) => ({
-    label: EXCLUDED_REASON_LABELS[item.reason],
-    count: item.count,
-  }))
-  const reasons =
-    parts.length === 1 && parts[0] !== undefined
-      ? parts[0].label
-      : parts.map((part) => `${part.label} ${String(part.count)} 笔`).join('、')
-  return `未计入 ${String(winLoss.excludedCount)} 笔（${reasons}）`
-}
 
 /** Backend percent string (scale 1) as "75.0%"; null → "—". No rounding. */
 export function percentText(value: string | null): string {

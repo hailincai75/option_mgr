@@ -28,8 +28,8 @@ import org.springframework.http.MediaType;
  * (IXQZ, QRTL, ZVNX). Every test starts from an empty database (only the default account 1 = account A).
  *
  * <p>Scenario S (account A): deposit 50,000.00; T1–T10 as in the requirement. T5 expires worthless (EXP), T6 is a
- * put assignment on 10-16 (buys 100 IXQZ, cost 1,725.00), T7 is a covered call on those shares assigned on 11-20
- * (sells 100 IXQZ, stock realized +235.00).
+ * put assignment on 10-16 (buys 100 IXQZ, cost 1,800.00; FEAT-061: option +75.00), T7 is a covered call on those shares
+ * assigned on 11-20 (sells 100 IXQZ, stock realized +100.00; option +60.00).
  */
 @DisplayName("FEAT-031 统计图表（系统测试）")
 class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
@@ -190,8 +190,8 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         c.get("items").forEach(i -> pnls.add(i.get("type").asText() + " " + i.get("action").asText() + " "
                 + i.get("symbol").asText() + " " + i.get("realizedPnl").asText()));
         assertThat(pnls).containsExactlyInAnyOrder("OPTION BTC IXQZ 80.00", "OPTION STC QRTL -120.00",
-                "OPTION EXP ZVNX 90.00", "OPTION ASG IXQZ 0.00", "OPTION ASG IXQZ 0.00",
-                "STOCK ASSIGN_SELL IXQZ 235.00");
+                "OPTION EXP ZVNX 90.00", "OPTION ASG IXQZ 75.00", "OPTION ASG IXQZ 60.00",
+                "STOCK ASSIGN_SELL IXQZ 100.00"); // FEAT-061
     }
 
     /** Account B of AC 8 in the current account: deposit 10,000.00, STO IXQZ 11-20 15 P 500.00, expired. */
@@ -564,15 +564,15 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
     }
 
     static final List<String> SCENARIO_S_REALIZED_MONTHS = List.of(
-            "2026-09 1 80.00 80.00", "2026-10 3 -30.00 50.00", "2026-11 2 235.00 285.00");
+            "2026-09 1 80.00 80.00", "2026-10 3 45.00 125.00", "2026-11 2 160.00 285.00"); // FEAT-061
     static final List<String> SCENARIO_S_PREMIUM_MONTHS = List.of(
             "2026-09 3 120.00 340.00 -220.00", "2026-10 3 345.00 0.00 345.00", "2026-11 4 410.00 50.00 360.00");
     static final List<String> SCENARIO_S_SYMBOLS = List.of(
-            "IXQZ 4 315.00 | 3 80.00 | 1 235.00",
+            "IXQZ 4 315.00 | 3 215.00 | 1 100.00",
             "ZVNX 1 90.00 | 1 90.00 | 0 0.00",
             "QRTL 1 -120.00 | 1 -120.00 | 0 0.00");
     static final List<String> SCENARIO_S_BINS = List.of(
-            "-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 2", "100 150 0", "150 200 0", "200 250 1");
+            "-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 4", "100 150 1"); // FEAT-061: 60, 75, 80, 90 | 100
     static final List<String> SCENARIO_S_ENDINGS = List.of(
             "CLOSE 3 2 50.0", "EXPIRE 1 1 16.7", "ASSIGN 2 2 33.3", "EXERCISE 0 0 0.0");
     static final List<String> SCENARIO_S_WEEKS = List.of(
@@ -580,19 +580,18 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
 
     void assertScenarioSWinLoss(JsonNode s) {
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(4);
-        assertThat(d.get("excludedCount").asInt()).isEqualTo(2);
-        assertThat(d.get("excluded").size()).isEqualTo(1);
-        assertThat(d.get("excluded").get(0).get("reason").asText()).isEqualTo("ASSIGNMENT");
-        assertThat(d.get("excluded").get(0).get("count").asInt()).isEqualTo(2);
-        assertThat(d.get("winCount").asInt()).isEqualTo(3);
+        // FEAT-061 (Q330): the two assignments count (+75.00, +60.00), nothing excluded
+        assertThat(d.get("includedCount").asInt()).isEqualTo(6);
+        assertThat(d.get("excludedCount").asInt()).isEqualTo(0);
+        assertThat(d.get("excluded")).isEmpty();
+        assertThat(d.get("winCount").asInt()).isEqualTo(5);
         assertThat(d.get("lossCount").asInt()).isEqualTo(1);
         assertThat(d.get("breakevenCount").asInt()).isEqualTo(0);
-        assertThat(text(d.get("winRatePercent"))).isEqualTo("75.0");
-        assertThat(text(d.get("averageWin"))).isEqualTo("135.00");
+        assertThat(text(d.get("winRatePercent"))).isEqualTo("83.3");
+        assertThat(text(d.get("averageWin"))).isEqualTo("81.00");
         assertThat(text(d.get("averageLoss"))).isEqualTo("-120.00");
-        assertThat(text(d.get("winLossRatio"))).as("135.00 / 120.00 = 1.125 → HALF_UP").isEqualTo("1.13");
-        assertThat(text(d.get("largestWin"))).isEqualTo("235.00");
+        assertThat(text(d.get("winLossRatio"))).as("81.00 / 120.00 = 0.675 → HALF_UP").isEqualTo("0.68");
+        assertThat(text(d.get("largestWin"))).isEqualTo("100.00");
         assertThat(text(d.get("largestLoss"))).isEqualTo("-120.00");
         assertThat(text(d.get("histogram").get("binWidth"))).isEqualTo("50");
         assertThat(bins(s)).containsExactlyElementsOf(SCENARIO_S_BINS);
@@ -616,7 +615,7 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         }
 
         @Test
-        @DisplayName("AC1 图 A：09 +80（1 笔）、10 −30（3 笔）、11 +235（2 笔）；累计 80 / 50 / 285；总计 285（6 笔）= 盈亏汇总全部")
+        @DisplayName("AC1 图 A（FEAT-061）：09 +80（1 笔）、10 +45（3 笔）、11 +160（2 笔）；累计 80 / 125 / 285；总计 285（6 笔）= 盈亏汇总全部")
         void ac1MonthlyRealized() {
             scenarioS();
             JsonNode s = stats("range=ALL");
@@ -643,7 +642,7 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         }
 
         @Test
-        @DisplayName("AC3 图 C：IXQZ +315（4 笔，期权 +80 / 股票 +235）、ZVNX +90、QRTL −120；= 盈亏汇总按标的")
+        @DisplayName("AC3 图 C（FEAT-061）：IXQZ +315（4 笔，期权 +215 / 股票 +100）、ZVNX +90、QRTL −120；= 盈亏汇总按标的")
         void ac3BySymbol() {
             scenarioS();
             JsonNode s = stats("range=ALL");
@@ -652,7 +651,7 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         }
 
         @Test
-        @DisplayName("AC4 图 D：计入 4、未计入 2（指派）；胜率 75.0；均盈 135；均亏 −120；盈亏比 1.13；最大 235 / −120；直方图组宽 50 共 8 组")
+        @DisplayName("AC4 图 D（FEAT-061 / Q330）：计入 6、未计入 0；胜率 83.3；均盈 81；均亏 −120；盈亏比 0.68；最大 100 / −120；直方图组宽 50 共 6 组")
         void ac4WinLoss() {
             scenarioS();
             assertScenarioSWinLoss(stats("range=ALL"));
@@ -716,32 +715,32 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
             assertThat(s.get("startDate").asText()).isEqualTo("2026-10-01");
             assertThat(s.get("endDate").asText()).isEqualTo("2026-10-31");
             assertThat(s.get("asOfDate").asText()).isEqualTo("2026-11-24");
-            assertThat(realizedMonths(s)).containsExactly("2026-10 3 -30.00 -30.00");
+            assertThat(realizedMonths(s)).containsExactly("2026-10 3 45.00 45.00");
             assertThat(s.get("monthlyRealized").get("closedCount").asInt()).isEqualTo(3);
-            assertThat(s.get("monthlyRealized").get("realizedPnlTotal").asText()).isEqualTo("-30.00");
+            assertThat(s.get("monthlyRealized").get("realizedPnlTotal").asText()).isEqualTo("45.00");
             assertThat(premiumMonths(s)).containsExactly("2026-10 3 345.00 0.00 345.00");
             assertThat(s.get("monthlyPremium").get("net").asText()).isEqualTo("345.00");
             assertThat(symbols(s.get("bySymbol"))).containsExactly(
                     "ZVNX 1 90.00 | 1 90.00 | 0 0.00",
-                    "IXQZ 1 0.00 | 1 0.00 | 0 0.00",
+                    "IXQZ 1 75.00 | 1 75.00 | 0 0.00",
                     "QRTL 1 -120.00 | 1 -120.00 | 0 0.00");
             assertMatchesPnlSummary(s, "startDate=2026-10-01&endDate=2026-10-31");
 
             JsonNode d = s.get("winLoss");
-            assertThat(d.get("includedCount").asInt()).isEqualTo(2);
-            assertThat(d.get("excludedCount").asInt()).isEqualTo(1);
-            assertThat(d.get("excluded").get(0).get("reason").asText()).isEqualTo("ASSIGNMENT");
-            assertThat(d.get("excluded").get(0).get("count").asInt()).isEqualTo(1);
-            assertThat(d.get("winCount").asInt()).isEqualTo(1);
+            // FEAT-061 (Q330): T6's assignment (+75.00) counts
+            assertThat(d.get("includedCount").asInt()).isEqualTo(3);
+            assertThat(d.get("excludedCount").asInt()).isEqualTo(0);
+            assertThat(d.get("excluded")).isEmpty();
+            assertThat(d.get("winCount").asInt()).isEqualTo(2);
             assertThat(d.get("lossCount").asInt()).isEqualTo(1);
-            assertThat(text(d.get("winRatePercent"))).isEqualTo("50.0");
-            assertThat(text(d.get("averageWin"))).isEqualTo("90.00");
+            assertThat(text(d.get("winRatePercent"))).isEqualTo("66.7");
+            assertThat(text(d.get("averageWin"))).isEqualTo("82.50");
             assertThat(text(d.get("averageLoss"))).isEqualTo("-120.00");
-            assertThat(text(d.get("winLossRatio"))).isEqualTo("0.75");
+            assertThat(text(d.get("winLossRatio"))).isEqualTo("0.69");
             assertThat(text(d.get("largestWin"))).isEqualTo("90.00");
             assertThat(text(d.get("largestLoss"))).isEqualTo("-120.00");
             assertThat(text(d.get("histogram").get("binWidth"))).as("width 20 needs 11 bins → 50").isEqualTo("50");
-            assertThat(bins(s)).containsExactly("-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 1");
+            assertThat(bins(s)).containsExactly("-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 2");
 
             assertThat(endings(s)).containsExactly(
                     "CLOSE 2 1 50.0", "EXPIRE 1 1 25.0", "ASSIGN 1 1 25.0", "EXERCISE 0 0 0.0");
@@ -806,13 +805,13 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
             scenarioS();
             JsonNode s = stats("range=CUSTOM&startDate=2026-11-20&endDate=2026-12-31");
             assertThat(s.get("endDate").asText()).isEqualTo("2026-12-31");
-            assertThat(realizedMonths(s)).containsExactly("2026-11 2 235.00 235.00", "2026-12 0 0.00 235.00");
+            assertThat(realizedMonths(s)).containsExactly("2026-11 2 160.00 160.00", "2026-12 0 0.00 160.00");
             assertThat(s.get("monthlyPremium").get("tradeCount").asInt()).as("no BTO/STO/BTC/STC on/after 11-20")
                     .isEqualTo(0);
             assertMatchesPnlSummary(s, "startDate=2026-11-20&endDate=2026-12-31");
             // the single day 2026-10-16 (EXP + ASG at 16:00) is inclusive
             JsonNode d = stats("range=CUSTOM&startDate=2026-10-16&endDate=2026-10-16");
-            assertThat(realizedMonths(d)).containsExactly("2026-10 2 90.00 90.00");
+            assertThat(realizedMonths(d)).containsExactly("2026-10 2 165.00 165.00"); // EXP +90.00 + ASG +75.00 (FEAT-061)
             assertThat(endings(d)).containsExactly("CLOSE 0 0 0.0", "EXPIRE 1 1 50.0", "ASSIGN 1 1 50.0",
                     "EXERCISE 0 0 0.0");
         }
@@ -955,7 +954,7 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== acceptance 9 (changes)
 
     @Test
-    @DisplayName("验收 9：删除 T5 的到期作废后重新请求：A 10 月 −120（2 笔），累计 80 / −40 / 195；D 计入 3、胜率 66.7、均盈 157.50；E 作废 0；F 已过期组 1 / 1 / 3,000，合计 12,500")
+    @DisplayName("验收 9：删除 T5 的到期作废后重新请求（FEAT-061）：A 10 月 −45（2 笔），累计 80 / 35 / 195；D 计入 5、胜率 80.0、均盈 78.75；E 作废 0；F 已过期组 1 / 1 / 3,000，合计 12,500")
     void ac9AfterDeletingExpiration() {
         scenarioS();
         stats("range=ALL");
@@ -965,27 +964,27 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
 
         JsonNode s = stats("range=ALL");
         assertThat(realizedMonths(s)).containsExactly(
-                "2026-09 1 80.00 80.00", "2026-10 2 -120.00 -40.00", "2026-11 2 235.00 195.00");
+                "2026-09 1 80.00 80.00", "2026-10 2 -45.00 35.00", "2026-11 2 160.00 195.00");
         assertThat(s.get("monthlyRealized").get("closedCount").asInt()).isEqualTo(5);
         assertThat(s.get("monthlyRealized").get("realizedPnlTotal").asText()).isEqualTo("195.00");
         assertMatchesPnlSummary(s, "");
         // B unchanged: EXP is not a premium trade
         assertThat(premiumMonths(s)).containsExactlyElementsOf(SCENARIO_S_PREMIUM_MONTHS);
         assertThat(symbols(s.get("bySymbol"))).containsExactly(
-                "IXQZ 4 315.00 | 3 80.00 | 1 235.00",
+                "IXQZ 4 315.00 | 3 215.00 | 1 100.00",
                 "QRTL 1 -120.00 | 1 -120.00 | 0 0.00");
 
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(3);
-        assertThat(d.get("excludedCount").asInt()).isEqualTo(2);
-        assertThat(d.get("winCount").asInt()).isEqualTo(2);
+        assertThat(d.get("includedCount").asInt()).isEqualTo(5);
+        assertThat(d.get("excludedCount").asInt()).isEqualTo(0);
+        assertThat(d.get("winCount").asInt()).isEqualTo(4);
         assertThat(d.get("lossCount").asInt()).isEqualTo(1);
-        assertThat(text(d.get("winRatePercent"))).isEqualTo("66.7");
-        assertThat(text(d.get("averageWin"))).isEqualTo("157.50");
+        assertThat(text(d.get("winRatePercent"))).isEqualTo("80.0");
+        assertThat(text(d.get("averageWin"))).isEqualTo("78.75");
         assertThat(text(d.get("averageLoss"))).isEqualTo("-120.00");
-        assertThat(text(d.get("winLossRatio"))).as("157.50 / 120.00 = 1.3125").isEqualTo("1.31");
+        assertThat(text(d.get("winLossRatio"))).as("78.75 / 120.00 = 0.65625").isEqualTo("0.66");
         assertThat(bins(s)).containsExactly(
-                "-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 1", "100 150 0", "150 200 0", "200 250 1");
+                "-150 -100 1", "-100 -50 0", "-50 0 0", "0 50 0", "50 100 3", "100 150 1");
 
         assertThat(endings(s)).containsExactly(
                 "CLOSE 3 2 60.0", "EXPIRE 0 0 0.0", "ASSIGN 2 2 40.0", "EXERCISE 0 0 0.0");
@@ -1024,15 +1023,15 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
 
         JsonNode s = stats("range=ALL");
         assertThat(realizedMonths(s)).containsExactly(
-                "2026-09 1 0.00 0.00", "2026-10 3 -30.00 -30.00", "2026-11 2 235.00 205.00");
+                "2026-09 1 0.00 0.00", "2026-10 3 45.00 45.00", "2026-11 2 160.00 205.00");
         assertThat(premiumMonths(s).get(0)).isEqualTo("2026-09 3 120.00 420.00 -300.00");
         JsonNode d = s.get("winLoss");
-        assertThat(d.get("includedCount").asInt()).isEqualTo(4);
-        assertThat(d.get("winCount").asInt()).isEqualTo(2);
+        assertThat(d.get("includedCount").asInt()).isEqualTo(6);
+        assertThat(d.get("winCount").asInt()).isEqualTo(4);
         assertThat(d.get("lossCount").asInt()).isEqualTo(1);
         assertThat(d.get("breakevenCount").asInt()).isEqualTo(1);
-        assertThat(text(d.get("winRatePercent"))).as("2 / 4, breakeven in denominator").isEqualTo("50.0");
-        assertThat(text(d.get("averageWin"))).isEqualTo("162.50");
+        assertThat(text(d.get("winRatePercent"))).as("4 / 6, breakeven in denominator").isEqualTo("66.7");
+        assertThat(text(d.get("averageWin"))).isEqualTo("81.25");
         // breakeven 0.00 falls into [0, width)
         assertThat(bins(s)).contains("0 50 1");
         assertMatchesPnlSummary(s, "");
@@ -1152,24 +1151,24 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         }
 
         @Test
-        @DisplayName("行权：EXR 期权行 0.00 进图 A 笔数，不进 D（未计入 EXERCISE 1）；E 行权 1 张 100.0")
+        @DisplayName("行权（FEAT-061 / Q330）：EXR 期权行 −50.00 进图 A，也进 D（负场，未计入 0）；E 行权 1 张 100.0")
         void exerciseExcludedFromWinLoss() {
             deposit("50000.00", "2026-08-03T10:00");
             open(null, "BTO", 1, "QRTL", "2026-11-20", "10", "CALL", "50.00", "2026-11-02T10:00");
             exercise("QRTL", "2026-11-20", "10", "CALL", 1, "2026-11-20", "0.00");
             JsonNode s = stats("range=ALL");
-            assertThat(realizedMonths(s)).containsExactly("2026-11 1 0.00 0.00");
+            assertThat(realizedMonths(s)).containsExactly("2026-11 1 -50.00 -50.00");
             JsonNode d = s.get("winLoss");
-            assertThat(d.get("includedCount").asInt()).isEqualTo(0);
-            assertThat(d.get("excludedCount").asInt()).isEqualTo(1);
-            assertThat(d.get("excluded").size()).isEqualTo(1);
-            assertThat(d.get("excluded").get(0).get("reason").asText()).isEqualTo("EXERCISE");
-            assertThat(d.get("excluded").get(0).get("count").asInt()).isEqualTo(1);
-            assertThat(d.get("winRatePercent").isNull()).isTrue();
-            assertThat(d.get("histogram").get("bins")).isEmpty();
+            assertThat(d.get("includedCount").asInt()).isEqualTo(1);
+            assertThat(d.get("excludedCount").asInt()).isEqualTo(0);
+            assertThat(d.get("excluded")).isEmpty();
+            assertThat(d.get("lossCount").asInt()).isEqualTo(1);
+            assertThat(text(d.get("winRatePercent"))).isEqualTo("0.0");
+            assertThat(text(d.get("largestLoss"))).isEqualTo("-50.00");
+            assertThat(bins(s)).containsExactly("-50 -40 1");
             assertThat(endings(s)).containsExactly("CLOSE 0 0 0.0", "EXPIRE 0 0 0.0", "ASSIGN 0 0 0.0",
                     "EXERCISE 1 1 100.0");
-            assertThat(symbols(s.get("bySymbol"))).containsExactly("QRTL 1 0.00 | 1 0.00 | 0 0.00");
+            assertThat(symbols(s.get("bySymbol"))).containsExactly("QRTL 1 -50.00 | 1 -50.00 | 0 0.00");
             assertThat(premiumMonths(s)).as("EXR not a premium trade").containsExactly("2026-11 1 0.00 50.00 -50.00");
         }
 

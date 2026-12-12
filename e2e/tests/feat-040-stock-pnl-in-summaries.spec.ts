@@ -655,8 +655,10 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(page.getByTestId('cash-summary-available')).toHaveText('19,529.35')
     await expectHome(page, '+141.51', '5', '+126.51', '3', '1', '2')
     await expect(page.getByTestId('dashboard-frozen-total')).toHaveText('0.00')
-    await expect(page.getByTestId('dashboard-expiring-count')).toHaveText('0')
-    await expect(page.getByTestId('dashboard-expired-count')).toHaveText('0')
+    // real clock: the IXQZ 2026-12-18 call counts as expiring once today is within 7 days of it (from 2026-12-11)
+    const daysTo1218 = (Date.parse('2026-12-18') - Date.parse(today())) / 86_400_000
+    await expect(page.getByTestId('dashboard-expiring-count')).toHaveText(daysTo1218 >= 0 && daysTo1218 <= 7 ? '1' : '0')
+    await expect(page.getByTestId('dashboard-expired-count')).toHaveText(daysTo1218 < 0 ? '1' : '0')
     // "本月" link still has no type
     expect(await page.getByTestId('dashboard-month-link').getAttribute('href')).not.toContain('type=')
 

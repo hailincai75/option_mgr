@@ -289,8 +289,8 @@ class StockLotSelectionControllerTest {
         assertThat(lots.get(1).get("type").asText()).isEqualTo("ASSIGN_BUY");
         assertThat(lots.get(1).get("tradeDate").isNull()).isTrue();
         assertThat(lots.get(1).get("tradedAtLocal").asText()).isEqualTo("2026-11-20T16:00:00");
-        assertThat(lots.get(1).get("remainingCost").asText()).isEqualTo("1764.00");
-        assertThat(lots.get(1).get("costPerShare").asText()).isEqualTo("5.8800");
+        assertThat(lots.get(1).get("remainingCost").asText()).isEqualTo("1800.00");
+        assertThat(lots.get(1).get("costPerShare").asText()).isEqualTo("6.0000");
         assertThat(lots.get(1).get("fifoDefault").asBoolean()).isFalse();
 
         // before the assignment time only T1 exists
@@ -318,19 +318,19 @@ class StockLotSelectionControllerTest {
         JsonNode r = send(post(STOCKS), sell(0, "700.00", "2026-11-24T10:00", a1, 100), 201);
         assertThat(r.get("shares").asInt()).isEqualTo(100);
         assertThat(r.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(soldLots(r.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 588.00");
-        assertThat(r.get("soldCost").asText()).isEqualTo("588.00");
-        assertThat(r.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(soldLots(r.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 600.00");
+        assertThat(r.get("soldCost").asText()).isEqualTo("600.00");
+        assertThat(r.get("realizedPnl").asText()).isEqualTo("100.00");
         assertSummary("8981.00", "0.00", "8981.00");
-        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1176.00");
+        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1200.00");
 
         // AC 10: list, closed trades (also ALL)
         JsonNode row = getJson(STOCKS).get("items").get(0);
         assertThat(row.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(soldLots(row.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 588.00");
+        assertThat(soldLots(row.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 600.00");
         JsonNode closed = getJson("/api/closed-trades?type=STOCK").get("items").get(0);
         assertThat(closed.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(closed.get("soldLots").get(0).get("netAmount").asText()).isEqualTo("-588.00");
+        assertThat(closed.get("soldLots").get(0).get("netAmount").asText()).isEqualTo("-600.00");
         account = "ALL";
         assertThat(getJson("/api/closed-trades?type=STOCK").get("items").get(0).get("lotMode").asText())
                 .isEqualTo("SPECIFIED");
@@ -344,7 +344,7 @@ class StockLotSelectionControllerTest {
         assertThat(r.get("lotMode").asText()).isEqualTo("FIFO");
         assertThat(soldLots(r.get("soldLots"))).containsExactly(t1 + " TRANSFER_IN 100 1438.00");
         assertThat(r.get("realizedPnl").asText()).isEqualTo("-738.00");
-        assertThat(openLots()).containsExactly(t1 + " 200 2876.00", a1 + " 300 1764.00");
+        assertThat(openLots()).containsExactly(t1 + " 200 2876.00", a1 + " 300 1800.00");
         // a buy has no lot mode
         assertThat(getJson(STOCKS + "/" + t1).get("lotMode").isNull()).isTrue();
     }
@@ -358,12 +358,12 @@ class StockLotSelectionControllerTest {
         lots(body, a1, 300);
         JsonNode r = send(post(TRADES + "/assignments"), body, 201);
         JsonNode a = r.get("assignment");
-        assertThat(a.get("proceeds").asText()).isEqualTo("2145.00");
-        assertThat(a.get("soldCost").asText()).isEqualTo("1764.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("381.00");
+        assertThat(a.get("proceeds").asText()).isEqualTo("2100.00");
+        assertThat(a.get("soldCost").asText()).isEqualTo("1800.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("300.00");
         assertThat(a.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(soldLots(a.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 300 1764.00");
-        assertThat(r.get("realizedPnl").asText()).isEqualTo("0.00");
+        assertThat(soldLots(a.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 300 1800.00");
+        assertThat(r.get("realizedPnl").asText()).isEqualTo("45.00"); // FEAT-061 Q329
         assertSummary("10381.00", "0.00", "10381.00");
         assertThat(openLots()).containsExactly(t1 + " 300 4314.00");
         JsonNode sale = getJson(STOCKS + "/" + a.get("stockTradeId").asLong());
@@ -386,8 +386,8 @@ class StockLotSelectionControllerTest {
                 .get("assignment");
         assertThat(a.get("lotMode").asText()).isEqualTo("FIFO");
         assertThat(soldLots(a.get("soldLots"))).containsExactly(t1 + " TRANSFER_IN 300 4314.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-2169.00");
-        assertThat(openLots()).containsExactly(a1 + " 300 1764.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-2214.00");
+        assertThat(openLots()).containsExactly(a1 + " 300 1800.00");
     }
 
     @Test
@@ -397,12 +397,12 @@ class StockLotSelectionControllerTest {
         ObjectNode body = exerciseBody("8", "PUT", "2026-12-18", 1, "2026-11-25");
         lots(body, a1, 100);
         JsonNode e = send(post(TRADES + "/exercises"), body, 201).get("exercise");
-        assertThat(e.get("proceeds").asText()).isEqualTo("740.00");
-        assertThat(e.get("soldCost").asText()).isEqualTo("588.00");
-        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("152.00");
+        assertThat(e.get("proceeds").asText()).isEqualTo("800.00");
+        assertThat(e.get("soldCost").asText()).isEqualTo("600.00");
+        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("200.00");
         assertThat(e.get("lotMode").asText()).isEqualTo("SPECIFIED");
         assertSummary("9021.00", "0.00", "9021.00");
-        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1176.00");
+        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1200.00");
     }
 
     @Test
@@ -476,8 +476,8 @@ class StockLotSelectionControllerTest {
         // a FIFO back-filled sale takes T1 first: allowed
         stock("TRANSFER_IN", 100, "1000.00", "2026-11-01");
         JsonNode sale = getJson(STOCKS + "/" + s);
-        assertThat(soldLots(sale.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 588.00");
-        assertThat(sale.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(soldLots(sale.get("soldLots"))).containsExactly(a1 + " ASSIGN_BUY 100 600.00");
+        assertThat(sale.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(sale.get("lotMode").asText()).isEqualTo("SPECIFIED");
     }
 
@@ -502,9 +502,9 @@ class StockLotSelectionControllerTest {
         edit.put("tradedAtLocal", "2026-11-24T10:00");
         JsonNode r = send(put(STOCKS + "/" + s), edit, 200);
         assertThat(r.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(r.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(r.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(r.get("hasAuditLog").asBoolean()).isTrue();
-        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1176.00");
+        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 200 1200.00");
         assertSummary("8981.00", "0.00", "8981.00");
         JsonNode audit = getJson("/api/audit-log?objectType=STOCK_TRADE").get("items").get(0);
         assertThat(audit.get("operation").asText()).isEqualTo("UPDATE");
@@ -580,6 +580,6 @@ class StockLotSelectionControllerTest {
         assertThat(deleted.get("before").get("lotMode").asText()).isEqualTo("SPECIFIED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_sell_lot", Integer.class)).isZero();
         call(delete(STOCKS + "/" + buy), 204);
-        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 300 1764.00");
+        assertThat(openLots()).containsExactly(t1 + " 300 4314.00", a1 + " 300 1800.00");
     }
 }

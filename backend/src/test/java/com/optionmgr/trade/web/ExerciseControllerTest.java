@@ -363,7 +363,7 @@ class ExerciseControllerTest {
         assertThat(r.get("netAmount").asText()).isEqualTo("0.00");
         assertThat(r.get("cashChange").asText()).isEqualTo("-9000.00");
         assertThat(r.get("frozenChange").asText()).isEqualTo("0.00");
-        assertThat(r.get("realizedPnl").asText()).isEqualTo("0.00");
+        assertThat(r.get("realizedPnl").asText()).isEqualTo("-460.00"); // FEAT-061 Q329
         assertThat(r.get("hasAuditLog").asBoolean()).isFalse();
         assertThat(r.get("assignment").isNull()).isTrue();
         assertThat(rows(r.get("coveredLots"), "tradeId", "action", "netAmount"))
@@ -374,8 +374,8 @@ class ExerciseControllerTest {
         assertThat(e.get("premium").asText()).isEqualTo("460.00");
         assertThat(e.get("shares").asInt()).isEqualTo(300);
         assertThat(e.get("purchaseAmount").asText()).isEqualTo("9000.00");
-        assertThat(e.get("stockCost").asText()).isEqualTo("9460.00");
-        assertThat(e.get("stockCostPerShare").asText()).isEqualTo("31.5333");
+        assertThat(e.get("stockCost").asText()).isEqualTo("9000.00");
+        assertThat(e.get("stockCostPerShare").asText()).isEqualTo("30.0000");
         assertThat(e.get("saleAmount").isNull()).isTrue();
         assertThat(e.get("soldLots").isNull()).isTrue();
         long exerciseId = r.get("id").asLong();
@@ -385,13 +385,13 @@ class ExerciseControllerTest {
         assertThat(position(QRTV_C)).isNull();
         JsonNode sp = stockPosition("QRTV");
         assertThat(sp.get("shares").asLong()).isEqualTo(300);
-        assertThat(sp.get("totalCost").asText()).isEqualTo("9460.00");
+        assertThat(sp.get("totalCost").asText()).isEqualTo("9000.00");
         assertThat(sp.get("lots").get(0).get("type").asText()).isEqualTo("EXERCISE_BUY");
 
         JsonNode st = getJson(STOCKS + "/" + stockId);
         assertThat(st.get("type").asText()).isEqualTo("EXERCISE_BUY");
-        assertThat(st.get("amount").asText()).isEqualTo("9460.00");
-        assertThat(st.get("pricePerShare").asText()).isEqualTo("31.5333");
+        assertThat(st.get("amount").asText()).isEqualTo("9000.00");
+        assertThat(st.get("pricePerShare").asText()).isEqualTo("30.0000");
         assertThat(st.get("exerciseTradeId").asLong()).isEqualTo(exerciseId);
         assertThat(st.get("assignmentTradeId").isNull()).isTrue();
         assertThat(st.get("editable").asBoolean()).isFalse();
@@ -403,9 +403,9 @@ class ExerciseControllerTest {
         JsonNode row = c.get("items").get(0);
         assertThat(List.of(row.get("action").asText(), row.get("closedDirection").asText(),
                 row.get("openingNetTotal").asText(), row.get("realizedPnl").asText()))
-                .containsExactly("EXR", "LONG", "-460.00", "0.00");
+                .containsExactly("EXR", "LONG", "-460.00", "-460.00");
         assertThat(json.writeValueAsString(row.get("exercise")))
-                .isEqualTo("{\"shares\":300,\"stockCost\":\"9460.00\",\"proceeds\":null,\"stockTradeId\":" + stockId + "}");
+                .isEqualTo("{\"shares\":300,\"stockCost\":\"9000.00\",\"proceeds\":null,\"stockTradeId\":" + stockId + "}");
         assertThat(row.get("assignment").isNull()).isTrue();
         assertThat(getJson("/api/closed-trades?action=EXR").get("totalItems").asInt()).isEqualTo(1);
         assertThat(getJson(TRADES + "?action=EXR").get("totalItems").asInt()).isEqualTo(1);
@@ -428,9 +428,9 @@ class ExerciseControllerTest {
         JsonNode e = r.get("exercise");
         assertThat(e.get("premium").asText()).isEqualTo("120.00");
         assertThat(e.get("saleAmount").asText()).isEqualTo("4500.00");
-        assertThat(e.get("proceeds").asText()).isEqualTo("4380.00");
+        assertThat(e.get("proceeds").asText()).isEqualTo("4500.00");
         assertThat(e.get("soldCost").asText()).isEqualTo("4000.00");
-        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("380.00");
+        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("500.00");
         assertThat(e.get("purchaseAmount").isNull()).isTrue();
         assertThat(rows(e.get("soldLots"), "tradeId", "type", "shares", "cost"))
                 .containsExactly(t1 + " BUY 100 4000.00");
@@ -442,19 +442,19 @@ class ExerciseControllerTest {
         JsonNode c = closed();
         assertThat(c.get("totalItems").asInt()).isEqualTo(2);
         assertThat(rows(c.get("items"), "type", "action", "realizedPnl"))
-                .containsExactly("STOCK EXERCISE_SELL 380.00", "OPTION EXR 0.00");
+                .containsExactly("STOCK EXERCISE_SELL 500.00", "OPTION EXR -120.00");
         JsonNode stockRow = c.get("items").get(0);
         assertThat(stockRow.get("exerciseTradeId").asLong()).isEqualTo(r.get("id").asLong());
-        assertThat(stockRow.get("closeNetAmount").asText()).isEqualTo("4380.00");
+        assertThat(stockRow.get("closeNetAmount").asText()).isEqualTo("4500.00");
         assertThat(json.writeValueAsString(c.get("items").get(1).get("exercise")))
-                .isEqualTo("{\"shares\":100,\"stockCost\":null,\"proceeds\":\"4380.00\",\"stockTradeId\":" + stockId + "}");
+                .isEqualTo("{\"shares\":100,\"stockCost\":null,\"proceeds\":\"4500.00\",\"stockTradeId\":" + stockId + "}");
         assertThat(c.get("filteredRealizedPnlTotal").asText()).isEqualTo("380.00");
         JsonNode d = getJson("/api/dashboard").get("realizedPnl");
         assertThat(List.of(d.get("closedCount").asInt(), d.get("total").asText())).containsExactly(2, "380.00");
 
         JsonNode st = getJson(STOCKS + "/" + stockId);
         assertThat(List.of(st.get("type").asText(), st.get("amount").asText(), st.get("soldCost").asText(),
-                st.get("realizedPnl").asText())).containsExactly("EXERCISE_SELL", "4380.00", "4000.00", "380.00");
+                st.get("realizedPnl").asText())).containsExactly("EXERCISE_SELL", "4500.00", "4000.00", "500.00");
         assertThat(getJson("/api/cash/ledger?size=100").get("items").get(0).get("description").asText())
                 .isEqualTo("行权 1 张 XYZ 2026-11-20 45 P，卖出 100 股 XYZ");
     }
@@ -480,7 +480,7 @@ class ExerciseControllerTest {
         JsonNode e = r.get("exercise");
         assertThat(List.of(e.get("exerciseFee").asText(), e.get("premium").asText(), e.get("purchaseAmount").asText(),
                 e.get("stockCost").asText(), e.get("stockCostPerShare").asText()))
-                .containsExactly("5.00", "300.00", "6000.00", "6305.00", "31.5250");
+                .containsExactly("5.00", "300.00", "6000.00", "6005.00", "30.0250");
         assertSummary("5505.00", "0.00", "5505.00");
         assertThat(position(QRTV_C).get("contracts").asInt()).isEqualTo(1);
 
@@ -544,7 +544,20 @@ class ExerciseControllerTest {
         send(post(TRADES + "/closes"), btc, 201);
         JsonNode e = exercise(xyzPut()).get("exercise");
         assertThat(List.of(e.get("proceeds").asText(), e.get("stockRealizedPnl").asText()))
-                .containsExactly("4380.00", "380.00");
+                .containsExactly("4500.00", "500.00");
+    }
+
+    /** FEAT-061: proceeds = strike amount − fee (premium not included); a fee that eats them is rejected. */
+    @Test
+    void feat061_exerciseFeeThatLeavesNoProceedsIsRejected() throws Exception {
+        scenarioE();
+        exerciseRejected(exerciseBody("XYZ", "2026-11-20", "45", "PUT", 1, "2026-11-20", "4600.00"),
+                "EXERCISE_PROCEEDS_NOT_POSITIVE", "行权后股票卖出实收将为 −100.00，请检查行权费");
+        assertSummary("11510.00", "0.00", "11510.00");
+        JsonNode e = exercise(exerciseBody("XYZ", "2026-11-20", "45", "PUT", 1, "2026-11-20", "10.00"))
+                .get("exercise");
+        assertThat(List.of(e.get("proceeds").asText(), e.get("soldCost").asText(), e.get("stockRealizedPnl").asText()))
+                .containsExactly("4490.00", "4000.00", "490.00");
     }
 
     @Test
@@ -588,7 +601,7 @@ class ExerciseControllerTest {
         assertThat(a.get("before").get("action").asText()).isEqualTo("EXR");
         assertThat(a.get("before").get("exerciseDate").asText()).isEqualTo("2026-11-20");
         assertThat(a.get("before").get("premium").asText()).isEqualTo("460.00");
-        assertThat(a.get("before").get("stockCost").asText()).isEqualTo("9460.00");
+        assertThat(a.get("before").get("stockCost").asText()).isEqualTo("9000.00");
 
         JsonNode again = exercise(qrtv(3, "2026-11-20", null));
         assertThat(again.get("hasAuditLog").asBoolean()).isFalse();
@@ -620,7 +633,7 @@ class ExerciseControllerTest {
     // ---------------------------------------------------------------- AC 8
 
     @Test
-    void ac8_replayAfterOpeningEdits() throws Exception {
+    void ac8_openingEditsChangeTheOptionPnlButNotTheStockAmounts() throws Exception {
         scenarioE();
         long callId = exercise(qrtv(3, "2026-11-20", null)).get("id").asLong();
         long putId = exercise(xyzPut()).get("id").asLong();
@@ -630,21 +643,21 @@ class ExerciseControllerTest {
         edit.put("netAmount", "170.00");
         edit.put("tradedAtLocal", "2026-11-05T10:00");
         send(put(TRADES + "/" + l2), edit, 200);
-        assertThat(getJson(TRADES + "/" + callId).get("exercise").get("stockCost").asText()).isEqualTo("9470.00");
-        assertThat(stockPosition("QRTV").get("totalCost").asText()).isEqualTo("9470.00");
+        assertThat(getJson(TRADES + "/" + callId).get("exercise").get("stockCost").asText()).isEqualTo("9000.00");
+        assertThat(stockPosition("QRTV").get("totalCost").asText()).isEqualTo("9000.00");
         JsonNode audit = getJson("/api/audit-log?size=100").get("items").get(0);
-        assertThat(rows(audit.get("sideEffects"), "action", "field", "text"))
-                .containsExactly("EXR stockCost 行权 #" + callId + " 股票成本 9,460.00 → 9,470.00");
+        assertThat(getJson(TRADES + "/" + callId).get("realizedPnl").asText()).isEqualTo("-470.00"); // FEAT-061
+        assertThat(audit.get("sideEffects")).isEmpty();
 
         edit.put("netAmount", "130.00");
         edit.put("tradedAtLocal", "2026-11-05T11:00");
         send(put(TRADES + "/" + l3), edit, 200);
         JsonNode e = getJson(TRADES + "/" + putId).get("exercise");
         assertThat(List.of(e.get("proceeds").asText(), e.get("stockRealizedPnl").asText()))
-                .containsExactly("4370.00", "370.00");
+                .containsExactly("4500.00", "500.00");
+        assertThat(getJson(TRADES + "/" + putId).get("realizedPnl").asText()).isEqualTo("-130.00");
         audit = getJson("/api/audit-log?size=100").get("items").get(0);
-        assertThat(rows(audit.get("sideEffects"), "field", "text"))
-                .containsExactly("proceeds 行权 #" + putId + " 股票卖出实收 4,380.00 → 4,370.00");
+        assertThat(audit.get("sideEffects")).isEmpty();
         assertSummary("6990.00", "0.00", "6990.00");
 
         rejected(delete(TRADES + "/" + l2), null, "CLOSE_EXCEEDS_POSITION",
@@ -669,7 +682,7 @@ class ExerciseControllerTest {
         JsonNode c = exercise(exerciseBody("QFZ", "2026-11-20", "12.345", "CALL", 1, "2026-11-20", null))
                 .get("exercise");
         assertThat(List.of(c.get("purchaseAmount").asText(), c.get("stockCost").asText()))
-                .containsExactly("12.35", "12.85");
+                .containsExactly("12.35", "12.35");
         assertSummary("86.75", "0.00", "86.75");
         assertThat(getJson("/api/cash/ledger?size=100").get("items").get(0).get("description").asText())
                 .isEqualTo("行权 1 张 QFZ 2026-11-20 12.345 C（multiplier 1），买入 1 股 QFZ");
@@ -677,7 +690,7 @@ class ExerciseControllerTest {
         JsonNode p = exercise(exerciseBody("QFZ", "2026-11-20", "12.345", "PUT", 1, "2026-11-20", null))
                 .get("exercise");
         assertThat(List.of(p.get("saleAmount").asText(), p.get("proceeds").asText(), p.get("soldCost").asText(),
-                p.get("stockRealizedPnl").asText())).containsExactly("12.34", "11.94", "10.00", "1.94");
+                p.get("stockRealizedPnl").asText())).containsExactly("12.34", "12.34", "10.00", "2.34");
         assertThat(rows(p.get("soldLots"), "type", "tradeDate", "shares", "cost"))
                 .containsExactly("TRANSFER_IN 2026-11-02 1 10.00");
         assertSummary("99.09", "0.00", "99.09");
@@ -722,11 +735,11 @@ class ExerciseControllerTest {
         assertThat(rows(err.get("details"), "field", "message")).containsExactly("type 行权卖出由行权生成，不能直接录入");
         assertThat(getJson(STOCKS + "?type=EXERCISE_SELL").get("totalItems").asInt()).isZero();
         err = call(get(URI.create(TRADES + "?action=XXX")), 400);
-        assertThat(err.get("details").get(0).get("message").asText()).isEqualTo("方向只能是 BTO、STO、BTC、STC、EXP、ASG、EXR");
+        assertThat(err.get("details").get(0).get("message").asText()).isEqualTo("方向只能是 BTO、STO、BTC、STC、EXP、ASG、EXR、SPLIT_REMOVE、SPLIT_OPEN");
         err = call(get(URI.create("/api/closed-trades?action=XXX")), 400);
         assertThat(err.get("details").get(0).get("message").asText()).isEqualTo("方向只能是 BTC、STC、EXP、ASG、EXR");
         err = call(get(URI.create(STOCKS + "?type=XXX")), 400);
         assertThat(err.get("details").get(0).get("message").asText())
-                .isEqualTo("类型只能是 BUY、SELL、TRANSFER_IN、ASSIGN_BUY、ASSIGN_SELL、EXERCISE_BUY、EXERCISE_SELL");
+                .isEqualTo("类型只能是 BUY、SELL、TRANSFER_IN、ASSIGN_BUY、ASSIGN_SELL、EXERCISE_BUY、EXERCISE_SELL、SPLIT、FRACTION_CASH");
     }
 }

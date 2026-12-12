@@ -65,7 +65,7 @@ public class StockTradeService {
 
     /** Ledger source types of stock records (they share the stock_trade id space). */
     public static final Set<CashSourceType> STOCK_SOURCE_TYPES = Set.of(CashSourceType.STOCK_BUY,
-            CashSourceType.STOCK_SELL);
+            CashSourceType.STOCK_SELL, CashSourceType.STOCK_FRACTION_CASH);
 
     /** Newest first, same instant: later entered first; FEAT-046 (Q229): then account id (ids are global). */
     static final Sort LIST_ORDER = Sort.by(Sort.Order.desc("tradedAt"), Sort.Order.desc("id"), Sort.Order.asc("accountId"));
@@ -75,11 +75,16 @@ public class StockTradeService {
     private final OptionTradeRepository optionTrades;
     private final CoverageService coverage;
     private final StockSellLotStore sellLots;
+    private final StockSplitGuard splitGuard;
+    private final com.optionmgr.trade.service.SplitOptionService splitOptions;
     private final Clock clock;
 
     public StockTradeService(StockTradeRepository trades, CashLedgerService ledger,
                              OptionTradeRepository optionTrades, CoverageService coverage,
-                             StockSellLotStore sellLots, Clock clock) {
+                             StockSellLotStore sellLots, StockSplitGuard splitGuard,
+                             com.optionmgr.trade.service.SplitOptionService splitOptions, Clock clock) {
+        this.splitOptions = splitOptions;
+        this.splitGuard = splitGuard;
         this.coverage = coverage;
         this.trades = trades;
         this.ledger = ledger;
@@ -125,9 +130,33 @@ public class StockTradeService {
      * A record with what is derived on read.
      *
      * @param ledgerEntryId its cash ledger entry (BUY / SELL), null for TRANSFER_IN
-     * @param sale          FIFO match of a SELL under the current history; empty otherwise
+     * @param sale          FIFO match of a SELL under the current history; FEAT-028: for a FRACTION_CASH its
+     *                      fractional share's cost and realized P&amp;L (no lots); empty otherwise
+     * @param split         FEAT-028: a SPLIT's outcome, or the outcome of a FRACTION_CASH's split
+     * @param fractionCash  FEAT-028: a SPLIT's FRACTION_CASH record (settled), else null
      */
-    public record StockTradeView(StockTradeEntity trade, Long ledgerEntryId, Optional<SaleMatch> sale) {
+    public record StockTradeView(StockTradeEntity trade, Long ledgerEntryId, Optional<SaleMatch> sale,
+                                 Optional<com.optionmgr.stock.domain.SplitOutcome> split,
+                                 StockTradeEntity fractionCash,
+                                 List<com.optionmgr.trade.domain.SplitOption> options) {
+
+        public StockTradeView {
+            options = options == null ? List.of() : List.copyOf(options);
+        }
+
+        public StockTradeView(StockTradeEntity trade, Long ledgerEntryId, Optional<SaleMatch> sale,
+                              Optional<com.optionmgr.stock.domain.SplitOutcome> split, StockTradeEntity fractionCash) {
+            this(trade, ledgerEntryId, sale, split, fractionCash, List.of());
+        }
+
+        public StockTradeView(StockTradeEntity trade, Long ledgerEntryId, Optional<SaleMatch> sale) {
+            this(trade, ledgerEntryId, sale, Optional.empty(), null);
+        }
+
+        /** FEAT-028: the fractional share of a SPLIT / FRACTION_CASH (empty without one). */
+        public Optional<com.optionmgr.stock.domain.SplitOutcome.Fraction> fraction() {
+            return split.flatMap(com.optionmgr.stock.domain.SplitOutcome::fraction);
+        }
 
         public BigDecimal cashChange() {
             return trade.getType().cashChange(trade.getAmount());
@@ -144,6 +173,7 @@ public class StockTradeService {
         String note = blankToNull(cmd.note());
 
         ledger.lockAccount(accountId);
+        splitGuard.checkStockLock(accountId, cmd.symbol(), tradedAt); // FEAT-028 R7
         StockRecord pending = new StockRecord(StockRecord.NOT_YET_ENTERED, cmd.type(), tradedAt, cmd.shares(), amount,
                 note, cmd.selectedLots(), cmd.selectedLots() == null ? LotMode.FIFO : LotMode.SPECIFIED);
         SaleMatch match = null;
@@ -186,7 +216,7 @@ public class StockTradeService {
             sellLots.replace(accountId, saved.getId(), match.mode(), match.takes()); // FEAT-054 (Q296 A)
         }
         coverage.includeLegacy(accountId, cmd.symbol()); // FEAT-039 Q101: more shares may cover legacy lots
-        return new StockTradeView(saved, ledgerEntryId, saleOf(accountId, saved));
+        return views(accountId, List.of(saved)).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -228,22 +258,37 @@ public class StockTradeService {
         Map<Long, CashLedgerEntryEntity> entries = ledger.findBySources(accountId, STOCK_SOURCE_TYPES,
                 page.stream().map(StockTradeEntity::getId).toList());
         Map<String, StockReplay.History> histories = new HashMap<>();
-        for (String symbol : page.stream().filter(t -> t.getType().isSale())
+        for (String symbol : page.stream().filter(t -> t.getType().isSale() || t.getType().isFromSplit())
                 .map(StockTradeEntity::getSymbol).collect(Collectors.toSet())) {
             histories.put(symbol, StockReplay.replay(records(accountId, symbol)));
         }
-        return page.stream().map(t -> new StockTradeView(t,
-                Optional.ofNullable(entries.get(t.getId())).map(CashLedgerEntryEntity::getId).orElse(null),
-                t.getType().isSale()
-                        ? histories.get(t.getSymbol()).step(t.getId()).flatMap(StockReplay.Step::sale)
-                        : Optional.empty())).toList();
-    }
-
-    private Optional<SaleMatch> saleOf(long accountId, StockTradeEntity t) {
-        if (!t.getType().isSale()) {
-            return Optional.empty();
+        // FEAT-028: the settled cash of the splits on the page
+        Map<Long, StockTradeEntity> cashBySplit = new HashMap<>();
+        List<Long> splitIds = page.stream().filter(t -> t.getType() == StockTradeType.SPLIT)
+                .map(StockTradeEntity::getId).toList();
+        Map<Long, List<com.optionmgr.trade.domain.SplitOption>> optionsBySplit = new HashMap<>();
+        if (!splitIds.isEmpty()) {
+            trades.findBySplitTradeIdIn(splitIds).forEach(c -> cashBySplit.put(c.getSplitTradeId(), c));
+            optionsBySplit.putAll(splitOptions.saved(splitIds)); // FEAT-062
         }
-        return StockReplay.replay(records(accountId, t.getSymbol())).step(t.getId()).flatMap(StockReplay.Step::sale);
+        return page.stream().map(t -> {
+            Long entryId = Optional.ofNullable(entries.get(t.getId())).map(CashLedgerEntryEntity::getId).orElse(null);
+            if (t.getType() == StockTradeType.SPLIT) {
+                return new StockTradeView(t, entryId, Optional.empty(),
+                        histories.get(t.getSymbol()).step(t.getId()).flatMap(StockReplay.Step::split),
+                        cashBySplit.get(t.getId()), optionsBySplit.get(t.getId()));
+            }
+            if (t.getType() == StockTradeType.FRACTION_CASH) {
+                Optional<com.optionmgr.stock.domain.SplitOutcome> split = histories.get(t.getSymbol())
+                        .step(t.getSplitTradeId()).flatMap(StockReplay.Step::split);
+                Optional<SaleMatch> sale = split.flatMap(com.optionmgr.stock.domain.SplitOutcome::fraction)
+                        .map(f -> new SaleMatch(List.of(), f.cost(), Money.of(t.getAmount()).subtract(f.cost())));
+                return new StockTradeView(t, entryId, sale, split, null);
+            }
+            return new StockTradeView(t, entryId, t.getType().isSale()
+                    ? histories.get(t.getSymbol()).step(t.getId()).flatMap(StockReplay.Step::sale)
+                    : Optional.empty());
+        }).toList();
     }
 
     /** The account's records of a symbol as replay input. */

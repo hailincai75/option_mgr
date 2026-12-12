@@ -1,13 +1,18 @@
-import { Button, Table, Typography } from 'antd'
+import { Button, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { HTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { StockPosition, StockPositionLot, UnderlyingQuote } from '../../api/types'
-import { EMPTY_VALUE, formatInteger, formatMoney } from '../../utils/format'
+import type {
+  StockPendingFraction,
+  StockPosition,
+  StockPositionLot,
+  UnderlyingQuote,
+} from '../../api/types'
+import { EMPTY_VALUE, formatFractionalShares, formatInteger, formatMoney } from '../../utils/format'
 import { QuoteTimeCell, UnderlyingPriceCell } from '../quote/QuoteCells'
 import { quotePriceText } from '../quote/quoteLabels'
 import { MarketValueCell, UnrealizedPnlCell } from '../unrealized/UnrealizedCells'
-import { stockTimeText, stockTypeLabel } from './stockLabels'
+import { splitAdjustmentText, stockTimeText, stockTypeLabel } from './stockLabels'
 import { stocksUrlForSymbol } from './stockListFilters'
 import { AccountNameCell } from '../account/AccountNameCell'
 import { rowAccountKey } from '../account/rowAccountKey'
@@ -19,9 +24,27 @@ const lotColumns = (quote: UnderlyingQuote | undefined): ColumnsType<StockPositi
     title: '来源',
     key: 'source',
     render: (_value: unknown, lot) => (
-      <span data-testid="stock-lot-source" style={{ whiteSpace: 'nowrap' }}>
-        {stockTypeLabel(lot.type)} #{lot.tradeId}
-      </span>
+      <Space size={4} style={{ whiteSpace: 'nowrap' }}>
+        <span data-testid="stock-lot-source">
+          {stockTypeLabel(lot.type)} #{lot.tradeId}
+        </span>
+        {/* FEAT-028: one tag per split this lot went through ("合股 8 : 1"). */}
+        {(lot.splitAdjustments ?? []).map((adjustment) => {
+          const detail = splitAdjustmentText(adjustment)
+          return (
+            <Tooltip key={adjustment.splitTradeId} title={detail}>
+              <Tag
+                color="cyan"
+                style={{ marginInlineEnd: 0 }}
+                data-testid="stock-lot-split-tag"
+                data-detail={detail}
+              >
+                {adjustment.ratioLabel}
+              </Tag>
+            </Tooltip>
+          )
+        })}
+      </Space>
     ),
   },
   {
@@ -142,6 +165,112 @@ function StockLotTable({ lots, quote }: StockLotTableProps) {
   )
 }
 
+const pendingFractionColumns = (
+  onSettle: ((fraction: StockPendingFraction) => void) | undefined,
+): ColumnsType<StockPendingFraction> => [
+  {
+    title: '零股（待现金入账）',
+    key: 'label',
+    render: (_value: unknown, fraction) => (
+      <span data-testid="stock-fraction-label" style={{ whiteSpace: 'nowrap' }}>
+        零股（待现金入账）{fraction.ratioLabel}
+      </span>
+    ),
+  },
+  {
+    title: '股数',
+    key: 'shares',
+    align: 'right',
+    render: (_value: unknown, fraction) => (
+      <span data-testid="stock-fraction-shares" style={NUMERIC}>
+        {formatFractionalShares(fraction.fractionalShares)}
+      </span>
+    ),
+  },
+  {
+    title: '成本',
+    key: 'cost',
+    align: 'right',
+    render: (_value: unknown, fraction) => (
+      <span data-testid="stock-fraction-cost" style={NUMERIC}>
+        {formatMoney(fraction.cost)}
+      </span>
+    ),
+  },
+  {
+    title: '来源批次',
+    key: 'sourceLot',
+    render: (_value: unknown, fraction) => (
+      <span data-testid="stock-fraction-source" style={{ whiteSpace: 'nowrap' }}>
+        {stockTypeLabel(fraction.sourceLot.type)} #{fraction.sourceLot.tradeId}（
+        {stockTimeText(fraction.sourceLot)}）
+      </span>
+    ),
+  },
+  {
+    title: '生效日',
+    key: 'effectiveDate',
+    render: (_value: unknown, fraction) => (
+      <span data-testid="stock-fraction-effective-date" style={{ whiteSpace: 'nowrap' }}>
+        {fraction.effectiveDate}
+      </span>
+    ),
+  },
+  ...(onSettle === undefined
+    ? []
+    : [
+        {
+          title: '操作',
+          key: 'actions',
+          render: (_value: unknown, fraction: StockPendingFraction) => (
+            <Button
+              size="small"
+              onClick={() => {
+                onSettle(fraction)
+              }}
+              data-testid="stock-fraction-settle"
+            >
+              零股入账
+            </Button>
+          ),
+        },
+      ]),
+]
+
+interface PositionLotsProps {
+  position: StockPosition
+  /** FEAT-028: 零股入账; undefined in 全部账户 mode (read-only). */
+  onSettle: ((fraction: StockPendingFraction) => void) | undefined
+}
+
+/** Expanded row: the FIFO lots, then (FEAT-028) the pending fractional shares, if any. */
+function PositionLots({ position, onSettle }: PositionLotsProps) {
+  const fractions = position.pendingFractions ?? []
+  return (
+    <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+      {(position.lots.length > 0 || fractions.length === 0) && (
+        <StockLotTable lots={position.lots} quote={position.quote} />
+      )}
+      {fractions.length > 0 && (
+        <Table<StockPendingFraction>
+          rowKey="splitTradeId"
+          size="small"
+          columns={pendingFractionColumns(onSettle)}
+          dataSource={fractions}
+          pagination={false}
+          onRow={(fraction) =>
+            ({
+              'data-testid': 'stock-fraction-row',
+              'data-split-trade-id': fraction.splitTradeId,
+            }) as HTMLAttributes<HTMLElement>
+          }
+          data-testid="stock-position-fractions"
+        />
+      )}
+    </Space>
+  )
+}
+
 interface StockPositionTableProps {
   positions: StockPosition[]
   loading: boolean
@@ -150,6 +279,10 @@ interface StockPositionTableProps {
   onSell: (position: StockPosition) => void
   /** FEAT-035: 全部账户 mode — adds the 账户 first column and drops the 操作 (卖出) column. */
   allAccounts?: boolean
+  /** FEAT-028 "拆股 / 合股": opens the split dialog for the row's symbol. */
+  onSplit?: (position: StockPosition) => void
+  /** FEAT-028 "零股入账" of one pending fraction (expanded row). */
+  onSettleFraction?: (position: StockPosition, fraction: StockPendingFraction) => void
 }
 
 /** Stock positions in backend order (symbol ascending); rows expand to their FIFO lots. */
@@ -159,6 +292,8 @@ export function StockPositionTable({
   empty,
   onSell,
   allAccounts = false,
+  onSplit,
+  onSettleFraction,
 }: StockPositionTableProps) {
   const allColumns: ColumnsType<StockPosition> = [
     // FEAT-035 (Q214): 账户 first column, only in 全部账户 mode.
@@ -191,9 +326,21 @@ export function StockPositionTable({
       key: 'shares',
       align: 'right',
       render: (_value: unknown, position) => (
-        <span data-testid="stock-position-shares" style={NUMERIC}>
-          {formatInteger(position.shares)}
-        </span>
+        <>
+          <span data-testid="stock-position-shares" style={NUMERIC}>
+            {formatInteger(position.shares)}
+          </span>
+          {/* FEAT-028: not part of the shares held (Q318). */}
+          {position.pendingFractionalShares != null && (
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, whiteSpace: 'nowrap', marginInlineStart: 6 }}
+              data-testid="stock-position-pending-fraction"
+            >
+              + 零股 {formatFractionalShares(position.pendingFractionalShares)} 待入账
+            </Typography.Text>
+          )}
+        </>
       ),
     },
     // FEAT-016: 现价 / 报价时间 from the backend's quote (shared across accounts).
@@ -285,17 +432,32 @@ export function StockPositionTable({
     {
       title: '操作',
       key: 'actions',
-      render: (_value: unknown, position) => (
-        <Button
-          size="small"
-          onClick={() => {
-            onSell(position)
-          }}
-          data-testid="stock-position-sell"
-        >
-          卖出
-        </Button>
-      ),
+      // FEAT-028: a row with 0 shares (only pending fractional shares) has nothing to sell or split.
+      render: (_value: unknown, position) =>
+        position.shares > 0 ? (
+          <Space size={4} style={{ whiteSpace: 'nowrap' }}>
+            <Button
+              size="small"
+              onClick={() => {
+                onSell(position)
+              }}
+              data-testid="stock-position-sell"
+            >
+              卖出
+            </Button>
+            {onSplit !== undefined && (
+              <Button
+                size="small"
+                onClick={() => {
+                  onSplit(position)
+                }}
+                data-testid="stock-position-split"
+              >
+                拆股 / 合股
+              </Button>
+            )}
+          </Space>
+        ) : null,
     },
   ]
   // FEAT-035 rule 5 (Q217): no 卖出 in 全部账户 mode (hidden, not disabled).
@@ -321,7 +483,16 @@ export function StockPositionTable({
       }
       expandable={{
         expandedRowRender: (position) => (
-          <StockLotTable lots={position.lots} quote={position.quote} />
+          <PositionLots
+            position={position}
+            onSettle={
+              allAccounts || onSettleFraction === undefined
+                ? undefined
+                : (fraction) => {
+                    onSettleFraction(position, fraction)
+                  }
+            }
+          />
         ),
         expandIcon: ({ expanded, onExpand, record }) => (
           <Button

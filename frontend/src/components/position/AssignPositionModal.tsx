@@ -45,11 +45,11 @@ const FIELD_NAMES: readonly (keyof AssignFormValues)[] = [
 ]
 
 const PUT_EXPLANATION =
-  '被指派后按行权价用该批次冻结的现金买入股票；股票成本 = 行权价 × 股数 − 被指派批次的权利金 + 指派费，期权一侧已实现盈亏记 0.00（权利金在股票卖出时体现）。记错可以在交易列表中删除。'
+  '被指派后按行权价用该批次冻结的现金买入股票；股票成本 = 行权价 × 股数 + 指派费，期权已实现盈亏 = 被指派批次的权利金（开仓净额）。记错可以在交易列表中删除。'
 
-/** FEAT-041: call wording (requirement 页面与交互, Q8 provisional rule). */
+/** FEAT-041 call wording; FEAT-061 rule 2 (Q332: no longer provisional). */
 const CALL_EXPLANATION =
-  '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 + 权利金 − 指派费，期权已实现盈亏记 0.00（暂定口径）。持股不足时请先录入股票。'
+  '按行权价交出股票，默认按 FIFO，也可指定批次；卖出实收 = 行权价 × 股数 − 指派费，期权已实现盈亏 = 被指派批次的权利金（开仓净额）。持股不足时请先录入股票。'
 
 function SignedMoney({ value, testId }: { value: string | null; testId: string }) {
   if (value === null) return <span data-testid={testId}>{EMPTY_VALUE}</span>

@@ -198,7 +198,10 @@ class Feat046AllAccountsListsAcceptanceSystemTest extends Feat046AllAccountsList
     @DisplayName("AC5 盈亏汇总 ALL：3 笔 +140.00（期权 2 笔 +90.00、股票 1 笔 +50.00），QRTV 3 笔 +140.00，2026-11 2 笔 +110.00、2026-10 1 笔 +30.00；与已平仓 ALL 合计一致（规则 6）；点 QRTV / 2026-10 的结果")
     void ac5_pnlSummaryMatchesClosed() {
         scenarioL();
-        assertThat(okAs(ALL, PNL)).isEqualTo(parse("""
+        JsonNode all = okAs(ALL, PNL);
+        // FEAT-063 added `unrealized` / `realizedPlusUnrealized`; the realized part is unchanged
+        assertPnlUnrealizedConsistent(ALL, all);
+        assertThat(realizedPart(all)).isEqualTo(parse("""
                 {
                   "startDate": null,
                   "endDate": null,

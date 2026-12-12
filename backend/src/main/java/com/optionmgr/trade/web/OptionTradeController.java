@@ -210,9 +210,10 @@ public class OptionTradeController {
         OptionTradeService.LotChoices c = service.closeLotChoices(account.id(), id, at);
         return new OptionTradeDtos.CloseLotChoicesResponse(c.closeTradeId(), c.tradedAt(),
                 LOCAL_SECONDS.format(MarketTime.toLocal(c.tradedAt())),
-                c.lots().stream().map(l -> new OptionTradeDtos.CloseLotChoice(l.tradeId(), l.action(), l.tradedAt(),
-                        LOCAL_SECONDS.format(MarketTime.toLocal(l.tradedAt())), l.remainingContracts(),
-                        l.remainingNetAmount(), l.remainingFrozen(), c.selected().contains(l.tradeId()))).toList());
+                c.lots().stream().map(l -> new OptionTradeDtos.CloseLotChoice(l.tradeId(), l.displayAction(),
+                        l.openedAt(), LOCAL_SECONDS.format(MarketTime.toLocal(l.openedAt())), l.remainingContracts(),
+                        l.remainingNetAmount(), l.remainingFrozen(), c.selected().contains(l.tradeId()),
+                        OptionTradeDtos.CarriedLotRef.of(l))).toList());
     }
 
     @GetMapping("/{id}")
@@ -235,7 +236,12 @@ public class OptionTradeController {
                         .orElse(null),
                 view.closeMatch().map(CloseMatch::realizedPnl).orElse(null), t.hasAuditLog(), expiredDirection,
                 t.getAction() == TradeAction.ASG ? assignment(view) : null,
-                t.getAction() == TradeAction.EXR ? exercise(view) : null);
+                t.getAction() == TradeAction.EXR ? exercise(view) : null,
+                t.getSplitTradeId(), t.getSplitDirection(),
+                t.getAction() == TradeAction.SPLIT_OPEN ? new OptionTradeDtos.CarriedFromResponse(
+                        t.getCarriedFromTradeId(), t.replayAction(), t.getCarriedOpenedAt(),
+                        LOCAL_SECONDS.format(MarketTime.toLocal(t.getCarriedOpenedAt()))) : null,
+                OptionTradeDtos.AdjustedContractRef.of(view.adjustedContract()), view.deliverableSymbol());
     }
 
     /** FEAT-014: figures of an EXR record (premium positive), null for every other record. */
@@ -279,8 +285,6 @@ public class OptionTradeController {
     }
 
     private static CoveredLotResponse toCovered(PositionLot l) {
-        return new CoveredLotResponse(l.tradeId(), l.action(), l.tradedAt(),
-                LOCAL_SECONDS.format(MarketTime.toLocal(l.tradedAt())), l.originalContracts(), l.originalNetAmount(),
-                l.originalFrozen());
+        return CoveredLotResponse.of(l);
     }
 }

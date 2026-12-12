@@ -20,7 +20,11 @@ public enum StockTradeType {
     /** FEAT-014: the lot bought by a long-call exercise; generated only, cash is on the OPTION_EXERCISE entry. */
     EXERCISE_BUY("行权买入"),
     /** FEAT-014: the shares sold by a long-put exercise; generated only, cash is on the OPTION_EXERCISE entry. */
-    EXERCISE_SELL("行权卖出");
+    EXERCISE_SELL("行权卖出"),
+    /** FEAT-028: a split / reverse split (no shares, no amount; ratio on the record). */
+    SPLIT("拆股 / 合股"),
+    /** FEAT-028: cash received for a split's fractional share (amount &gt;= 0, no whole shares). */
+    FRACTION_CASH("零股现金");
 
     private final String label;
 
@@ -35,7 +39,12 @@ public enum StockTradeType {
 
     /** BUY, TRANSFER_IN, ASSIGN_BUY and EXERCISE_BUY create a FIFO lot; the sales consume lots. */
     public boolean createsLot() {
-        return !isSale();
+        return this == BUY || this == TRANSFER_IN || this == ASSIGN_BUY || this == EXERCISE_BUY;
+    }
+
+    /** FEAT-028: SPLIT or FRACTION_CASH - entered / edited only through the stock-split endpoints. */
+    public boolean isFromSplit() {
+        return this == SPLIT || this == FRACTION_CASH;
     }
 
     /** SELL and (FEAT-041) ASSIGN_SELL take shares from the FIFO lots and have a sold cost / realized P&amp;L. */
@@ -60,8 +69,8 @@ public enum StockTradeType {
     public BigDecimal cashChange(BigDecimal amount) {
         return switch (this) {
             case BUY -> Money.of(amount).negate();
-            case SELL -> Money.of(amount);
-            case TRANSFER_IN, ASSIGN_BUY, ASSIGN_SELL, EXERCISE_BUY, EXERCISE_SELL -> Money.ZERO;
+            case SELL, FRACTION_CASH -> Money.of(amount);
+            case TRANSFER_IN, ASSIGN_BUY, ASSIGN_SELL, EXERCISE_BUY, EXERCISE_SELL, SPLIT -> Money.ZERO;
         };
     }
 
@@ -70,7 +79,8 @@ public enum StockTradeType {
         return switch (this) {
             case BUY -> Optional.of(CashSourceType.STOCK_BUY);
             case SELL -> Optional.of(CashSourceType.STOCK_SELL);
-            case TRANSFER_IN, ASSIGN_BUY, ASSIGN_SELL, EXERCISE_BUY, EXERCISE_SELL -> Optional.empty();
+            case FRACTION_CASH -> Optional.of(CashSourceType.STOCK_FRACTION_CASH);
+            case TRANSFER_IN, ASSIGN_BUY, ASSIGN_SELL, EXERCISE_BUY, EXERCISE_SELL, SPLIT -> Optional.empty();
         };
     }
 

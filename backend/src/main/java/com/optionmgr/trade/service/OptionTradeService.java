@@ -89,12 +89,17 @@ public class OptionTradeService {
     private final CoverageService coverage;
     private final TradingCalendarService calendar;
     private final CloseLotStore closeLots;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
+    private final AdjustedContractService adjusted;
     private final Clock clock;
 
     public OptionTradeService(OptionTradeRepository trades, CashLedgerService ledger, StockTradeRepository stockTrades,
                               CoverageService coverage, TradingCalendarService calendar, CloseLotStore closeLots,
                               com.optionmgr.stock.service.StockSellLotStore sellLots,
-                              Clock clock) {
+                              com.optionmgr.stock.service.StockSplitGuard splitGuard,
+                              AdjustedContractService adjusted, Clock clock) {
+        this.splitGuard = splitGuard;
+        this.adjusted = adjusted;
         this.closeLots = closeLots;
         this.calendar = calendar;
         this.coverage = coverage;
@@ -160,10 +165,25 @@ public class OptionTradeService {
      * expiry (EXP) that releases no frozen cash (FEAT-012).
      */
     public record TradeView(OptionTradeEntity trade, CashLedgerEntryEntity ledgerEntry, Optional<CloseMatch> closeMatch,
-                            StockTradeEntity assignedLot, SaleMatch assignedSale) {
+                            StockTradeEntity assignedLot, SaleMatch assignedSale,
+                            com.optionmgr.trade.domain.AdjustedContract adjustedContract) {
+
+        public TradeView(OptionTradeEntity trade, CashLedgerEntryEntity ledgerEntry, Optional<CloseMatch> closeMatch,
+                         StockTradeEntity assignedLot, SaleMatch assignedSale) {
+            this(trade, ledgerEntry, closeMatch, assignedLot, assignedSale, null);
+        }
 
         public TradeView(OptionTradeEntity trade, CashLedgerEntryEntity ledgerEntry, Optional<CloseMatch> closeMatch) {
             this(trade, ledgerEntry, closeMatch, null, null);
+        }
+
+        /** FEAT-062: the deliverable symbol (an adjusted contract's; else the record's symbol). */
+        public String deliverableSymbol() {
+            return adjustedContract == null ? trade.getSymbol() : adjustedContract.deliverableSymbol();
+        }
+
+        public TradeView withAdjusted(com.optionmgr.trade.domain.AdjustedContract a) {
+            return new TradeView(trade, ledgerEntry, closeMatch, assignedLot, assignedSale, a);
         }
 
         /**
@@ -267,6 +287,9 @@ public class OptionTradeService {
         // Every cash-changing transaction holds the account lock: replay and cash checks see a stable state.
         ledger.lockAccount(accountId);
         ContractKey contract = terms.contract();
+        // FEAT-062: R7 for options (rule 10), no new open on an adjusted contract
+        splitGuard.checkOptionLock(accountId, contract, tradedAt);
+        adjusted.rejectOpen(accountId, contract);
         ContractTrades existing = load(accountId, contract);
         LotTrade candidate = new LotTrade(LotTrade.NOT_YET_ENTERED, tradedAt, terms.action(), terms.contracts(),
                 terms.multiplier(), terms.cashChange(), terms.frozenChange(), note);
@@ -283,7 +306,7 @@ public class OptionTradeService {
         if (!legacy && terms.action() == TradeAction.STO && contract.optionType() == OptionType.CALL) {
             List<LotTrade> all = new ArrayList<>(existing.trades());
             all.add(candidate);
-            CoverageService.Snapshot snapshot = coverage.snapshot(accountId, contract.symbol(),
+            CoverageService.Snapshot snapshot = coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract),
                     CoverageService.Proposal.contract(contract, all));
             coverage.checkCallOpen(snapshot, LotTrade.NOT_YET_ENTERED);
             coverage.checkInvariant(snapshot, tradedAt, "补录");
@@ -303,7 +326,7 @@ public class OptionTradeService {
         if (legacy && trade.getCoverageStatus() != null) {
             trade.markCoverageLegacy();
         }
-        coverage.includeLegacy(accountId, contract.symbol());
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract));
         return new TradeView(trade, entry, Optional.empty());
     }
 
@@ -332,6 +355,7 @@ public class OptionTradeService {
         String note = blankToNull(cmd.note());
 
         ledger.lockAccount(accountId);
+        splitGuard.checkOptionLock(accountId, contract, tradedAt); // FEAT-062 rule 10
         ContractTrades existing = load(accountId, contract);
         // FEAT-051: with a lot selection the close's contracts are the selected lots' sum (rule 2)
         List<Long> selection = cmd.lotTradeIds() == null ? null : distinct(cmd.lotTradeIds());
@@ -378,8 +402,9 @@ public class OptionTradeService {
         closeLots.replace(accountId, trade.getId(), lotIds(match));
         ledger.correctFrozenChanges(accountId, corrections);
         applyCostCorrections(costs);
-        coverage.includeLegacy(accountId, contract.symbol());
-        return new TradeView(trade, entry, Optional.of(match));
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract));
+        return new TradeView(trade, entry, Optional.of(match)).withAdjusted(adjusted.find(accountId, contract)
+                .orElse(null));
     }
 
     // ------------------------------------------------------------------ reads
@@ -435,6 +460,9 @@ public class OptionTradeService {
         Map<ContractKey, ContractHistory> histories = new HashMap<>();
         // FEAT-041: call assignments' delivered shares, one stock replay per symbol
         Map<String, StockReplay.History> stockHistories = new HashMap<>();
+        // FEAT-062: adjusted contracts of the account
+        Map<ContractKey, com.optionmgr.trade.domain.AdjustedContract> adjustedByKey = page.isEmpty() ? Map.of()
+                : adjusted.byAccount(accountId);
         List<TradeView> out = new ArrayList<>(page.size());
         for (OptionTradeEntity t : page) {
             CashLedgerEntryEntity e = entry(t, entries);
@@ -452,9 +480,24 @@ public class OptionTradeService {
                                         .toList())))
                         .step(lot.getId()).flatMap(StockReplay.Step::sale).orElse(null);
             }
-            out.add(new TradeView(t, e, match, lot, sale));
+            out.add(new TradeView(t, e, match, lot, sale, adjustedOf(t, adjustedByKey)));
         }
         return out;
+    }
+
+    /** FEAT-062: the adjusted contract with this key, or null. */
+    com.optionmgr.trade.domain.AdjustedContract adjustedContract(long accountId, ContractKey contract) {
+        return adjusted.find(accountId, contract).orElse(null);
+    }
+
+    /** FEAT-062: the adjusted contract of a record (a SPLIT_REMOVE: the one its position was carried to). */
+    static com.optionmgr.trade.domain.AdjustedContract adjustedOf(OptionTradeEntity t,
+            Map<ContractKey, com.optionmgr.trade.domain.AdjustedContract> byKey) {
+        if (t.getAction() == TradeAction.SPLIT_REMOVE) {
+            return byKey.values().stream().filter(a -> a.splitTradeId() == t.getSplitTradeId()
+                    && a.original().equals(t.contract())).findFirst().orElse(null);
+        }
+        return byKey.get(t.contract());
     }
 
     /** FEAT-013: the ASSIGN_BUY lot of each given assignment record (by option trade id). */
@@ -678,7 +721,8 @@ public class OptionTradeService {
      */
     static CashLedgerEntryEntity entry(OptionTradeEntity t, Map<Long, CashLedgerEntryEntity> entries) {
         CashLedgerEntryEntity e = entries.get(t.getId());
-        if (e == null && t.getAction() != TradeAction.EXP) {
+        // FEAT-062: SPLIT_REMOVE / SPLIT_OPEN never have one (no cash effect)
+        if (e == null && t.getAction() != TradeAction.EXP && !t.getAction().isFromSplit()) {
             throw new IllegalStateException("ledger entry missing for option trade " + t.getId());
         }
         return e;
@@ -690,10 +734,34 @@ public class OptionTradeService {
      * (FEAT-051; null = FIFO, only for data without a selection).
      */
     static LotTrade toLotTrade(OptionTradeEntity t, CashLedgerEntryEntity e, List<Long> selectedLots) {
+        if (t.getAction() == TradeAction.SPLIT_OPEN) {
+            return splitOpenLotTrade(t);
+        }
         // an assignment's / exercise's ledger amount is the stock leg; the option side itself has no cash
         BigDecimal cash = e == null || t.getAction().hasStockLeg() ? Money.ZERO : e.getAmount();
         return new LotTrade(t.getId(), t.getTradedAt(), t.getAction(), t.getContracts(), t.getMultiplier(),
                 cash, t.getAction().isOpening() ? e.getFrozenChange() : Money.ZERO, t.getNote(), selectedLots);
+    }
+
+    /**
+     * FEAT-062: a carried lot replays as the BTO / STO of its direction with the carried net (cash STO +net / BTO
+     * -net, as if it had been opened here) and the collateral an STO put freezes (same strike, multiplier and
+     * contracts as the original lot, so the same frozen cash). It has no ledger entry: the cash stays where the
+     * original open put it.
+     */
+    static LotTrade splitOpenLotTrade(OptionTradeEntity t) {
+        TradeAction as = t.replayAction();
+        OpenTradeTerms terms = new OpenTradeTerms(t.contract(), as, t.getContracts(), t.getMultiplier(),
+                t.getNetAmount());
+        BigDecimal frozen = terms.freezesCollateral() ? terms.collateral() : Money.ZERO;
+        return new LotTrade(t.getId(), t.getTradedAt(), as, t.getContracts(), t.getMultiplier(), terms.cashChange(),
+                frozen, t.getNote(), null, new LotTrade.Carry(t.getCarriedFromTradeId(),
+                originalAction(t), t.getCarriedOpenedAt()));
+    }
+
+    /** FEAT-062: a carried lot's original action is the BTO / STO of its direction. */
+    static TradeAction originalAction(OptionTradeEntity t) {
+        return t.replayAction();
     }
 
     static ContractHistory replayWith(ContractTrades existing, LotTrade candidate) {

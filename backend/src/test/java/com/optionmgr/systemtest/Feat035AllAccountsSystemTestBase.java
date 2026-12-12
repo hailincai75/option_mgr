@@ -456,4 +456,46 @@ abstract class Feat035AllAccountsSystemTestBase extends Feat016QuoteSystemTestBa
         }
         return w;
     }
+
+    // ============================================================================================== FEAT-063
+
+    /** pnl-summary without the FEAT-063 snapshot fields (the realized part, unchanged since FEAT-008 / 040). */
+    static JsonNode realizedPart(JsonNode pnl) {
+        ObjectNode c = pnl.deepCopy();
+        c.remove(List.of("unrealized", "realizedPlusUnrealized"));
+        return c;
+    }
+
+    /**
+     * FEAT-063 contract "一致性": {@code unrealized} = {@code unrealized-summary} of the same scope + the quote time of
+     * {@code market-data/status}; {@code realizedPlusUnrealized} = realized + unrealized per part when no date is
+     * given, {@code null} when startDate or endDate is given (Q339 A).
+     */
+    void assertPnlUnrealizedConsistent(String scope, JsonNode pnl) {
+        JsonNode u = pnl.get("unrealized");
+        assertThat(u).as("unrealized never null").isNotNull();
+        assertThat(u.isObject()).isTrue();
+        JsonNode status = status();
+        assertThat(u.get("quotesLastSuccessAt")).isEqualTo(status.get("lastSuccessAt"));
+        assertThat(u.get("quotesLastSuccessAtLocal")).isEqualTo(status.get("lastSuccessAtLocal"));
+        ObjectNode bare = u.deepCopy();
+        bare.remove(List.of("quotesLastSuccessAt", "quotesLastSuccessAtLocal"));
+        assertThat(bare).as("%s unrealized = unrealized-summary", scope).isEqualTo(okAs(scope, UNREALIZED));
+        JsonNode rpu = pnl.get("realizedPlusUnrealized");
+        assertThat(rpu).as("realizedPlusUnrealized key present").isNotNull();
+        if (!pnl.get("startDate").isNull() || !pnl.get("endDate").isNull()) {
+            assertThat(rpu.isNull()).as("Q339: null with a date range").isTrue();
+            return;
+        }
+        assertThat(rpu.get("option").asText()).isEqualTo(plus(pnl.get("option").get("realizedPnl"),
+                u.get("option").get("unrealizedPnl")));
+        assertThat(rpu.get("stock").asText()).isEqualTo(plus(pnl.get("stock").get("realizedPnl"),
+                u.get("stock").get("unrealizedPnl")));
+        assertThat(rpu.get("total").asText()).isEqualTo(plus(pnl.get("realizedPnlTotal"),
+                u.get("total").get("unrealizedPnl")));
+    }
+
+    private static String plus(JsonNode a, JsonNode b) {
+        return new BigDecimal(a.asText()).add(new BigDecimal(b.asText())).toPlainString();
+    }
 }

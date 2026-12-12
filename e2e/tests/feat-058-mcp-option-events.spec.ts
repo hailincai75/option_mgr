@@ -25,9 +25,10 @@ import { apiLegacyTrade } from '../support/trade'
  * Scenario S: see scenarioS(). Fictional tickers; clock 2026-12-21 (Monday) 10:00 New York; every option expired on
  * 2026-12-18. Recomputed by hand from the records:
  *   cash   30000 − 2800 − 2200 + 240 + 130 + 60 + 45 − 75 − 90 = 25310; frozen 50×300 + 40×100 = 19000; available 6310
- *   50P×3  cost 15000 − 370 = 14630 (÷300 = 48.7667); 50P×2, fee 5: 10000 − 240 + 5 = 9765 (÷200 = 48.8250)
- *   25C    proceeds 2500 + 60 = 2560; − 2200 (T2) = +360; − 2800 (T1) = −240
- *   60C    fee 5: cost 6000 + 75 + 5 = 6080 (÷100 = 60.8000); 26P proceeds 2600 − 90 = 2510; − 2200 (T2) = +310
+ *   FEAT-061: the option side realizes the covered lots' opening net; the stock side has no premium:
+ *   50P×3  option +370, cost 15000 (÷300 = 50.0000); 50P×2, fee 5: option +240, cost 10000 + 5 = 10005 (÷200 = 50.0250)
+ *   25C    option +60, proceeds 2500; − 2200 (T2) = +300; − 2800 (T1) = −300
+ *   60C    option −75, fee 5: cost 6000 + 5 = 6005 (÷100 = 60.0500); 26P option −90, proceeds 2600; − 2200 (T2) = +400
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -390,33 +391,33 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     })
   })
 
-  test('AC2: 3 puts assigned → 300 shares for 14630.00, cash −15000.00, 15000.00 released', async () => {
+  test('AC2: 3 puts assigned → 300 shares for 15000.00, cash −15000.00, 15000.00 released', async () => {
     const { P1, P2 } = await scenarioS()
     const t = await ok<Trade>(mcp.client, ASSIGN, asg(P50, 3, { note: 'mcp 备注' }))
     expect(t).toMatchObject({
       accountId: 2, accountName: SMALL, action: 'ASG', contracts: 3, contractLabel: label(P50), note: 'mcp 备注',
-      tradedAtLocal: `${EXP}T16:00:00`, cashChange: '-15000.00', frozenChange: '-15000.00', realizedPnl: '0.00',
+      tradedAtLocal: `${EXP}T16:00:00`, cashChange: '-15000.00', frozenChange: '-15000.00', realizedPnl: '370.00',
       assignment: {
-        assignmentDate: EXP, assignmentFee: '0.00', premium: '370.00', shares: 300, stockCost: '14630.00',
-        stockCostPerShare: '48.7667', lotMode: null,
+        assignmentDate: EXP, assignmentFee: '0.00', premium: '370.00', shares: 300, stockCost: '15000.00',
+        stockCostPerShare: '50.0000', lotMode: null,
       },
     })
     expect(t.coveredLots.map((l) => l.tradeId)).toEqual([P1, P2])
     await expectSavedAs(t)
     expect(await cash()).toBe('10310.00 / 4000.00 / 6310.00')
-    expect(await stockLots(mcp.client, 'QRTV')).toEqual([[t.assignment!.stockTradeId, 'ASSIGN_BUY', 300, '14630.00']])
+    expect(await stockLots(mcp.client, 'QRTV')).toEqual([[t.assignment!.stockTradeId, 'ASSIGN_BUY', 300, '15000.00']])
     expect(await events()).toEqual([`ASG 3 ${label(P50)}`])
     expect(await cash(1)).toBe('0.00 / 0.00 / 0.00')
   })
 
-  test('AC2: 2 puts assigned early with a fee → 9765.00; the remaining 1 expired → +130.00', async () => {
+  test('AC2: 2 puts assigned early with a fee → 10005.00; the remaining 1 expired → +130.00', async () => {
     const { P1, P2 } = await scenarioS()
     const t = await ok<Trade>(mcp.client, ASSIGN, asg(P50, 2, { assignmentDate: '2026-12-16', assignmentFee: '5.00' }))
     expect(t).toMatchObject({
-      tradedAtLocal: '2026-12-16T16:00:00', cashChange: '-10005.00', frozenChange: '-10000.00', realizedPnl: '0.00',
+      tradedAtLocal: '2026-12-16T16:00:00', cashChange: '-10005.00', frozenChange: '-10000.00', realizedPnl: '240.00',
       assignment: {
-        assignmentDate: '2026-12-16', assignmentFee: '5.00', premium: '240.00', shares: 200, stockCost: '9765.00',
-        stockCostPerShare: '48.8250',
+        assignmentDate: '2026-12-16', assignmentFee: '5.00', premium: '240.00', shares: 200, stockCost: '10005.00',
+        stockCostPerShare: '50.0250',
       },
     })
     expect(t.coveredLots.map((l) => l.tradeId)).toEqual([P1])
@@ -435,13 +436,13 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     expect(await events()).toEqual([`ASG 2 ${label(P50)}`, `EXP 1 ${label(P50)}`])
   })
 
-  test('AC3: call assigned, the chosen lot T2 delivered → proceeds 2560.00, stock P&L 360.00', async () => {
+  test('AC3: call assigned, the chosen lot T2 delivered → proceeds 2500.00, stock P&L 300.00', async () => {
     const { T1, T2 } = await scenarioS()
     const t = await ok<Trade>(mcp.client, ASSIGN, asg(C25, 1, { selectedLots: [{ tradeId: T2, shares: 100 }] }))
     expect(t).toMatchObject({
-      action: 'ASG', cashChange: '2500.00', frozenChange: '0.00', realizedPnl: '0.00',
+      action: 'ASG', cashChange: '2500.00', frozenChange: '0.00', realizedPnl: '60.00',
       assignment: {
-        premium: '60.00', shares: 100, proceeds: '2560.00', soldCost: '2200.00', stockRealizedPnl: '360.00', lotMode: 'SPECIFIED',
+        premium: '60.00', shares: 100, proceeds: '2500.00', soldCost: '2200.00', stockRealizedPnl: '300.00', lotMode: 'SPECIFIED',
       },
     })
     expect(soldLots(t.assignment)).toEqual([[T2, 100, '2200.00']])
@@ -450,40 +451,40 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     expect(await stockLots(mcp.client, 'IXQZ')).toEqual([[T1, 'BUY', 100, '2800.00']])
   })
 
-  test('AC3: call assigned without selectedLots → FIFO, T1 delivered, stock P&L −240.00', async () => {
+  test('AC3: call assigned without selectedLots → FIFO, T1 delivered, stock P&L −300.00', async () => {
     const { T1, T2 } = await scenarioS()
     const t = await ok<Trade>(mcp.client, ASSIGN, asg(C25, 1))
     expect(t).toMatchObject({
       cashChange: '2500.00',
-      assignment: { proceeds: '2560.00', soldCost: '2800.00', stockRealizedPnl: '-240.00', lotMode: 'FIFO' },
+      assignment: { proceeds: '2500.00', soldCost: '2800.00', stockRealizedPnl: '-300.00', lotMode: 'FIFO' },
     })
     expect(soldLots(t.assignment)).toEqual([[T1, 100, '2800.00']])
     await expectSavedAs(t)
     expect(await stockLots(mcp.client, 'IXQZ')).toEqual([[T2, 'BUY', 100, '2200.00']])
   })
 
-  test('AC4: call exercised with a fee → 100 shares for 6080.00', async () => {
+  test('AC4: call exercised with a fee → 100 shares for 6005.00', async () => {
     await scenarioS()
     const t = await ok<Trade>(mcp.client, EXERCISE, exr(C60, 1, { exerciseFee: '5.00' }))
     expect(t).toMatchObject({
-      action: 'EXR', tradedAtLocal: `${EXP}T16:00:00`, cashChange: '-6005.00', frozenChange: '0.00', realizedPnl: '0.00',
+      action: 'EXR', tradedAtLocal: `${EXP}T16:00:00`, cashChange: '-6005.00', frozenChange: '0.00', realizedPnl: '-75.00',
       exercise: {
-        exerciseDate: EXP, exerciseFee: '5.00', premium: '75.00', shares: 100, stockCost: '6080.00', stockCostPerShare: '60.8000',
+        exerciseDate: EXP, exerciseFee: '5.00', premium: '75.00', shares: 100, stockCost: '6005.00', stockCostPerShare: '60.0500',
         lotMode: null,
       },
     })
     await expectSavedAs(t)
     expect(await cash()).toBe('19305.00 / 19000.00 / 305.00')
-    expect(await stockLots(mcp.client, 'QRTV')).toEqual([[t.exercise!.stockTradeId, 'EXERCISE_BUY', 100, '6080.00']])
+    expect(await stockLots(mcp.client, 'QRTV')).toEqual([[t.exercise!.stockTradeId, 'EXERCISE_BUY', 100, '6005.00']])
   })
 
-  test('AC4: put exercised, the chosen lot T2 delivered → proceeds 2510.00, stock P&L 310.00', async () => {
+  test('AC4: put exercised, the chosen lot T2 delivered → proceeds 2600.00, stock P&L 400.00', async () => {
     const { T1, T2 } = await scenarioS()
     const t = await ok<Trade>(mcp.client, EXERCISE, exr(P26, 1, { selectedLots: [{ tradeId: T2, shares: 100 }] }))
     expect(t).toMatchObject({
-      action: 'EXR', cashChange: '2600.00', frozenChange: '0.00', realizedPnl: '0.00',
+      action: 'EXR', cashChange: '2600.00', frozenChange: '0.00', realizedPnl: '-90.00',
       exercise: {
-        exerciseFee: '0.00', premium: '90.00', proceeds: '2510.00', soldCost: '2200.00', stockRealizedPnl: '310.00',
+        exerciseFee: '0.00', premium: '90.00', proceeds: '2600.00', soldCost: '2200.00', stockRealizedPnl: '400.00',
         lotMode: 'SPECIFIED',
       },
     })
@@ -589,10 +590,10 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
 
     const g2 = await ok<Trade>(mcp.client, ASSIGN, { ...second, allowDuplicate: true })
     await expectSavedAs(g2, 3)
-    expect(g2.assignment).toMatchObject({ assignmentDate: '2026-12-17', premium: '42.00', stockCost: '4458.00' })
+    expect(g2.assignment).toMatchObject({ assignmentDate: '2026-12-17', premium: '42.00', stockCost: '4500.00' })
     expect(await cash(3)).toBe('1082.00 / 0.00 / 1082.00')
     const [stock] = await ok<Json[]>(mcp.client, STOCKS, { accountId: 3, symbol: 'QRTV' })
-    expect(stock).toMatchObject({ shares: 200, totalCost: '8918.00' })
+    expect(stock).toMatchObject({ shares: 200, totalCost: '9000.00' })
     expect(await events(3)).toEqual([`ASG 1 ${label(P45)}`, `ASG 1 ${label(P45)}`])
     expect(await events(2)).toEqual([])
   })
@@ -727,7 +728,7 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     }
   })
 
-  test('AC9: 14 tools; the parameters of the 3 new ones; the old 11 keep theirs', async () => {
+  test('AC9: 18 tools (4 more since FEAT-060); the parameters of the 3 new ones; the old 11 keep theirs', async () => {
     const { tools } = await mcp.client.listTools()
     interface Prop {
       type?: string
@@ -760,8 +761,9 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
       get_unrealized_pnl: ['accountId'],
       get_period_pnl: ['accountId'],
     }
-    expect(tools.map((t) => t.name).sort()).toEqual([...Object.keys(old), ASSIGN, EXERCISE, EXPIRE].sort())
-    expect(tools).toHaveLength(14)
+    expect(tools.map((t) => t.name).sort()).toEqual([...Object.keys(old), ASSIGN, EXERCISE, EXPIRE,
+      'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash'].sort())
+    expect(tools).toHaveLength(18) // FEAT-060 added 4 (feat-060-mcp-stock-split.spec.ts)
     for (const [name, params] of Object.entries(old)) {
       expect(Object.keys(schema(name).props).sort(), name).toEqual([...params].sort())
     }
@@ -833,8 +835,11 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
       ['i: lots from list_stock_positions', /list_stock_positions/],
       ['i: choose with selectedLots', /selectedLots/],
       ['i: default FIFO', /FIFO/],
-      ['k: 0.00 does not mean that nothing was earned', /0\.00[^。]{0,60}(不代表|不等于|不表示|不是)/],
-      ['k: the premium moved into the stock', /权利金[^。；]{0,10}(并入|计入)[^。；]{0,4}股票/],
+      // FEAT-061 rule 8: realizedPnl is the covered lots' opening net; the premium is not in the stock cost / proceeds
+      ['k: realizedPnl = covered lots\' opening net', /realizedPnl[^。]{0,30}开仓净额/],
+      ['k: premium not in the stock cost or proceeds', /权利金[^。；]{0,4}不计入[^。；]{0,4}股票成本[^。；]{0,4}卖出实收/],
+      ['k: stock cost = strike × shares + fee', /股票成本 ?= ?行权价 ?× ?股数 ?\+ ?费用/],
+      ['k: proceeds = strike × shares − fee', /卖出实收 ?= ?行权价 ?× ?股数 ?− ?费用/],
       ['k: stock received', /^(?=[^]*shares)(?=[^]*stockCost)(?=[^]*stockCostPerShare)/],
       ['k: stock delivered', /^(?=[^]*proceeds)(?=[^]*soldCost)(?=[^]*stockRealizedPnl)(?=[^]*soldLots)(?=[^]*lotMode)/],
       ['rule 5: duplicates', /DUPLICATE_SUSPECTED/],
@@ -864,6 +869,10 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     }
     for (const name of [ASSIGN, EXERCISE, EXPIRE]) {
       for (const [what, pattern] of [...all, ...own[name]!]) expect.soft(text(name), `${name}: ${what}`).toMatch(pattern)
+      // FEAT-061: the old "realizedPnl 0.00 because the premium moved into the stock" wording is gone
+      for (const old of [/并入[^。；]{0,4}股票/, /realizedPnl[^。；]{0,6}0\.00/, /权利金已计入/, /期权已实现盈亏记 ?0\.00/]) {
+        expect.soft(text(name), `${name}: old wording ${old}`).not.toMatch(old)
+      }
       // not a point of rule 8, but the AI has to find the account: said at the parameter
       const props = tools.find((t) => t.name === name)?.inputSchema.properties as Record<string, { description?: string }>
       expect.soft(props['accountId']?.description ?? '', `${name}: accountId`).toContain('list_accounts')
@@ -959,8 +968,8 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     })
 
     for (const e of b.expirations) await deleteTrade(e.id)
-    expect(await ok<Trade>(mcp.client, ASSIGN, asg(P50, 3))).toMatchObject({ assignment: { stockCost: '14630.00' } })
-    expect(await ok<Trade>(mcp.client, EXERCISE, exr(C60, 1))).toMatchObject({ exercise: { stockCost: '6075.00' } })
+    expect(await ok<Trade>(mcp.client, ASSIGN, asg(P50, 3))).toMatchObject({ assignment: { stockCost: '15000.00' } })
+    expect(await ok<Trade>(mcp.client, EXERCISE, exr(C60, 1))).toMatchObject({ exercise: { stockCost: '6000.00' } })
   })
 
   test('edge: not enough shares → SHARES_INSUFFICIENT / COVERAGE_INSUFFICIENT; received first, then delivered on the same day', async () => {
@@ -989,9 +998,9 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     })
     const a = await ok<Trade>(mcp.client, ASSIGN, asg(P50, 3))
     const x = await ok<Trade>(mcp.client, EXERCISE, exr(P55, 1))
-    // 5500 − 500 = 5000; 14630 × 100 ÷ 300 = 4876.67
-    expect(x.exercise).toMatchObject({ proceeds: '5000.00', soldCost: '4876.67', stockRealizedPnl: '123.33', lotMode: 'FIFO' })
-    expect(soldLots(x.exercise)).toEqual([[a.assignment!.stockTradeId, 100, '4876.67']])
+    // proceeds 5500 (FEAT-061: no premium); 15000 × 100 ÷ 300 = 5000.00
+    expect(x.exercise).toMatchObject({ proceeds: '5500.00', soldCost: '5000.00', stockRealizedPnl: '500.00', lotMode: 'FIFO' })
+    expect(soldLots(x.exercise)).toEqual([[a.assignment!.stockTradeId, 100, '5000.00']])
     await expectSavedAs(x)
   })
 
@@ -1016,9 +1025,9 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     const qrtv = a.assignment!.stockTradeId
     await badLots(EXERCISE, exr(P26, 1, lots([qrtv, 100])), `所选批次 #${qrtv} 不是 IXQZ 在本账户的股票批次`)
 
-    // half of each lot: 1400 + 1100 = 2500; 2560 − 2500 = 60
+    // half of each lot: 1400 + 1100 = 2500; 2500 − 2500 = 0.00 (FEAT-061: proceeds 2500)
     const c = await ok<Trade>(mcp.client, ASSIGN, asg(C25, 1, lots([T1, 50], [T2, 50])))
-    expect(c.assignment).toMatchObject({ lotMode: 'SPECIFIED', soldCost: '2500.00', stockRealizedPnl: '60.00' })
+    expect(c.assignment).toMatchObject({ lotMode: 'SPECIFIED', soldCost: '2500.00', stockRealizedPnl: '0.00' })
     expect(soldLots(c.assignment)).toEqual([[T1, 50, '1400.00'], [T2, 50, '1100.00']])
   })
 
@@ -1118,7 +1127,7 @@ async function recordOnWebPage(page: Page, lotT2: number): Promise<void> {
   await assign.getByTestId('assign-lot-mode-specified').check()
   await assign.locator(`[data-testid="assign-lot-row"][data-trade-id="${lotT2}"]`).getByTestId('assign-lot-input').fill('100')
   await assign.getByTestId('assign-submit').click()
-  await expect(assign.getByTestId('assign-result-stock-pnl')).toHaveText('+360.00')
+  await expect(assign.getByTestId('assign-result-stock-pnl')).toHaveText('+300.00')
   await assign.getByTestId('assign-done').click()
   await expect(assign).toBeHidden()
 

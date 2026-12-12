@@ -52,4 +52,25 @@ describe('groupByUnderlying (FEAT-021 / FEAT-047)', () => {
     expect(groups[0]?.accountId).toBeUndefined()
     expect(groups[0] && underlyingSummary(groups[0])).toBe('期权 1 个持仓 · 股票 50 股')
   })
+
+  it('forms no card for a stock row with 0 shares (FEAT-028: only pending fractional shares)', () => {
+    const groups = groupByUnderlying([option('ZZB', 1, 'b')], [stock('ZZA', 1, 0), stock('ZZB', 1, 0)])
+    expect(groups.map((g) => g.symbol)).toEqual(['ZZB'])
+    expect(groups[0]?.stock).toBeNull()
+  })
+
+  it('puts an adjusted contract under its deliverable symbol (FEAT-062)', () => {
+    const adjusted = {
+      ...option('ZEXA1', 2, 'ZEXA1 2027-01-15 5 C'),
+      deliverableSymbol: 'ZEXA',
+    } as OptionPosition
+    const normal = { ...option('ZEXA', 2, 'ZEXA 2027-02-19 6 C'), deliverableSymbol: 'ZEXA' }
+    const groups = groupByUnderlying([adjusted, normal], [stock('ZEXA', 2, 12)])
+    expect(groups.map((g) => g.symbol)).toEqual(['ZEXA'])
+    expect(groups[0]?.options.map((p) => p.contractLabel)).toEqual([
+      'ZEXA1 2027-01-15 5 C',
+      'ZEXA 2027-02-19 6 C',
+    ])
+    expect(groups[0]?.stock?.shares).toBe(12)
+  })
 })

@@ -285,8 +285,8 @@ function trackStatsRequests(page: Page): { stats: string[]; weeks: string[] } {
 
 const S_A = [
   `2026-09 | 1 | ${pnl('80.00')} | ${pnl('80.00')}`,
-  `2026-10 | 3 | ${pnl('-30.00')} | ${pnl('50.00')}`,
-  `2026-11 | 2 | ${pnl('235.00')} | ${pnl('285.00')}`,
+  `2026-10 | 3 | ${pnl('45.00')} | ${pnl('125.00')}`,
+  `2026-11 | 2 | ${pnl('160.00')} | ${pnl('285.00')}`,
 ]
 const S_B = [
   `2026-09 | 120.00 | 340.00 | ${pnl('-220.00')}`,
@@ -294,7 +294,7 @@ const S_B = [
   `2026-11 | 410.00 | 50.00 | ${pnl('360.00')}`,
 ]
 const S_C = [
-  `IXQZ | ${pnl('315.00')} | 4 | ${pnl('80.00')} | ${pnl('235.00')}`,
+  `IXQZ | ${pnl('315.00')} | 4 | ${pnl('215.00')} | ${pnl('100.00')}`,
   `ZVNX | ${pnl('90.00')} | 1 | ${pnl('90.00')} | ${DASH}`,
   `QRTL | ${pnl('-120.00')} | 1 | ${pnl('-120.00')} | ${DASH}`,
 ]
@@ -302,12 +302,13 @@ const bin = (lo: number, hi: number, n: number) => {
   const f = (x: number) => (x < 0 ? `${MINUS}${-x}` : String(x))
   return `${lo} | [${f(lo)}, ${f(hi)}) | ${n}`
 }
-const S_H = [bin(-150, -100, 1), bin(-100, -50, 0), bin(-50, 0, 0), bin(0, 50, 0), bin(50, 100, 2), bin(100, 150, 0), bin(150, 200, 0), bin(200, 250, 1)]
+// FEAT-061: the two assignments count now (+75.00, +60.00) and the call assignment's stock sale is +100.00 (was +235.00)
+const S_H = [bin(-150, -100, 1), bin(-100, -50, 0), bin(-50, 0, 0), bin(0, 50, 0), bin(50, 100, 4), bin(100, 150, 1)]
 const S_E = ['CLOSE | 平仓 | 3 | 2 | 50.0%', 'EXPIRE | 到期作废 | 1 | 1 | 16.7%', 'ASSIGN | 被指派 | 2 | 2 | 33.3%', 'EXERCISE | 行权 | 0 | 0 | 0.0%']
 const S_F = ['2026-12-14 | 12-14 ~ 12-20 | 2 | 2 | 4,500.00', '2027-01-11 | 01-11 ~ 01-17 | 1 | 2 | 5,000.00']
 const S_D: WinLoss = {
-  included: '4', wins: '3', losses: '1', breakevens: '0', excluded: '未计入 2 笔（指派转入股票）', rate: '75.0%',
-  avgWin: pnl('135.00'), avgLoss: pnl('-120.00'), ratio: '1.13', maxWin: pnl('235.00'), maxLoss: pnl('-120.00'),
+  included: '6', wins: '5', losses: '1', breakevens: '0', excluded: null, rate: '83.3%',
+  avgWin: pnl('81.00'), avgLoss: pnl('-120.00'), ratio: '0.68', maxWin: pnl('100.00'), maxLoss: pnl('-120.00'),
 }
 
 async function expectScenarioSAll(page: Page): Promise<void> {
@@ -365,7 +366,7 @@ test.describe('FEAT-031 统计图表', () => {
     expect(await colorOf(id(page, `${TID.cRowPrefix}QRTL`).getByTestId(TID.cPnl))).toBe('red')
     expect(await colorOf(id(page, `${TID.cRowPrefix}IXQZ`).getByTestId(TID.cPnl))).toBe('green')
     expect(await colorOf(id(page, `${TID.aRowPrefix}2026-09`).getByTestId(TID.aPnl))).toBe('green')
-    expect(await colorOf(id(page, `${TID.aRowPrefix}2026-10`).getByTestId(TID.aPnl))).toBe('red')
+    expect(await colorOf(id(page, `${TID.aRowPrefix}2026-10`).getByTestId(TID.aPnl))).toBe('green') // FEAT-061: October is +45.00 now (ASG +150 counted there)
     expect(await colorOf(id(page, `${TID.bRowPrefix}2026-09`).getByTestId(TID.bNet))).toBe('red')
     expect(await colorOf(id(page, TID.dAvgLoss))).toBe('red')
     expect(await colorOf(id(page, TID.dAvgWin))).toBe('green')
@@ -395,7 +396,7 @@ test.describe('FEAT-031 统计图表', () => {
     expect(seen.weeks).toHaveLength(0)
   })
 
-  test('AC7 自定义 10-01~10-31：A 只有 10 月 −30（3 笔）；B 净 +345；C ZVNX / IXQZ 0.00 / QRTL；D 计入 2、50.0%、0.75；E 平仓 2 / 作废 1 / 指派 1；地址栏可刷新、后退', async ({ page }) => {
+  test('AC7 自定义 10-01~10-31：A 只有 10 月 +45（3 笔）；B 净 +345；C ZVNX / IXQZ +75.00 / QRTL；D 计入 3、66.7%、0.69；E 平仓 2 / 作废 1 / 指派 1；地址栏可刷新、后退', async ({ page }) => {
     await scenarioS()
     await openStats(page, '?range=ALL')
     await expect.poll(() => aRows(page)).toEqual(S_A)
@@ -406,17 +407,17 @@ test.describe('FEAT-031 统计图表', () => {
     await id(page, TID.customSubmit).click()
 
     const expectOctober = async () => {
-      await expect.poll(() => aRows(page)).toEqual([`2026-10 | 3 | ${pnl('-30.00')} | ${pnl('-30.00')}`])
-      await expect(id(page, TID.aTotal)).toHaveText(pnl('-30.00'))
+      await expect.poll(() => aRows(page)).toEqual([`2026-10 | 3 | ${pnl('45.00')} | ${pnl('45.00')}`])
+      await expect(id(page, TID.aTotal)).toHaveText(pnl('45.00'))
       await expect.poll(() => bRows(page)).toEqual([`2026-10 | 345.00 | 0.00 | ${pnl('345.00')}`])
       await expect(id(page, TID.bTotalNet)).toHaveText(pnl('345.00'))
       await expect.poll(() => cRows(page)).toEqual([
         `ZVNX | ${pnl('90.00')} | 1 | ${pnl('90.00')} | ${DASH}`,
-        `IXQZ | 0.00 | 1 | 0.00 | ${DASH}`,
+        `IXQZ | ${pnl('75.00')} | 1 | ${pnl('75.00')} | ${DASH}`,
         `QRTL | ${pnl('-120.00')} | 1 | ${pnl('-120.00')} | ${DASH}`,
       ])
-      await expectWinLoss(page, { included: '2', wins: '1', losses: '1', excluded: '未计入 1 笔（指派转入股票）', rate: '50.0%', avgWin: pnl('90.00'), avgLoss: pnl('-120.00'), ratio: '0.75', maxWin: pnl('90.00'), maxLoss: pnl('-120.00') })
-      await expect.poll(() => hRows(page)).toEqual([bin(-150, -100, 1), bin(-100, -50, 0), bin(-50, 0, 0), bin(0, 50, 0), bin(50, 100, 1)])
+      await expectWinLoss(page, { included: '3', wins: '2', losses: '1', excluded: null, rate: '66.7%', avgWin: pnl('82.50'), avgLoss: pnl('-120.00'), ratio: '0.69', maxWin: pnl('90.00'), maxLoss: pnl('-120.00') })
+      await expect.poll(() => hRows(page)).toEqual([bin(-150, -100, 1), bin(-100, -50, 0), bin(-50, 0, 0), bin(0, 50, 0), bin(50, 100, 2)])
       await expect.poll(() => eRows(page)).toEqual(['CLOSE | 平仓 | 2 | 1 | 50.0%', 'EXPIRE | 到期作废 | 1 | 1 | 25.0%', 'ASSIGN | 被指派 | 1 | 1 | 25.0%', 'EXERCISE | 行权 | 0 | 0 | 0.0%'])
       await expect(id(page, TID.effectiveStart)).toHaveText('2026-10-01')
       await expect(id(page, TID.effectiveEnd)).toHaveText('2026-10-31')
@@ -533,10 +534,10 @@ test.describe('FEAT-031 统计图表', () => {
     await expect(page).toHaveURL(/\/statistics\?.*range=ALL/)
     await expect.poll(() => aRows(page)).toEqual([
       `2026-09 | 1 | ${pnl('80.00')} | ${pnl('80.00')}`,
-      `2026-10 | 2 | ${pnl('-120.00')} | ${pnl('-40.00')}`,
-      `2026-11 | 2 | ${pnl('235.00')} | ${pnl('195.00')}`,
+      `2026-10 | 2 | ${pnl('-45.00')} | ${pnl('35.00')}`,
+      `2026-11 | 2 | ${pnl('160.00')} | ${pnl('195.00')}`,
     ])
-    await expectWinLoss(page, { included: '3', wins: '2', losses: '1', rate: '66.7%', avgWin: pnl('157.50'), avgLoss: pnl('-120.00'), ratio: '1.31', maxWin: pnl('235.00'), maxLoss: pnl('-120.00') })
+    await expectWinLoss(page, { included: '5', wins: '4', losses: '1', excluded: null, rate: '80.0%', avgWin: pnl('78.75'), avgLoss: pnl('-120.00'), ratio: '0.66', maxWin: pnl('100.00'), maxLoss: pnl('-120.00') })
     await expect.poll(async () => (await eRows(page))[1]).toBe('EXPIRE | 到期作废 | 0 | 0 | 0.0%')
     await expect.poll(() => fRows(page)).toEqual(['expired | 已过期未处理 | 1 | 1 | 3,000.00', ...S_F])
     await expect(id(page, TID.fTotal)).toHaveText('12,500.00')

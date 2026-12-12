@@ -43,9 +43,15 @@ public final class StockReplay {
      * @param sale          lots taken by a valid outflow; empty for lots and violating outflows
      * @param violated      true for an outflow of more shares than {@code holdingBefore} (Q15)
      * @param lotProblem    FEAT-054: the outflow's selected lots cannot be applied (rule 3); it is then not applied
+     * @param split         FEAT-028: what a SPLIT did
      */
     public record Step(StockRecord record, long holdingBefore, Optional<SaleMatch> sale, boolean violated,
-                       Optional<LotProblem> lotProblem) {
+                       Optional<LotProblem> lotProblem, Optional<SplitOutcome> split) {
+
+        public Step(StockRecord record, long holdingBefore, Optional<SaleMatch> sale, boolean violated,
+                    Optional<LotProblem> lotProblem) {
+            this(record, holdingBefore, sale, violated, lotProblem, Optional.empty());
+        }
 
         public Step(StockRecord record, long holdingBefore, Optional<SaleMatch> sale, boolean violated) {
             this(record, holdingBefore, sale, violated, Optional.empty());
@@ -74,6 +80,11 @@ public final class StockReplay {
             return steps.stream().filter(s -> s.record().id() == recordId).findFirst();
         }
 
+        /** FEAT-028: what each SPLIT did, replay order. */
+        public List<SplitOutcome> splits() {
+            return steps.stream().flatMap(st -> st.split().stream()).toList();
+        }
+
         /** Current shares = sum of the open lots' remaining shares. */
         public long shares() {
             return openLots.stream().mapToLong(StockLot::remainingShares).sum();
@@ -94,7 +105,10 @@ public final class StockReplay {
         List<Step> steps = new ArrayList<>(ordered.size());
         for (StockRecord r : ordered) {
             long holding = lots.stream().mapToLong(StockLot::remainingShares).sum();
-            if (r.type().createsLot()) {
+            if (r.type() == StockTradeType.SPLIT) {
+                steps.add(new Step(r, holding, Optional.empty(), false, Optional.empty(),
+                        Optional.of(applySplit(lots, r))));
+            } else if (r.type().createsLot()) {
                 lots.add(new StockLot(r.id(), r.type(), r.tradedAt(), r.shares(), r.amount(), r.shares(), r.amount(),
                         r.note()));
                 seenLots.add(r.id());
@@ -121,7 +135,8 @@ public final class StockReplay {
      */
     public static List<StockLot> openLotsBefore(Collection<StockRecord> records, Instant tradedAt, long id) {
         List<StockRecord> earlier = records.stream()
-                .filter(r -> r.tradedAt().isBefore(tradedAt) || (r.tradedAt().equals(tradedAt) && r.id() < id))
+                .filter(r -> r.tradedAt().isBefore(tradedAt)
+                        || (r.tradedAt().equals(tradedAt) && r.type() != StockTradeType.SPLIT && r.id() < id))
                 .toList();
         return replay(earlier).openLots();
     }
@@ -206,11 +221,71 @@ public final class StockReplay {
         if (take == lot.remainingShares()) {
             lots.remove(index);
         } else {
-            lots.set(index, new StockLot(lot.sourceId(), lot.type(), lot.tradedAt(), lot.originalShares(),
-                    lot.originalCost(), lot.remainingShares() - take, lot.remainingCost().subtract(cost),
-                    lot.note()));
+            lots.set(index, lot.withRemaining(lot.remainingShares() - take, lot.remainingCost().subtract(cost)));
         }
         return new LotSale(lot.sourceId(), lot.type(), lot.tradedAt(), take, cost);
+    }
+
+    /**
+     * FEAT-028 rules 3-4 (Q317, and the confirmed rule that a later lot left with 0 shares hands its cost to the
+     * earliest lot): H = shares held; N = floor(H x new / old); f = H x new / old - N. Every lot but the earliest gets
+     * floor(remaining x new / old) shares and keeps its cost; the earliest gets N - the others (plus the cost of
+     * later lots left with 0 shares). When f &gt; 0 the fractional share takes cost = earliest cost x f /
+     * (earliest new shares + f), HALF_UP to cents, out of the earliest lot. Lots left with 0 shares are used up.
+     */
+    static SplitOutcome applySplit(List<StockLot> lots, StockRecord r) {
+        StockSplitRatio ratio = r.split();
+        long oldR = ratio.ratioOld();
+        long newR = ratio.ratioNew();
+        long h = lots.stream().mapToLong(StockLot::remainingShares).sum();
+        BigDecimal costBefore = lots.stream().map(StockLot::remainingCost).reduce(Money.ZERO, BigDecimal::add);
+        if (lots.isEmpty()) {
+            return new SplitOutcome(r.id(), ratio, r.tradedAt(), 0, 0, Money.ZERO, Money.ZERO, Optional.empty(),
+                    List.of());
+        }
+        long total = h * newR;
+        long n = total / oldR;
+        long numerator = total % oldR;
+        List<StockLot> before = List.copyOf(lots);
+        long[] sharesAfter = new long[before.size()];
+        BigDecimal[] costAfter = new BigDecimal[before.size()];
+        long others = 0;
+        BigDecimal merged = Money.ZERO;
+        for (int i = 1; i < before.size(); i++) {
+            StockLot lot = before.get(i);
+            sharesAfter[i] = lot.remainingShares() * newR / oldR;
+            if (sharesAfter[i] == 0) {
+                merged = merged.add(lot.remainingCost());
+                costAfter[i] = Money.ZERO;
+            } else {
+                costAfter[i] = lot.remainingCost();
+            }
+            others += sharesAfter[i];
+        }
+        sharesAfter[0] = n - others;
+        BigDecimal earliestCost = before.get(0).remainingCost().add(merged);
+        Optional<SplitOutcome.Fraction> fraction = Optional.empty();
+        if (numerator > 0) {
+            BigDecimal fractionCost = earliestCost.multiply(BigDecimal.valueOf(numerator))
+                    .divide(BigDecimal.valueOf(sharesAfter[0] * oldR + numerator), Money.SCALE, RoundingMode.HALF_UP);
+            earliestCost = earliestCost.subtract(fractionCost);
+            fraction = Optional.of(new SplitOutcome.Fraction(new FractionalShares(numerator, oldR), fractionCost,
+                    before.get(0)));
+        }
+        costAfter[0] = sharesAfter[0] == 0 ? Money.ZERO : earliestCost;
+        List<SplitOutcome.LotChange> changes = new ArrayList<>();
+        lots.clear();
+        for (int i = 0; i < before.size(); i++) {
+            StockLot lot = before.get(i);
+            int after = Math.toIntExact(sharesAfter[i]);
+            changes.add(new SplitOutcome.LotChange(lot, after, costAfter[i], i == 0 && fraction.isPresent()));
+            if (after > 0) {
+                lots.add(lot.adjusted(new SplitAdjustment(r.id(), ratio, r.tradedAt(), lot.remainingShares(), after,
+                        lot.remainingCost(), costAfter[i])));
+            }
+        }
+        BigDecimal costAfterTotal = costBefore.subtract(fraction.map(SplitOutcome.Fraction::cost).orElse(Money.ZERO));
+        return new SplitOutcome(r.id(), ratio, r.tradedAt(), h, n, costBefore, costAfterTotal, fraction, changes);
     }
 
     /** Remaining cost x taken / remaining shares, HALF_UP to cents (Q69, Q87). */

@@ -232,12 +232,19 @@ class Feat051CloseLotsMigrationSystemTest {
                 "6 4 1", "6 5 1",
                 "9 7 2", "9 8 2",
                 "11 10 2");
-        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 21"))
-                .as("V21 is the latest migration (adapt the V20/V21/V19 undo below if a later one is added)")
+        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 24"))
+                .as("V24 is the latest migration (adapt the V24/V23/V22/V20/V21/V19 undo below if a later one is added)")
                 .containsExactly("0");
         List<String> latestBefore = rows(url,
                 "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success");
 
+        // FEAT-061's V24 first: it only recomputes ASSIGN_* / EXERCISE_* stock_trade.amount and this test has no stock
+        // records, so undoing it is just forgetting it
+        exec(url, "DELETE FROM \"flyway_schema_history\" WHERE version = '24'");
+        // then FEAT-062's V23 (option_contract_adjustment, option_trade split columns / constraints; no split here), then
+        // FEAT-028's V22 (stock_trade columns / constraints; this test has no stock records)
+        exec(url, V23SplitOptionUndo.SQL.toArray(new String[0]));
+        exec(url, V22StockSplitUndo.SQL.toArray(new String[0]));
         // back to a V16 database with the same business rows: undo FEAT-054's V20 / V21 if present (stock_sell_lot and
         // its backfill; this test has no stock records), V19 (FEAT-052 quote columns / constraint, no data of this test
         // lives there) and V17 (option_close_lot; V18 is the Java backfill into it), then forget all of them
@@ -281,6 +288,6 @@ class Feat051CloseLotsMigrationSystemTest {
                 .isEqualTo(lotsBefore);
         assertThat(backups("feat051db")).as("Q60 backup before the pending migrations").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V17, V18, V19 (and FEAT-054's V20, V21) re-applied").isEqualTo(latestBefore);
+                .as("V17, V18, V19 (and FEAT-054's V20, V21, FEAT-028's V22, FEAT-062's V23, FEAT-061's V24) re-applied").isEqualTo(latestBefore);
     }
 }

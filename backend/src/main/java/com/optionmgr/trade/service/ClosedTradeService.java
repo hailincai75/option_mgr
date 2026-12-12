@@ -67,9 +67,10 @@ public class ClosedTradeService {
             return new ClosedRecordKey(ClosedRecordType.OPTION, trade.trade().getId(), trade.trade().getTradedAt());
         }
 
+        /** FEAT-062: the deliverable symbol (P&amp;L by symbol groups adjusted contracts under it). */
         @Override
         public String symbol() {
-            return trade.trade().getSymbol();
+            return trade.deliverableSymbol();
         }
 
         @Override
@@ -142,7 +143,9 @@ public class ClosedTradeService {
         return stockTradeService.views(accountId, sales).stream()
                 .map(v -> new StockSaleView(v.trade(), new ClosedStockSale(v.trade().getShares(),
                         v.trade().getAmount(), v.sale().orElseThrow(
-                                () -> new IllegalStateException("stock sale " + v.trade().getId() + " has no match")))))
+                                () -> new IllegalStateException("stock sale " + v.trade().getId() + " has no match")),
+                        // FEAT-028: the cash of a fractional share
+                        v.fraction().map(com.optionmgr.stock.domain.SplitOutcome.Fraction::shares).orElse(null))))
                 .toList();
     }
 }

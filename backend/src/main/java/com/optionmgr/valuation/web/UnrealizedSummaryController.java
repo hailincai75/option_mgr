@@ -23,7 +23,7 @@ public class UnrealizedSummaryController {
     public record GroupResponse(BigDecimal marketValue, BigDecimal unrealizedPnl, int includedCount, int noQuoteCount,
                                 int expiredPendingCount) {
 
-        static GroupResponse of(UnrealizedSummary.Group g) {
+        public static GroupResponse of(UnrealizedSummary.Group g) {
             return new GroupResponse(g.marketValue(), g.unrealizedPnl(), g.includedCount(), g.noQuoteCount(),
                     g.expiredPendingCount());
         }

@@ -7,7 +7,9 @@ public enum GreeksStatus {
     /** The contract never had a CBOE quote (never matched, index Q149), even with a manual mark: {@code 无报价}. */
     NO_QUOTE,
     /** Expiration date before today (New York) and not yet handled: {@code 已到期，待处理} (Q171). */
-    EXPIRED_PENDING;
+    EXPIRED_PENDING,
+    /** FEAT-062 (Q338): an adjusted contract (split): no Greeks, {@code —}. */
+    NOT_APPLICABLE;
 
     /** The text the page shows in all Greeks columns; {@code null} for {@link #OK}. */
     public String label() {
@@ -15,6 +17,7 @@ public enum GreeksStatus {
             case OK -> null;
             case NO_QUOTE -> "无报价";
             case EXPIRED_PENDING -> "已到期，待处理";
+            case NOT_APPLICABLE -> "—";
         };
     }
 }

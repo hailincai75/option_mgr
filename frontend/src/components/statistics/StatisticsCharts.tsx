@@ -24,7 +24,6 @@ import {
   binLabel,
   ENDING_TYPE_LABELS,
   endingLegendLabel,
-  excludedText,
   EXPIRED_UNPROCESSED_LABEL,
   percentText,
   plotNumber,
@@ -367,7 +366,6 @@ interface BinDatum {
 
 export function WinLossChart({ data }: { data: StatisticsWinLoss }) {
   const prefix = 'stats-win-loss'
-  const excluded = excludedText(data)
   const noRecords = data.includedCount + data.excludedCount === 0
   const bins: BinDatum[] = data.histogram.bins.map((bin) => ({
     label: binLabel(bin.lower, bin.upper),
@@ -445,11 +443,6 @@ export function WinLossChart({ data }: { data: StatisticsWinLoss }) {
           <NullableMoney value={data.largestLoss} testId={`${prefix}-largest-loss`} />
         </StatTile>
       </div>
-      {excluded !== null && (
-        <Typography.Text type="secondary" data-testid={`${prefix}-excluded`}>
-          {excluded}
-        </Typography.Text>
-      )}
       {histogram}
     </Space>
   )

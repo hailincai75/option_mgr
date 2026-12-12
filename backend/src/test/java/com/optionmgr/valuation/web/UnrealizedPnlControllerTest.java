@@ -40,7 +40,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * FEAT-017 acceptance criteria 1–10 (backend) through the HTTP API with the in-memory fake quote sources and a
  * movable clock. Scenario (requirement): 2026-11-23 (Monday) 10:00 fetch; account A (id 1): P1 STO 1 QRTV
  * 2026-12-18 50P 118.70, P2 BTO 2 QRTV 55C 301.30, P3 STO 1 IXQZ 65C 84.35, P4 STO 1 QRTV 47.5P 45.00 (never in the
- * chain), 100 IXQZ cost 5,880.00 at 61.10; account B: P5 STO 1 QRTV 50P 120.00. Fictional tickers.
+ * chain), 100 IXQZ cost 5,880.00 at 61.10; account B: P5 STO 1 QRTV 50P 120.00. Fictional tickers. FEAT-063: the same
+ * unrealized totals, quote time and realized + unrealized sums on {@code GET /api/pnl-summary}.
  */
 @SpringBootTest(properties = "optionmgr.quotes.transport=in-memory")
 @AutoConfigureMockMvc
@@ -364,6 +365,115 @@ class UnrealizedPnlControllerTest {
         assertThat(r.body().get("code").asText()).isEqualTo("ACCOUNT_NOT_FOUND");
         r = call(post("/api/positions/unrealized-summary").header(AccountRef.HEADER, "1"));
         assertThat(r.status()).isEqualTo(405);
+    }
+
+    // ---------------------------------------------------------------- FEAT-063: pnl-summary carries the unrealized
+
+    JsonNode pnl(String account, String query) throws Exception {
+        return ok(get("/api/pnl-summary" + query).header(AccountRef.HEADER, account));
+    }
+
+    /** {@code pnl-summary.unrealized} without the quote time = {@code unrealized-summary} of the same scope. */
+    void assertSameAsUnrealizedSummary(JsonNode pnl, String account) throws Exception {
+        ObjectNode u = pnl.get("unrealized").deepCopy();
+        u.remove("quotesLastSuccessAt");
+        u.remove("quotesLastSuccessAtLocal");
+        assertThat(u).isEqualTo(ok(get("/api/positions/unrealized-summary").header(AccountRef.HEADER, account)));
+    }
+
+    static void assertSums(JsonNode pnl, String option, String stock, String total) {
+        JsonNode s = pnl.get("realizedPlusUnrealized");
+        assertThat(s.get("option").asText()).isEqualTo(option);
+        assertThat(s.get("stock").asText()).isEqualTo(stock);
+        assertThat(s.get("total").asText()).isEqualTo(total);
+    }
+
+    /** Account A after STC P2 (+67.40 realized): option −6.95 / stock 230.00 unrealized (FEAT-017 AC 9). */
+    void scenarioWithRealized() throws Exception {
+        scenario();
+        run("2026-11-23T10:00:00");
+        at("2026-11-23T10:10:00");
+        trade(1, "/api/option-trades/closes", "STC", "QRTV", "2026-12-18", "55", "CALL", 2, "368.70",
+                "2026-11-23T10:10");
+    }
+
+    @Test
+    void feat063_allTimeCarriesTheUnrealizedSnapshotAndTheSums() throws Exception {
+        scenarioWithRealized();
+        JsonNode p = pnl("1", "");
+        // existing fields unchanged
+        assertThat(p.get("closedCount").asInt()).isEqualTo(1);
+        assertThat(p.get("realizedPnlTotal").asText()).isEqualTo("67.40");
+        assertThat(p.at("/option/realizedPnl").asText()).isEqualTo("67.40");
+        assertThat(p.at("/stock/realizedPnl").asText()).isEqualTo("0.00");
+        // rule 1: the same numbers as unrealized-summary / the positions page
+        JsonNode u = p.get("unrealized");
+        assertThat(u.get("asOfDate").asText()).isEqualTo("2026-11-23");
+        assertGroup(u.get("option"), "-210.00", "-6.95", 2, 1, 0);
+        assertGroup(u.get("stock"), "6110.00", "230.00", 1, 0, 0);
+        assertGroup(u.get("total"), "5900.00", "223.05", 3, 1, 0);
+        assertThat(u.get("excludedLabel").asText()).isEqualTo("1 个持仓无报价，未计入");
+        assertSameAsUnrealizedSummary(p, "1");
+        // Q341: last successful run
+        assertThat(u.get("quotesLastSuccessAt").asText()).isEqualTo("2026-11-23T15:00:00Z");
+        assertThat(u.get("quotesLastSuccessAtLocal").asText()).isEqualTo("2026-11-23T10:00:00");
+        // rule 3: realized + unrealized, by the backend
+        assertSums(p, "60.45", "230.00", "290.45");
+    }
+
+    @Test
+    void feat063_dateRangeKeepsTheSnapshotButHasNoSums() throws Exception {
+        scenarioWithRealized();
+        JsonNode all = pnl("1", "");
+        for (String q : new String[] {"?startDate=2026-11-01&endDate=2026-11-30", "?startDate=2026-11-01",
+                "?endDate=2026-11-30", "?startDate=2026-12-01"}) {
+            JsonNode p = pnl("1", q);
+            assertThat(p.get("realizedPlusUnrealized").isNull()).as(q).isTrue();
+            assertThat(p.get("unrealized")).as(q).isEqualTo(all.get("unrealized"));
+        }
+        assertThat(pnl("1", "?startDate=2026-12-01").get("closedCount").asInt()).isZero();
+        // empty parameters are "not given" (existing rule): sums present
+        assertSums(pnl("1", "?startDate=&endDate="), "60.45", "230.00", "290.45");
+    }
+
+    @Test
+    void feat063_allAccountsAndAccountB() throws Exception {
+        scenarioWithRealized();
+        JsonNode b = pnl(String.valueOf(accountB), "");
+        assertThat(b.get("realizedPnlTotal").asText()).isEqualTo("0.00");
+        assertGroup(b.at("/unrealized/total"), "-125.00", "-5.00", 1, 0, 0);
+        assertThat(b.at("/unrealized/excludedLabel").isNull()).isTrue();
+        assertSums(b, "-5.00", "0.00", "-5.00");
+
+        JsonNode all = pnl("ALL", "");
+        assertGroup(all.at("/unrealized/option"), "-335.00", "-11.95", 3, 1, 0);
+        assertGroup(all.at("/unrealized/total"), "5775.00", "218.05", 4, 1, 0);
+        assertSameAsUnrealizedSummary(all, "ALL");
+        assertSums(all, "55.45", "230.00", "285.45");
+    }
+
+    @Test
+    void feat063_manualMarkIsReflectedOnTheNextRead() throws Exception {
+        scenarioWithRealized();
+        overrideMark("47.5", "PUT", "0.30");
+        JsonNode p = pnl("1", "");
+        assertGroup(p.at("/unrealized/option"), "-240.00", "8.05", 3, 0, 0);
+        assertThat(p.at("/unrealized/excludedLabel").isNull()).isTrue();
+        assertSameAsUnrealizedSummary(p, "1");
+        assertSums(p, "75.45", "230.00", "305.45");
+    }
+
+    @Test
+    void feat063_emptyAccountNeverFetched() throws Exception {
+        long empty = newAccount("空账户");
+        JsonNode p = pnl(String.valueOf(empty), "");
+        for (String g : new String[] {"option", "stock", "total"}) {
+            assertGroup(p.get("unrealized").get(g), "0.00", "0.00", 0, 0, 0);
+        }
+        assertThat(p.at("/unrealized/excludedLabel").isNull()).isTrue();
+        assertThat(p.at("/unrealized/quotesLastSuccessAt").isNull()).isTrue();
+        assertThat(p.at("/unrealized/quotesLastSuccessAtLocal").isNull()).isTrue();
+        assertSums(p, "0.00", "0.00", "0.00");
     }
 
     // ---------------------------------------------------------------- helpers

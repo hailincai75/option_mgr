@@ -105,6 +105,46 @@ public enum ErrorCode {
     ALL_ACCOUNTS_READ_ONLY(HttpStatus.BAD_REQUEST),
     /** FEAT-035 Q223-Q225: a read endpoint that does not (yet) support {@code X-Account-Id: ALL}. */
     ALL_ACCOUNTS_NOT_SUPPORTED(HttpStatus.BAD_REQUEST),
+    /** FEAT-028 R4: the symbol already has a split on that date. */
+    STOCK_SPLIT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 R3: no shares at the split point. */
+    STOCK_SPLIT_NO_SHARES(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 rule 3: more than 10,000,000 shares after the split. */
+    STOCK_SPLIT_SHARES_TOO_LARGE(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 R7: stock records at or before the latest split point are locked. */
+    STOCK_SPLIT_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 R8: only the latest split without later stock records can be deleted. */
+    STOCK_SPLIT_NOT_DELETABLE(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 R9: delete the fractional share's cash first. */
+    STOCK_SPLIT_FRACTION_SETTLED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 R11: the fractional share's cash is already entered. */
+    STOCK_SPLIT_FRACTION_ALREADY_SETTLED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028: edit / delete of a fractional share's cash that is not entered. */
+    STOCK_SPLIT_FRACTION_NOT_SETTLED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028: the split has no fractional share. */
+    STOCK_SPLIT_NO_FRACTION(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028 rule 11: only the note of a split can be edited. */
+    STOCK_SPLIT_NOT_EDITABLE(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-028: generic stock-trade edit / delete of a SPLIT / FRACTION_CASH record. */
+    STOCK_TRADE_FROM_SPLIT(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062: an affected contract still has records after the split point. */
+    STOCK_SPLIT_LATER_OPTION_RECORDS(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 2: an affected option position has no new symbol. */
+    STOCK_SPLIT_OPTION_SYMBOL_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 2: an adjustment names a contract without an open position at the split point. */
+    STOCK_SPLIT_OPTION_ADJUSTMENT_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 2: records already exist on the adjusted contract's key. */
+    STOCK_SPLIT_ADJUSTED_CONTRACT_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 10: an adjusted contract of the split has closes / expiries. */
+    STOCK_SPLIT_ADJUSTED_OPTION_USED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 3: edit / delete of a SPLIT_REMOVE / SPLIT_OPEN record. */
+    OPTION_TRADE_FROM_SPLIT(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062 rule 8: assignment / exercise / expiration adjustment of an adjusted contract. */
+    OPTION_ADJUSTED_NOT_DELIVERABLE(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062: a new open on an adjusted contract. */
+    OPTION_ADJUSTED_CONTRACT_OPEN(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-062: the account has no adjusted contract with this key. */
+    ADJUSTED_CONTRACT_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus status;

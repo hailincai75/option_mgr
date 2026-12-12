@@ -165,7 +165,7 @@ describe('stock list URL state (AC 3)', () => {
     [{ ...EMPTY_STOCK_FILTERS, symbol: 'ABCDEFGHIJK' }, { symbol: '标的最多 10 个字符' }],
     [
       { ...EMPTY_STOCK_FILTERS, type: ['SHORT'] },
-      { type: '类型只能是 BUY、SELL、TRANSFER_IN、ASSIGN_BUY、ASSIGN_SELL、EXERCISE_BUY、EXERCISE_SELL' },
+      { type: '类型只能是 BUY、SELL、TRANSFER_IN、ASSIGN_BUY、ASSIGN_SELL、EXERCISE_BUY、EXERCISE_SELL、SPLIT、FRACTION_CASH' },
     ],
     [{ ...EMPTY_STOCK_FILTERS, startDate: '2026/11/04' }, { startDate: '日期格式不正确（YYYY-MM-DD）' }],
     [

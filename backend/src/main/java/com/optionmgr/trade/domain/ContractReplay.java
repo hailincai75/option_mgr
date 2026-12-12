@@ -104,14 +104,17 @@ public final class ContractReplay {
                         lots.subList(0, covered).clear();
                     }
                     closed.forEach(l -> closedBy.put(l.tradeId(), t));
-                    BigDecimal released = closed.stream().map(PositionLot::remainingFrozen)
+                    // FEAT-062: a split removal releases nothing (the frozen cash moves with the carried lots)
+                    BigDecimal released = t.action() == TradeAction.SPLIT_REMOVE ? Money.ZERO
+                            : closed.stream().map(PositionLot::remainingFrozen).reduce(Money.ZERO, BigDecimal::add);
+                    // FEAT-061 (replaces Q8 / Q111): an assignment's / exercise's option P&L is the covered lots'
+                    // opening net (cash sign; the stock leg holds only strike amount and fee);
+                    // FEAT-062 Q333: a split removal's is 0 (carried over)
+                    BigDecimal lotsNet = closed.stream().map(PositionLot::remainingNetAmount)
                             .reduce(Money.ZERO, BigDecimal::add);
-                    // FEAT-013 Q8 / FEAT-014 Q111: an assignment's / exercise's option P&L is 0 (the premium goes
-                    // into the stock leg)
-                    BigDecimal pnl = t.action().hasStockLeg()
-                            ? Money.ZERO
-                            : closed.stream().map(PositionLot::remainingNetAmount)
-                                    .reduce(t.cashChange(), BigDecimal::add);
+                    BigDecimal pnl = t.action() == TradeAction.SPLIT_REMOVE ? Money.ZERO
+                            : t.action().hasStockLeg() ? lotsNet
+                            : lotsNet.add(t.cashChange());
                     match = Optional.of(new CloseMatch(closed, released, pnl));
                     if (lots.isEmpty()) {
                         multiplier = 0;

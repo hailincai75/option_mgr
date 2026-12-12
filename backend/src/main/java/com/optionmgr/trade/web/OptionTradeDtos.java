@@ -3,7 +3,9 @@ package com.optionmgr.trade.web;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.optionmgr.common.time.MarketLocalDateTimeDeserializer;
 import com.optionmgr.trade.domain.OptionType;
+import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.trade.domain.PositionDirection;
+import com.optionmgr.trade.domain.PositionLot;
 import com.optionmgr.trade.domain.Symbols;
 import com.optionmgr.trade.domain.TradeAction;
 import jakarta.validation.constraints.DecimalMax;
@@ -117,7 +119,33 @@ public final class OptionTradeDtos {
             /* FEAT-013: figures of an assignment (ASG), null otherwise */
             AssignmentResponse assignment,
             /* FEAT-014: figures of an exercise (EXR), null otherwise */
-            ExerciseResponse exercise) {
+            ExerciseResponse exercise,
+            /* FEAT-062: the stock split of a SPLIT_REMOVE / SPLIT_OPEN, null otherwise */
+            Long splitTradeId,
+            PositionDirection splitDirection,
+            CarriedFromResponse carriedFrom,
+            AdjustedContractRef adjustedContract,
+            String deliverableSymbol) {
+    }
+
+    /** FEAT-062: a SPLIT_OPEN's original opening trade. */
+    public record CarriedFromResponse(long tradeId, TradeAction action, Instant tradedAt, String tradedAtLocal) {
+    }
+
+    /** FEAT-062: a carried lot's original lot (lot objects). */
+    public record CarriedLotRef(long tradeId, TradeAction action) {
+        public static CarriedLotRef of(PositionLot l) {
+            return l.carry() == null ? null : new CarriedLotRef(l.carry().fromTradeId(), l.carry().fromAction());
+        }
+    }
+
+    /** FEAT-062: the adjusted contract a record belongs to. */
+    public record AdjustedContractRef(long id, String symbol, String contractLabel, String originalContractLabel,
+                                      String splitRatioLabel, LocalDate splitEffectiveDate) {
+        public static AdjustedContractRef of(com.optionmgr.trade.domain.AdjustedContract a) {
+            return a == null ? null : new AdjustedContractRef(a.id(), a.newSymbol(), a.contract().label(),
+                    a.original().label(), a.splitRatio(), MarketTime.toLocal(a.splitAt()).toLocalDate());
+        }
     }
 
     /**
@@ -380,12 +408,21 @@ public final class OptionTradeDtos {
 
     /** FEAT-051: one selectable lot; {@code selected}: in the close's current selection. */
     public record CloseLotChoice(long tradeId, TradeAction action, Instant tradedAt, String tradedAtLocal,
-                                 int contracts, BigDecimal netAmount, BigDecimal frozen, boolean selected) {
+                                 int contracts, BigDecimal netAmount, BigDecimal frozen, boolean selected,
+                                 CarriedLotRef carriedFrom) {
     }
 
     /** FEAT-004: one whole lot covered by a close. */
     public record CoveredLotResponse(long tradeId, TradeAction action, Instant tradedAt, String tradedAtLocal,
-                                     int contracts, BigDecimal netAmount, BigDecimal frozen) {
+                                     int contracts, BigDecimal netAmount, BigDecimal frozen,
+                                     CarriedLotRef carriedFrom) {
+        /** FEAT-062: a carried lot shows SPLIT_OPEN with the original opening time (rule 3). */
+        public static CoveredLotResponse of(PositionLot l) {
+            return new CoveredLotResponse(l.tradeId(), l.displayAction(), l.openedAt(),
+                    MarketTime.toLocal(l.openedAt()).format(java.time.format.DateTimeFormatter.ofPattern(
+                            "uuuu-MM-dd'T'HH:mm:ss")), l.originalContracts(), l.originalNetAmount(),
+                    l.originalFrozen(), CarriedLotRef.of(l));
+        }
     }
 
     /**

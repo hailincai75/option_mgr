@@ -1,5 +1,9 @@
 # FEAT-019 组合 Greeks 汇总（只读，实时计算，不存库）
 
+> **FEAT-062 修订**：调整后合约行归入 `deliverableSymbol` 的组但不计入 Greeks；组与全组合新增 `adjustedCount`，`excludedLabel` 可追加 `N 个调整后合约不算 Greeks`。见 [FEAT-062.md](FEAT-062.md)。
+
+> **FEAT-028 修订**：持股为 0（只有待入账零股）的股票行不计入股票 Delta，不形成组。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：~~`X-Account-Id: ALL` → 400 `ALL_ACCOUNTS_NOT_SUPPORTED`（跨账户 Greeks 汇总在 FEAT-047，Q224）。~~ 见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-047 修订**：接受 `X-Account-Id: ALL`。响应结构不变、不加账户字段（Q234 A）；同一标的跨账户**合并为一组**（Q224 B）：期权行、持股数、计数都是全部账户之和，`dollarExposure` = 合并后的 `netDelta` × 标的价再 `HALF_UP` 到分（Q233 A，可能与各账户敞口之和差几分）；全组合按合并后的组计算（`noUnderlyingPriceCount` 按合并后的标的计）。单账户行为与数字不变。见 [FEAT-047.md](FEAT-047.md)。

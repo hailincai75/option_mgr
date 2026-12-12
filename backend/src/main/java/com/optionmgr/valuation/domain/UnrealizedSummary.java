@@ -52,7 +52,12 @@ public record UnrealizedSummary(Group option, Group stock, Group total, String e
 
     /** {@code N 个持仓无报价、M 个持仓已到期待处理，未计入}, either part omitted when 0; {@code null} when both are 0. */
     static String excludedLabel(int noQuote, int expiredPending) {
-        if (noQuote == 0 && expiredPending == 0) {
+        return excludedLabel(noQuote, expiredPending, 0);
+    }
+
+    /** As above; FEAT-062: {@code K 个调整后合约不算 Greeks} appended (Greeks summary only). */
+    static String excludedLabel(int noQuote, int expiredPending, int adjusted) {
+        if (noQuote == 0 && expiredPending == 0 && adjusted == 0) {
             return null;
         }
         StringBuilder s = new StringBuilder();
@@ -64,6 +69,12 @@ public record UnrealizedSummary(Group option, Group stock, Group total, String e
                 s.append('、');
             }
             s.append(expiredPending).append(" 个持仓已到期待处理");
+        }
+        if (adjusted > 0) {
+            if (!s.isEmpty()) {
+                s.append('、');
+            }
+            s.append(adjusted).append(" 个调整后合约不算 Greeks");
         }
         return s.append("，未计入").toString();
     }

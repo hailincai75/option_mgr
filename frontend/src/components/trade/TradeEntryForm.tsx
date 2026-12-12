@@ -60,7 +60,7 @@ const FIELD_NAMES: readonly (keyof TradeEntryFormValues)[] = [
 ]
 
 /** Directions recorded on this page (EXP 到期作废 / ASG 被指派 / EXR 行权 only come from the positions page). */
-type EntryAction = Exclude<TradeAction, 'EXP' | 'ASG' | 'EXR'>
+type EntryAction = Exclude<TradeAction, 'EXP' | 'ASG' | 'EXR' | 'SPLIT_REMOVE' | 'SPLIT_OPEN'>
 
 const ACTION_OPTIONS: { value: EntryAction; label: string }[] = [
   { value: 'STO', label: 'STO 卖出开仓' },

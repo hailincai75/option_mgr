@@ -1,5 +1,7 @@
 # FEAT-006 已实现盈亏 / 已平仓记录
 
+> **FEAT-062 修订**：`SPLIT_REMOVE` 不是已实现记录、不出现；期权行新增 `deliverableSymbol`，`coveredLots[]` 新增 `carriedFrom`；`symbol` 筛选也匹配 `deliverableSymbol`。见 [FEAT-062.md](FEAT-062.md)。
+
 > **FEAT-046 修订**：`GET /api/closed-trades` 接受 `X-Account-Id: ALL`：参数（含 `type`）、校验、错误不变；行新增 `accountId`、`accountName`；排序原规则 + `accountId` 升序，合并后分页；`filteredCount` / `filteredRealizedPnlTotal` 为全部账户之和，与 `ALL` 的盈亏汇总一致。见 [FEAT-046.md](FEAT-046.md)。
 
 > **FEAT-051 修订（行为变化）**：被平批次 = 每笔平仓**保存**的所选批次（`coveredLots` 按开仓时间顺序，可不连续），不再在读取时按 FIFO 重新匹配；下文"补录、修改、删除交易后，结果自动是新的匹配（Q39）"对平仓不再成立（作废 / 被指派 / 行权仍按 FIFO 重放）。字段、格式不变。见 [FEAT-051.md](FEAT-051.md)。

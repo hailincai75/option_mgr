@@ -162,6 +162,13 @@ const TEXT = {
   feeHint: '券商收取的行权手续费',
   putCoveredHint: '被 call 覆盖的股票不能卖出',
   stockHint: '由行权生成，在交易列表删除',
+  // FEAT-061 rule 2 wording (frontend ExercisePositionModal / ClosedTradesPage constants)
+  callExplanation:
+    '按行权价买入股票：买股金额 = 行权价 × 股数，股票成本 = 买股金额 + 行权费，现金减少（买股金额 + 行权费）；期权已实现盈亏 = −被行权批次的权利金（开仓净额）。记错可以在交易列表中删除。',
+  putExplanation:
+    '按行权价交出股票，默认按 FIFO，也可指定批次；行权金额 = 行权价 × 股数，卖出实收 = 行权金额 − 行权费，现金增加（行权金额 − 行权费）；期权已实现盈亏 = −被行权批次的权利金（开仓净额）。被 call 覆盖的股票不能卖出。记错可以在交易列表中删除。',
+  closedPageNote:
+    '行权（多头）的期权已实现盈亏为付出的开仓净额（负数），记在行权日：call 行权的股票成本 = 行权价 × 股数 + 行权费，put 行权的卖出实收 = 行权价 × 股数 − 行权费；put 行权另有“行权卖出”股票行，一次计 2 笔。',
 }
 
 // ------------------------------------------------------------------------------------------------ dates & data
@@ -456,7 +463,7 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d.getByTestId(S.exDate)).toHaveAttribute('max', EXP)
     await expect(d.getByTestId(S.exFee)).toHaveValue('0.00')
     await expect(d).toContainText(TEXT.feeHint)
-    await expect(d.getByTestId(S.exExplanation)).toBeVisible()
+    await expect(d.getByTestId(S.exExplanation)).toHaveText(TEXT.callExplanation)
     await expect(d.getByTestId(S.exExplanation)).not.toContainText(TEXT.putCoveredHint)
     await d.getByTestId(S.exCancel).click()
     await expect(ui.dialog(S.exModal)).toBeHidden()
@@ -467,6 +474,7 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(p.getByTestId(S.exAvailableCash)).toHaveCount(0)
     expect(await ui.contractOptions(p)).toEqual(['1 张（100 股）'])
     await expect(p.getByTestId(S.exExplanation)).toContainText(TEXT.putCoveredHint)
+    await expect(p.getByTestId(S.exExplanation)).toHaveText(TEXT.putExplanation)
     await p.getByTestId(S.exCancel).click()
     await expect(ui.dialog(S.exModal)).toBeHidden()
   })
@@ -505,7 +513,7 @@ test.describe('FEAT-014 主动行权', () => {
     expect(body.message).toBe('空头持仓不能行权（被行权请用"被指派"）')
   })
 
-  test('AC2 call 全部行权（对话框）：结果全部后端值；不刷新页面，持仓 / 资金 / 交易列表 / 股票页 / 已平仓 1 行 0.00 共 1 笔都更新；审计无记录', async ({ page }) => {
+  test('AC2 call 全部行权（对话框）：结果全部后端值；不刷新页面，持仓 / 资金 / 交易列表 / 股票页 / 已平仓 1 行 −460.00 共 1 笔都更新；审计无记录', async ({ page }) => {
     await scenarioE()
     const ui = new Ui(page)
     await page.goto('/')
@@ -525,19 +533,19 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d.getByTestId(S.exResultShares)).toHaveText('300 股 QRTV')
     await expect(d.getByTestId(S.exResultPurchase)).toHaveText('9,000.00')
     await expect(d.getByTestId(S.exResultFee)).toHaveText('0.00')
-    await expect(d.getByTestId(S.exResultStockCost)).toHaveText('9,460.00')
-    await expect(d.getByTestId(S.exResultCostPerShare)).toHaveText('31.5333')
+    await expect(d.getByTestId(S.exResultStockCost)).toHaveText('9,000.00')
+    await expect(d.getByTestId(S.exResultCostPerShare)).toHaveText('30.0000')
     await expect(d.getByTestId(S.exResultCashChange)).toHaveText(`${MINUS}9,000.00`)
-    await expect(d.getByTestId(S.exResultPnl)).toHaveText('0.00')
+    await expect(d.getByTestId(S.exResultPnl)).toHaveText(`${MINUS}460.00`)
     await expect(d.getByTestId(S.exResultSaleAmount)).toHaveCount(0)
     await expect(d.getByTestId(S.exResultSoldLots)).toHaveCount(0)
     await d.getByTestId(S.exDone).click()
     await expect(ui.dialog(S.exModal)).toBeHidden()
     expect((await apiGet<{ action: string }>('/api/option-trades/5')).action).toBe('EXR')
 
-    // positions: QRTV option gone; QRTV stock 300 shares 9,460.00
+    // positions: QRTV option gone; QRTV stock 300 shares 9,000.00
     await expect.poll(() => ui.positionContracts()).not.toContain(QC)
-    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 300 9,460.00 31.5333', 'XYZ 200 8,000.00 40.0000'])
+    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 300 9,000.00 30.0000', 'XYZ 200 8,000.00 40.0000'])
 
     await ui.id(S.nav('cash')).click()
     const cash = new CashPage(page)
@@ -559,7 +567,7 @@ test.describe('FEAT-014 主动行权', () => {
     await ui.id(S.nav('stocks')).click()
     await expect(ui.id(S.stockListPage)).toBeVisible()
     await expect.poll(async () => (await ui.stockCells())[0]).toEqual({
-      time: `${EXP} 16:00`, type: '行权买入', symbol: 'QRTV', shares: '300', amount: '成本 9,460.00', price: '每股 31.5333', pnl: '—',
+      time: `${EXP} 16:00`, type: '行权买入', symbol: 'QRTV', shares: '300', amount: '成本 9,000.00', price: '每股 30.0000', pnl: '—',
     })
     const srow = ui.stockRow(2)
     await expect(srow.getByTestId(S.stockExerciseLink)).toHaveText('来自行权 #5')
@@ -570,15 +578,15 @@ test.describe('FEAT-014 主动行权', () => {
 
     await ui.id(S.nav('closed')).click()
     await expect(ui.id(S.closedCount)).toHaveText('共 1 笔平仓')
-    await expect(ui.id(S.closedTotal)).toHaveText('0.00')
-    await expect(ui.id(S.closedExercisePageNote)).toBeVisible()
+    await expect(ui.id(S.closedTotal)).toHaveText(`${MINUS}460.00`)
+    await expect(ui.id(S.closedExercisePageNote)).toHaveText(TEXT.closedPageNote)
     expect(await ui.closedCells()).toEqual([
-      { time: `${EXP} 16:00`, type: '期权', contract: QC, action: '行权', direction: '多头', contracts: '3', openingNet: `${MINUS}460.00`, openingPer: `每张 ${MINUS}153.33`, closeNet: '0.00', closePer: '每张 0.00', pnl: '0.00' },
+      { time: `${EXP} 16:00`, type: '期权', contract: QC, action: '行权', direction: '多头', contracts: '3', openingNet: `${MINUS}460.00`, openingPer: `每张 ${MINUS}153.33`, closeNet: '0.00', closePer: '每张 0.00', pnl: `${MINUS}460.00` },
     ])
-    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('权利金已计入股票成本（300 股 QRTV，成本 9,460.00）')
+    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('得到 300 股 QRTV，成本 9,000.00')
 
     await ui.id(S.nav('home')).click()
-    await expect(ui.id(S.dashRealizedTotal)).toHaveText('0.00')
+    await expect(ui.id(S.dashRealizedTotal)).toHaveText(`${MINUS}460.00`)
     await expect(ui.id(S.dashRealizedCount)).toHaveText('1')
 
     await ui.id(S.nav('audit')).click()
@@ -587,7 +595,7 @@ test.describe('FEAT-014 主动行权', () => {
     await ui.expectNoReload()
   })
 
-  test('AC3 put 行权（对话框）：行权金额 4,500.00、实收 4,380.00、交出 T1 100 股 4,000.00、+380.00、现金 +4,500.00；16,010.00；已平仓 2 行（行权卖出在上）共 2 笔；汇总 / 首页 +380.00（2 笔）', async ({ page }) => {
+  test('AC3 put 行权（对话框）：行权金额 4,500.00、实收 4,500.00、交出 T1 100 股 4,000.00、股票 +500.00、期权 −120.00、现金 +4,500.00；16,010.00；已平仓 2 行（行权卖出在上）共 2 笔；汇总 / 首页 +380.00（2 笔）', async ({ page }) => {
     await scenarioE()
     const ui = new Ui(page)
     await ui.openPositions()
@@ -601,15 +609,15 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d.getByTestId(S.exResultShares)).toHaveText('100 股 XYZ')
     await expect(d.getByTestId(S.exResultSaleAmount)).toHaveText('4,500.00')
     await expect(d.getByTestId(S.exResultFee)).toHaveText('0.00')
-    await expect(d.getByTestId(S.exResultProceeds)).toHaveText('4,380.00')
+    await expect(d.getByTestId(S.exResultProceeds)).toHaveText('4,500.00')
     expect(await ui.soldLots(d.getByTestId(S.exResultSoldLots))).toEqual([
       `买入 #1 | ${addDays(EXP, -17)} 10:00 | 100 股 | 4,000.00`,
     ])
     await expect(d.getByTestId(S.exResultSoldCost)).toHaveText('4,000.00')
-    await expect(d.getByTestId(S.exResultStockPnl)).toHaveText('+380.00')
+    await expect(d.getByTestId(S.exResultStockPnl)).toHaveText('+500.00')
     expect(await colorOf(d.getByTestId(S.exResultStockPnl))).toBe('green')
     await expect(d.getByTestId(S.exResultCashChange)).toHaveText('+4,500.00')
-    await expect(d.getByTestId(S.exResultPnl)).toHaveText('0.00')
+    await expect(d.getByTestId(S.exResultPnl)).toHaveText(`${MINUS}120.00`)
     await expect(d.getByTestId(S.exResultStockCost)).toHaveCount(0)
     await d.getByTestId(S.exDone).click()
     await expect(ui.dialog(S.exModal)).toBeHidden()
@@ -627,7 +635,7 @@ test.describe('FEAT-014 主动行权', () => {
 
     await page.goto('/stocks')
     await expect.poll(async () => (await ui.stockCells())[0]).toEqual({
-      time: `${EXP} 16:00`, type: '行权卖出', symbol: 'XYZ', shares: '100', amount: '实收 4,380.00', price: '每股 43.8000', pnl: '+380.00',
+      time: `${EXP} 16:00`, type: '行权卖出', symbol: 'XYZ', shares: '100', amount: '实收 4,500.00', price: '每股 45.0000', pnl: '+500.00',
     })
     await expect(ui.stockRow(2).getByTestId(S.stockExerciseLink)).toHaveText('来自行权 #5')
     await expect(ui.stockRow(2).getByTestId(S.stockDelete)).toHaveCount(0)
@@ -636,11 +644,11 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(ui.id(S.closedCount)).toHaveText('共 2 笔平仓')
     await expect(ui.id(S.closedTotal)).toHaveText('+380.00')
     expect(await ui.closedCells()).toEqual([
-      { time: `${EXP} 16:00`, type: '股票', contract: 'XYZ', action: '行权卖出', direction: '', contracts: '100 股', openingNet: `${MINUS}4,000.00`, openingPer: '每股 40.0000', closeNet: '+4,380.00', closePer: '每股 43.8000', pnl: '+380.00' },
-      { time: `${EXP} 16:00`, type: '期权', contract: XP, action: '行权', direction: '多头', contracts: '1', openingNet: `${MINUS}120.00`, openingPer: `每张 ${MINUS}120.00`, closeNet: '0.00', closePer: '每张 0.00', pnl: '0.00' },
+      { time: `${EXP} 16:00`, type: '股票', contract: 'XYZ', action: '行权卖出', direction: '', contracts: '100 股', openingNet: `${MINUS}4,000.00`, openingPer: '每股 40.0000', closeNet: '+4,500.00', closePer: '每股 45.0000', pnl: '+500.00' },
+      { time: `${EXP} 16:00`, type: '期权', contract: XP, action: '行权', direction: '多头', contracts: '1', openingNet: `${MINUS}120.00`, openingPer: `每张 ${MINUS}120.00`, closeNet: '0.00', closePer: '每张 0.00', pnl: `${MINUS}120.00` },
     ])
     await expect(ui.closedRow('STOCK', 2).getByTestId(S.closedExerciseLink)).toHaveText('来自行权 #5')
-    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('权利金已从股票卖出实收中扣除（100 股 XYZ，实收 4,380.00）')
+    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('交出 100 股 XYZ，实收 4,500.00')
 
     // direction filter 行权 → option row only (Q90)
     await ui.id(S.closedFilterAction('exr')).check()
@@ -651,13 +659,13 @@ test.describe('FEAT-014 主动行权', () => {
 
     await page.goto('/pnl-summary')
     await expect(ui.id(S.pnlTotal)).toHaveText('+380.00')
-    await expect.poll(() => rowTexts(ui.id(S.pnlSymbolRow), S.pnlSymbolCells)).toEqual(['XYZ 2 0.00 +380.00 +380.00'])
+    await expect.poll(() => rowTexts(ui.id(S.pnlSymbolRow), S.pnlSymbolCells)).toEqual([`XYZ 2 ${MINUS}120.00 +500.00 +380.00`])
     await page.goto('/')
     await expect(ui.id(S.dashRealizedTotal)).toHaveText('+380.00')
     await expect(ui.id(S.dashRealizedCount)).toHaveText('2')
   })
 
-  test('AC4 提前行权 2 张 + 行权费 5.00：成本 6,305.00、每股 31.5250、现金 −6,005.00；剩 1 张；交易列表小字带行权费；1 张非整笔后端拒绝显示在对话框', async ({ page }) => {
+  test('AC4 提前行权 2 张 + 行权费 5.00：成本 6,005.00、每股 30.0250、现金 −6,005.00；剩 1 张；交易列表小字带行权费；1 张非整笔后端拒绝显示在对话框', async ({ page }) => {
     await scenarioE()
     const ui = new Ui(page)
     await ui.openPositions()
@@ -675,13 +683,13 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d.getByTestId(S.exResultPremium)).toHaveText('300.00')
     await expect(d.getByTestId(S.exResultPurchase)).toHaveText('6,000.00')
     await expect(d.getByTestId(S.exResultFee)).toHaveText('5.00')
-    await expect(d.getByTestId(S.exResultStockCost)).toHaveText('6,305.00')
-    await expect(d.getByTestId(S.exResultCostPerShare)).toHaveText('31.5250')
+    await expect(d.getByTestId(S.exResultStockCost)).toHaveText('6,005.00')
+    await expect(d.getByTestId(S.exResultCostPerShare)).toHaveText('30.0250')
     await expect(d.getByTestId(S.exResultCashChange)).toHaveText(`${MINUS}6,005.00`)
     await d.getByTestId(S.exDone).click()
 
     await expect(ui.posRow(QC).getByTestId(S.posContracts)).toHaveText('1')
-    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 200 6,305.00 31.5250', 'XYZ 200 8,000.00 40.0000'])
+    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 200 6,005.00 30.0250', 'XYZ 200 8,000.00 40.0000'])
     await page.goto('/trades')
     await expect(ui.tradeRow(5).getByTestId(S.tradeExerciseText)).toHaveText(`买入 200 股 QRTV，现金 ${MINUS}6,005.00，行权费 5.00`)
     await page.goto('/cash')
@@ -742,7 +750,7 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d.getByTestId(S.exDate)).toHaveValue(EXP)
   })
 
-  test('AC6 被覆盖（Q113）：再卖 1 张 XYZ call → 可用 0 股，行权 put 被拒；BTC 该 call 后再提交成功：实收 4,380.00、+380.00', async ({ page }) => {
+  test('AC6 被覆盖（Q113）：再卖 1 张 XYZ call → 可用 0 股，行权 put 被拒；BTC 该 call 后再提交成功：实收 4,500.00、+500.00', async ({ page }) => {
     await scenarioE()
     await apiTrade({ action: 'STO', symbol: 'XYZ', expiration: FAR, strike: '50', type: 'CALL', netAmount: '80.00', time: at(addDays(EXP, -13)) }) // #5
     const ui = new Ui(page)
@@ -756,8 +764,8 @@ test.describe('FEAT-014 主动行权', () => {
 
     await apiClose({ symbol: 'XYZ', expirationDate: FAR, strike: '50', optionType: 'CALL', action: 'BTC', contracts: 1, netAmount: '30.00', tradedAtLocal: at(addDays(EXP, -10)) })
     await ui.submitExercise(d)
-    await expect(d.getByTestId(S.exResultProceeds)).toHaveText('4,380.00')
-    await expect(d.getByTestId(S.exResultStockPnl)).toHaveText('+380.00')
+    await expect(d.getByTestId(S.exResultProceeds)).toHaveText('4,500.00')
+    await expect(d.getByTestId(S.exResultStockPnl)).toHaveText('+500.00')
   })
 
   test('AC7 交易列表删除行权：不刷新页面恢复现金 11,510.00、QRTV 3 张；股票 / 已平仓消失；审计摘要「行权 … 3 张（买入 300 股 QRTV）」', async ({ page }) => {
@@ -861,7 +869,7 @@ test.describe('FEAT-014 主动行权', () => {
     await expect.poll(async () => (await ui.tradeCells()).map((c) => c.action)).toEqual(['行权'])
   })
 
-  test('AC8 修改 L2 净额 160 → 170：股票页成本 9,470.00；已平仓小字成本 9,470.00；审计连带变化「行权 #5 股票成本 9,460.00 → 9,470.00」', async ({ page }) => {
+  test('AC8 修改 L2 净额 160 → 170：股票页成本仍 9,000.00；已平仓小字成本 9,000.00；审计不再有股票成本连带变化（FEAT-061）', async ({ page }) => {
     await scenarioE()
     await exerciseCallAll()
     const ui = new Ui(page)
@@ -873,15 +881,16 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(ui.dialog(S.tradeEditModal)).toBeHidden()
 
     await ui.id(S.nav('stocks')).click()
-    await expect(ui.stockRow(2).getByTestId(S.stockCells.amount)).toHaveText('成本 9,470.00')
+    await expect(ui.stockRow(2).getByTestId(S.stockCells.amount)).toHaveText('成本 9,000.00')
     await ui.id(S.nav('cash')).click()
     await new CashPage(page).expectSummary('2,500.00', '0.00', '2,500.00')
     await ui.id(S.nav('closed')).click()
-    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('权利金已计入股票成本（300 股 QRTV，成本 9,470.00）')
+    await expect(ui.closedRow('OPTION', 5).getByTestId(S.closedExerciseText)).toHaveText('得到 300 股 QRTV，成本 9,000.00')
     await ui.id(S.nav('audit')).click()
     const first = ui.id(S.auditRow).first()
     await expect(first.getByTestId(S.auditOperation)).toHaveText('修改')
-    await expect(first.getByTestId(S.auditSideEffectLine)).toContainText(['行权 #5 股票成本 9,460.00 → 9,470.00'])
+    // FEAT-061: editing a covered opening lot no longer changes the stock cost
+    await expect(first.getByTestId(S.auditSideEffectLine)).toHaveCount(0)
   })
 
   test('AC8 删除被行权批次 L2 被拒："该开仓被 … 的行权 3 张覆盖（删除后行权将超过当时持仓 2 张），请先删除该行权"', async ({ page }) => {
@@ -897,7 +906,7 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(d).toBeVisible()
   })
 
-  test('AC9 multiplier 1、行权价 12.345：call 买股 12.35（向上取整）、成本 12.85、现金 86.75；put 行权金额 12.34（向下取整）、实收 11.94、交出转入 10.00、+1.94、现金 99.09；流水说明带 multiplier', async ({ page }) => {
+  test('AC9 multiplier 1、行权价 12.345：call 买股 12.35（向上取整）、成本 12.35、现金 86.75；put 行权金额 12.34（向下取整）、实收 12.34、交出转入 10.00、+2.34、现金 99.09；流水说明带 multiplier', async ({ page }) => {
     const acc = await apiCreateAccount('测试乘数账户')
     setApiAccount(acc)
     await apiTransfer('DEPOSIT', '100.00', at(addDays(EXP, -18)))
@@ -916,8 +925,8 @@ test.describe('FEAT-014 主动行权', () => {
     expect(await ui.contractOptions(c)).toEqual(['1 张（1 股）'])
     await ui.submitExercise(c)
     await expect(c.getByTestId(S.exResultPurchase)).toHaveText('12.35')
-    await expect(c.getByTestId(S.exResultStockCost)).toHaveText('12.85')
-    await expect(c.getByTestId(S.exResultCostPerShare)).toHaveText('12.8500')
+    await expect(c.getByTestId(S.exResultStockCost)).toHaveText('12.35')
+    await expect(c.getByTestId(S.exResultCostPerShare)).toHaveText('12.3500')
     await expect(c.getByTestId(S.exResultCashChange)).toHaveText(`${MINUS}12.35`)
     await c.getByTestId(S.exDone).click()
     await expect(ui.dialog(S.exModal)).toBeHidden()
@@ -926,13 +935,13 @@ test.describe('FEAT-014 主动行权', () => {
     await expect(p.getByTestId(S.exUnderlyingShares)).toHaveText('当前持股 2 股，可用 2 股')
     await ui.submitExercise(p)
     await expect(p.getByTestId(S.exResultSaleAmount)).toHaveText('12.34')
-    await expect(p.getByTestId(S.exResultProceeds)).toHaveText('11.94')
+    await expect(p.getByTestId(S.exResultProceeds)).toHaveText('12.34')
     expect(await ui.soldLots(p.getByTestId(S.exResultSoldLots))).toEqual([`转入 #1 | ${addDays(EXP, -18)} | 1 股 | 10.00`])
     await expect(p.getByTestId(S.exResultSoldCost)).toHaveText('10.00')
-    await expect(p.getByTestId(S.exResultStockPnl)).toHaveText('+1.94')
+    await expect(p.getByTestId(S.exResultStockPnl)).toHaveText('+2.34')
     await expect(p.getByTestId(S.exResultCashChange)).toHaveText('+12.34')
     await p.getByTestId(S.exDone).click()
-    await expect.poll(() => ui.stockPositionRows()).toEqual(['QFZ 1 12.85 12.8500'])
+    await expect.poll(() => ui.stockPositionRows()).toEqual(['QFZ 1 12.35 12.3500'])
 
     await ui.id(S.nav('cash')).click()
     const cash = new CashPage(page)
@@ -960,7 +969,7 @@ test.describe('FEAT-014 主动行权', () => {
     await d.getByTestId(S.exCancel).click()
 
     await ui.switchAccount(1, '默认账户')
-    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 300 9,460.00 31.5333', 'XYZ 200 8,000.00 40.0000'])
+    await expect.poll(() => ui.stockPositionRows()).toEqual(['QRTV 300 9,000.00 30.0000', 'XYZ 200 8,000.00 40.0000'])
   })
 
   test('AC10 格式校验：行权费 −1.00 / 1.234、日期为空、备注 501 字 → 字段下显示错误、不发请求、什么都不保存', async ({ page }) => {

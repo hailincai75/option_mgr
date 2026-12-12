@@ -18,6 +18,16 @@ public final class StockTimes {
         return date.atStartOfDay(MarketTime.ZONE).toInstant();
     }
 
+    /** FEAT-028 (Q316): a split takes effect at 09:30 New York of its effective date. */
+    public static Instant splitInstant(LocalDate date) {
+        return date.atTime(9, 30).atZone(MarketTime.ZONE).toInstant();
+    }
+
+    /** FEAT-028 (Q323): the cash of a fractional share is recorded at 16:00 New York of the received date. */
+    public static Instant fractionCashInstant(LocalDate date) {
+        return date.atTime(16, 0).atZone(MarketTime.ZONE).toInstant();
+    }
+
     /** The New York date of an instant (the date of a transfer-in). */
     public static LocalDate marketDate(Instant instant) {
         return MarketTime.toLocal(instant).toLocalDate();

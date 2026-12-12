@@ -18,6 +18,9 @@ public interface OptionTradeRepository extends JpaRepository<OptionTradeEntity, 
     /** A trade of the given account; one of another account is "not found" (FEAT-033). */
     Optional<OptionTradeEntity> findByIdAndAccountId(Long id, Long accountId);
 
+    /** FEAT-028: every record of a symbol in an account (all contracts), replay order. */
+    List<OptionTradeEntity> findByAccountIdAndSymbolOrderByTradedAtAscIdAsc(Long accountId, String symbol);
+
     /** All trades of an account in replay order. */
     List<OptionTradeEntity> findByAccountIdOrderByTradedAtAscIdAsc(Long accountId);
 
@@ -27,4 +30,17 @@ public interface OptionTradeRepository extends JpaRepository<OptionTradeEntity, 
 
     /** FEAT-039: lots with the given coverage status (startup inclusion of LEGACY lots). */
     List<OptionTradeEntity> findByCoverageStatus(com.optionmgr.trade.domain.CoverageStatus status);
+
+    /** FEAT-062: the SPLIT_REMOVE / SPLIT_OPEN records of a split, id order. */
+    List<OptionTradeEntity> findBySplitTradeIdOrderByIdAsc(Long splitTradeId);
+
+    /** FEAT-062: whether any record (any action, any time) exists on this contract key. */
+    boolean existsByAccountIdAndSymbolAndExpirationDateAndStrikeAndOptionType(Long accountId, String symbol,
+                                                                            LocalDate expirationDate,
+                                                                            BigDecimal strike,
+                                                                            OptionType optionType);
+
+    /** FEAT-062: records of several symbols (adjusted contracts delivering a symbol), replay order. */
+    List<OptionTradeEntity> findByAccountIdAndSymbolInAndOptionTypeOrderByTradedAtAscIdAsc(
+            Long accountId, java.util.Collection<String> symbols, OptionType optionType);
 }

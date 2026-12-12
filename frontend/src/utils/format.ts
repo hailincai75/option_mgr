@@ -216,3 +216,11 @@ export function formatMonthDayTime(local: string | null | undefined): string {
   const [, date = '', time = ''] = match
   return `${date.slice(5)} ${time}`
 }
+
+/**
+ * FEAT-028: fractional shares from the backend ("0.5000", 4 decimals) shown as-is with thousands
+ * separators ("1,234.5000"); no rounding. Returns EMPTY_VALUE for null / non-decimal input.
+ */
+export function formatFractionalShares(value: string | null | undefined): string {
+  return formatMoney(value)
+}

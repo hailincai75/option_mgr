@@ -1,5 +1,11 @@
 # FEAT-023 按标的盈亏（只读，实时计算，不存库）
 
+> **FEAT-063 修订**：下文"不扩展 `GET /api/pnl-summary`"的取舍被 FEAT-063 部分改变：`pnl-summary` 新增与日期无关的独立对象 `unrealized`（及全部时间的 `realizedPlusUnrealized`），但 `bySymbol` / `byMonth` 仍只有已实现，本接口不变。见 [FEAT-063.md](FEAT-063.md)。
+
+> **FEAT-062 修订**：调整后合约行按 `deliverableSymbol` 归组；`realized` 随 `pnl-summary.bySymbol` 按交割标的归属。见 [FEAT-062.md](FEAT-062.md)。
+
+> **FEAT-028 修订**：持股为 0（只有待入账零股）的股票行不形成组、不计入；零股现金计入 `realized.stock`（同盈亏汇总）。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：~~`X-Account-Id: ALL` → 400 `ALL_ACCOUNTS_NOT_SUPPORTED`（待 PM 确认，见 [FEAT-035.md](FEAT-035.md) 需求问题 1）。~~
 >
 > **FEAT-047 修订**：接受 `X-Account-Id: ALL`：每个"账户 + 标的"一组（Q224 A），每组数字与切到该账户时逐字相同（`realized` 为该账户自己的 `pnl-summary` `bySymbol` 行）；`groups[]` 新增 `accountId`、`accountName`（**单账户请求也有值**，就是该账户，纯新增）；排序 `symbol` → `accountId`。`ALL` 下卡片"已实现"链接先切到该组账户再打开已平仓（Q235 B，纯前端）。见 [FEAT-047.md](FEAT-047.md)。

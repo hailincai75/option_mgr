@@ -45,8 +45,9 @@ import org.springframework.web.context.WebApplicationContext;
  * <p>Simulation on a temporary file database (JUnit temp dir — never backend/data): the application writes the data
  * through the API using FIFO only (what the old version would have produced), the test records every read and the
  * stored {@code stock_sell_lot} rows, then removes what V20 / V21 created (drops {@code stock_sell_lot}, forgets the
- * two {@code flyway_schema_history} rows) so the database is a V19 database with the same business rows. The next start
- * re-runs V20 + V21 (with the Q60 backup); every read must be identical and the backfilled rows must equal what the
+ * two {@code flyway_schema_history} rows; before that FEAT-061's V24 is undone by setting the 4 generated assignment /
+ * exercise amounts back to the old formula, and V23 / V22 by their undo SQL) so the database is a V19 database with the same
+ * business rows. The next start re-runs V20 + V21 … V24 (with the Q60 backup); every read must be identical and the backfilled rows must equal what the
  * application stored. Then AC 9 And: moving S1's date to 2026-11-04 succeeds and S4 keeps S1 100 + S2 50, +74.84
  * (Q296; the old FEAT-011 AC 8 result +74.51 no longer applies). Complements backend-dev's migration test
  * (target=19 with handcrafted old data).
@@ -210,6 +211,9 @@ class Feat054StockLotsMigrationSystemTest {
         return out;
     }
 
+    private static final String GENERATED_SQL = "SELECT id, type, amount FROM stock_trade "
+            + "WHERE type IN ('ASSIGN_BUY', 'ASSIGN_SELL', 'EXERCISE_BUY', 'EXERCISE_SELL') ORDER BY id";
+
     private static final String SELL_LOT_SQL = "SELECT sell_trade_id, lot_trade_id, account_id, shares, lot_mode "
             + "FROM stock_sell_lot ORDER BY sell_trade_id, lot_trade_id";
 
@@ -283,7 +287,7 @@ class Feat054StockLotsMigrationSystemTest {
             assertThat(stockAccount.keySet()).as("stock ids 1–17 in the order of the class comment")
                     .containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L);
             JsonNode l17 = call(m, get(st + "/17"), 2L, 200);
-            assertThat(soldLots(l17)).containsExactly("14 ASSIGN_BUY 40 780.00", "16 EXERCISE_BUY 60 1524.00");
+            assertThat(soldLots(l17)).containsExactly("14 ASSIGN_BUY 40 800.00", "16 EXERCISE_BUY 60 1500.00");
             assertThat(l17.get("lotMode").asText()).isEqualTo("FIFO");
             before = reads(m, stockAccount, optionAccount);
         }
@@ -298,11 +302,30 @@ class Feat054StockLotsMigrationSystemTest {
                 "13 2 1 10 FIFO",
                 "15 14 2 60 FIFO",
                 "17 14 2 40 FIFO", "17 16 2 60 FIFO");
-        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 21"))
-                .as("V21 is the latest migration (adapt the undo below if a later one is added)").containsExactly("0");
+        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 24"))
+                .as("V24 is the latest migration (adapt the undo below if a later one is added)").containsExactly("0");
         assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE version IN ('20', '21') AND success"))
                 .as("V20 + V21 applied").containsExactly("2");
 
+        // FEAT-061's V24 first: the 4 generated records are stored under the new rule (no premium in the stock amount);
+        // set them back to the old formula (buy = strike × shares − premium + fee, sell = strike × shares + premium − fee,
+        // premium = cash-signed opening net, all fees 0.00) and forget V24 so the restart re-runs it
+        assertThat(rows(url, GENERATED_SQL)).as("new-rule amounts (FEAT-061)").containsExactly(
+                "9 ASSIGN_SELL 900.00", "11 EXERCISE_SELL 500.00", "14 ASSIGN_BUY 2000.00", "16 EXERCISE_BUY 2500.00");
+        exec(url,
+                "UPDATE stock_trade SET amount = 930.00 WHERE id = 9",   // 9C × 100 = 900 + STO 30.00
+                "UPDATE stock_trade SET amount = 480.00 WHERE id = 11",  // 5P × 100 = 500 + BTO −20.00
+                "UPDATE stock_trade SET amount = 1950.00 WHERE id = 14", // 20P × 100 = 2,000 − STO 50.00
+                "UPDATE stock_trade SET amount = 2540.00 WHERE id = 16", // 25C × 100 = 2,500 − BTO −40.00
+                "DELETE FROM \"flyway_schema_history\" WHERE version = '24'");
+        // then FEAT-062's V23 (no SPLIT_REMOVE / SPLIT_OPEN rows in this scenario), then FEAT-028's V22
+        // (no SPLIT / FRACTION_CASH rows, so no business row is removed)
+        assertThat(rows(url, "SELECT COUNT(*) FROM option_trade WHERE action IN ('SPLIT_REMOVE', 'SPLIT_OPEN')"))
+                .containsExactly("0");
+        exec(url, V23SplitOptionUndo.SQL.toArray(new String[0]));
+        assertThat(rows(url, "SELECT COUNT(*) FROM stock_trade WHERE type IN ('SPLIT', 'FRACTION_CASH')"))
+                .containsExactly("0");
+        exec(url, V22StockSplitUndo.SQL.toArray(new String[0]));
         // back to a V19 database with the same business rows: undo V20 (stock_sell_lot; V21 is the backfill into it)
         exec(url, "DROP TABLE stock_sell_lot", "DELETE FROM \"flyway_schema_history\" WHERE version IN ('20', '21')");
         List<String> backupsBefore = backups("feat054db");
@@ -323,6 +346,10 @@ class Feat054StockLotsMigrationSystemTest {
 
             assertThat(rows(url, SELL_LOT_SQL)).as("backfill = what the application stored").isEqualTo(lotsBefore);
 
+
+            assertThat(rows(url, GENERATED_SQL)).as("V24 recomputed the old-formula amounts").containsExactly(
+                    "9 ASSIGN_SELL 900.00", "11 EXERCISE_SELL 500.00", "14 ASSIGN_BUY 2000.00", "16 EXERCISE_BUY 2500.00");
+
             // AC9 And: S1 date → 2026-11-04 (still before S4) succeeds, S4 keeps S1 100 + S2 50, +74.84 (Q296)
             JsonNode edited = call(m, put("/api/stock-trades/1").contentType(MediaType.APPLICATION_JSON).content(
                     "{\"shares\":100,\"amount\":\"750.00\",\"tradeDate\":\"2026-11-04\",\"note\":null}"), 1L, 200);
@@ -336,6 +363,6 @@ class Feat054StockLotsMigrationSystemTest {
         }
         assertThat(backups("feat054db")).as("Q60 backup before the pending migrations").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V20 and V21 re-applied").containsExactly("21");
+                .as("V20, V21, V22, V23 and V24 re-applied").containsExactly("24");
     }
 }

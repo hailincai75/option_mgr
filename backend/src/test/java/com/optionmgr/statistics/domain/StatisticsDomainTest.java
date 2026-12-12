@@ -112,14 +112,14 @@ class StatisticsDomainTest {
     @Test
     void winLossOfScenarioS() {
         RealizedStatistics.WinLoss w = RealizedStatistics.winLoss(scenarioS());
-        assertThat(w.includedCount()).isEqualTo(4);
-        assertThat(w.excludedCount()).isEqualTo(2);
-        assertThat(w.excluded()).containsExactly(
-                new RealizedStatistics.Excluded(RealizedStatistics.ExcludedReason.ASSIGNMENT, 2));
+        // FEAT-061 Q330: assignment / exercise rows are counted like any other closing record
+        assertThat(w.includedCount()).isEqualTo(6);
+        assertThat(w.excludedCount()).isZero();
+        assertThat(w.excluded()).isEmpty();
         assertThat(w.winCount()).isEqualTo(3);
         assertThat(w.lossCount()).isEqualTo(1);
-        assertThat(w.breakevenCount()).isZero();
-        assertThat(w.winRatePercent()).hasToString("75.0");
+        assertThat(w.breakevenCount()).isEqualTo(2);
+        assertThat(w.winRatePercent()).hasToString("50.0");
         assertThat(w.averageWin()).hasToString("135.00");
         assertThat(w.averageLoss()).hasToString("-120.00");
         assertThat(w.winLossRatio()).hasToString("1.13");
@@ -127,30 +127,44 @@ class StatisticsDomainTest {
         assertThat(w.largestLoss()).hasToString("-120.00");
         assertThat(w.histogram().binWidth().toPlainString()).isEqualTo("50");
         assertThat(w.histogram().bins()).extracting(b -> b.lower().toPlainString() + ".." + b.upper().toPlainString()
-                + "=" + b.count()).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=0", "50..100=2",
+                + "=" + b.count()).containsExactly("-150..-100=1", "-100..-50=0", "-50..0=0", "0..50=2", "50..100=2",
                 "100..150=0", "150..200=0", "200..250=1");
     }
 
     @Test
-    void breakevenCountsInDenominatorAndExerciseIsExcluded() {
+    void breakevenCountsInDenominatorAndAssignmentExerciseAreIncluded() {
         var w = RealizedStatistics.winLoss(List.of(
                 opt(TradeAction.BTC, "IXQZ", "2026-10-01T10:00", "0.00", 1),
                 opt(TradeAction.STC, "IXQZ", "2026-10-02T10:00", "30.00", 1),
                 opt(TradeAction.EXR, "IXQZ", "2026-10-16T16:00", "0.00", 1),
                 opt(TradeAction.ASG, "IXQZ", "2026-10-16T16:00", "0.00", 1)));
-        assertThat(w.includedCount()).isEqualTo(2);
-        assertThat(w.breakevenCount()).isEqualTo(1);
-        assertThat(w.winRatePercent()).hasToString("50.0");
+        assertThat(w.includedCount()).isEqualTo(4);
+        assertThat(w.breakevenCount()).isEqualTo(3);
+        assertThat(w.winRatePercent()).hasToString("25.0");
         assertThat(w.averageLoss()).isNull();
         assertThat(w.winLossRatio()).isNull();
         assertThat(w.largestLoss()).isNull();
-        assertThat(w.excluded()).extracting(e -> e.reason() + " " + e.count())
-                .containsExactly("ASSIGNMENT 1", "EXERCISE 1");
+        assertThat(w.excludedCount()).isZero();
+        assertThat(w.excluded()).isEmpty();
         // 0.00 falls in [0, 10)
         assertThat(w.histogram().binWidth().toPlainString()).isEqualTo("10");
         assertThat(w.histogram().bins().get(0).lower().toPlainString()).isEqualTo("0");
-        assertThat(w.histogram().bins().get(0).count()).isEqualTo(1);
+        assertThat(w.histogram().bins().get(0).count()).isEqualTo(3);
         assertThat(w.histogram().bins()).hasSize(4);
+    }
+
+    @Test
+    void feat061_assignmentWinAndExerciseLossAreCounted() {
+        var w = RealizedStatistics.winLoss(List.of(
+                opt(TradeAction.ASG, "ZEXA", "2026-12-18T16:00", "150.00", 1),
+                opt(TradeAction.EXR, "ZEXA", "2026-12-18T16:00", "-460.00", 3)));
+        assertThat(w.includedCount()).isEqualTo(2);
+        assertThat(w.winCount()).isEqualTo(1);
+        assertThat(w.lossCount()).isEqualTo(1);
+        assertThat(w.largestWin()).hasToString("150.00");
+        assertThat(w.largestLoss()).hasToString("-460.00");
+        assertThat(w.excludedCount()).isZero();
+        assertThat(w.excluded()).isEmpty();
     }
 
     @Test

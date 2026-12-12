@@ -1,5 +1,9 @@
 # FEAT-011 股票交易与股票持仓
 
+> **FEAT-062 修订**：股票持仓 `coveredShares` / `availableShares` 计入以该股票为交割标的的调整后空头 call（每张交割股数 × 张数）。见 [FEAT-062.md](FEAT-062.md)。
+
+> **FEAT-028 起新增 / 修订**：股票记录 `type` 新取值 `SPLIT`（拆股 / 合股）、`FRACTION_CASH`（零股现金），新字段 `fractionalShares`、`split`、`splitTradeId`；这两种类型的 `shares` 为 `null`（`SPLIT` 的 `amount` / `pricePerShare` 也为 `null`），`editable` / `deletable` 为 `false`，通用 `PUT` / `DELETE` → 422 `STOCK_TRADE_FROM_SPLIT`；列表同一时间 `SPLIT` 在上，`type` 文案加 `SPLIT、FRACTION_CASH`；拆股时点及之前的记录不能新增 / 修改 / 删除（422 `STOCK_SPLIT_LOCKED`）。`GET /api/stock-positions` 行新增 `pendingFractionalShares`、`pendingFractions[]`，`lots[]` 新增 `splitAdjustments[]`；只有待入账零股、持股为 0 的标的也有一行（`averageCost` 为 `null`），`positionCount` 只数持股 > 0 的标的。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：`GET /api/stock-positions` 接受 `X-Account-Id: ALL`，行新增 `accountId`、`accountName`（单账户也有值），`positionCount` 为跨账户的**不同标的数**（同一标的在两个账户分两行，但只算 1 个；单账户不变）；`/api/stock-trades/**` 不接受 `ALL`。见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-046 修订**：`GET /api/stock-trades`（列表）接受 `ALL`：参数、校验、错误不变，排序原规则 + `accountId` 升序，合并后分页；股票记录表示（所有接口）新增 `accountId`、`accountName`（单账户也有值）。`GET /api/stock-trades/{id}` 与写接口仍不接受 `ALL`。见 [FEAT-046.md](FEAT-046.md)。

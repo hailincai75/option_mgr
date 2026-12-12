@@ -8,7 +8,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export type QueryValue = string | number | undefined;
 
 export interface BackendRequest {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   path: string;
   accountId?: number;
   query?: Record<string, QueryValue>;

@@ -19,6 +19,7 @@ import {
   type PnlRange,
   type PnlRangeField,
 } from '../components/pnl/pnlSummarySearch'
+import { PnlUnrealizedBlock } from '../components/pnl/PnlUnrealizedBlock'
 import { QueryError } from '../components/QueryError'
 import { SIGNED_MONEY_COLORS } from '../components/trade/tradeLabels'
 import { decimalSign, EMPTY_VALUE, formatMoney } from '../utils/format'
@@ -271,6 +272,13 @@ export function PnlSummaryPage() {
             {breakdownText('期权', data.option)} · {breakdownText('股票', data.stock)}
           </Typography.Text>
         </div>
+        {/* FEAT-063: below the totals, above the tables; independent of the date range. */}
+        {data.unrealized !== undefined && (
+          <PnlUnrealizedBlock
+            unrealized={data.unrealized}
+            combined={data.realizedPlusUnrealized ?? null}
+          />
+        )}
         {data.closedCount === 0 ? (
           <Typography.Text type="secondary" data-testid="pnl-empty">
             {filtered ? '所选范围内没有平仓记录' : '暂无平仓记录'}

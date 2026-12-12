@@ -1,5 +1,9 @@
 # FEAT-031 统计图表（第一批）
 
+> **FEAT-061 起修订**：图 D `winLoss` 计入指派 / 行权的期权行（按其 `realizedPnl` 判胜负，Q330），`excludedCount` 恒为 0、`excluded` 恒为 `[]`；图 A / C 金额含指派 / 行权的期权盈亏。以下凡与此冲突的描述以 [FEAT-061.md](FEAT-061.md) 为准。
+
+> **FEAT-062 修订**：图 B 不计 `SPLIT_OPEN`；图 C 按 `deliverableSymbol`；图 D / E 不含 `SPLIT_REMOVE`；`/expiration-weeks` 含调整后合约。见 [FEAT-062.md](FEAT-062.md)。
+
 只读，不改数据库、不存统计结果；每次请求按现有记录现算（交易、平仓、到期处理、修改 / 删除后重新请求即得新值）。已定问题见需求文件与 `docs/decisions.md`（Q272–Q284）。
 
 ## 接口划分（为什么是两个接口）

@@ -235,7 +235,7 @@ class Feat017UnrealizedBoundarySystemTest extends Feat017UnrealizedSystemTestBas
     }
 
     @Test
-    @DisplayName("Q8 put 被指派得到的股票：总成本已扣权利金（4440.00），52.40 × 100 = 5240.00，未实现 800.00（18.02）")
+    @DisplayName("Q8 put 被指派得到的股票：FEAT-061 总成本 = 45 × 100 = 4500.00（不扣权利金），52.40 × 100 = 5240.00，未实现 740.00（16.44）")
     void assignedStock() {
         setNow("2026-11-17T09:50");
         deposit("20000.00", "2026-11-16T09:00");
@@ -247,10 +247,10 @@ class Feat017UnrealizedBoundarySystemTest extends Feat017UnrealizedSystemTestBas
         tickAt("2026-11-23T10:00", "SCHEDULED");
 
         JsonNode s = stkRow("1", "QRTV");
-        assertThat(s.get("totalCost").asText()).isEqualTo("4440.00");
-        assertThat(val(s)).isEqualTo(okVal("5240.00", "800.00", "18.02"));
+        assertThat(s.get("totalCost").asText()).isEqualTo("4500.00");
+        assertThat(val(s)).isEqualTo(okVal("5240.00", "740.00", "16.44"));
         JsonNode sum = summary("1");
-        assertThat(grp(sum.get("stock"))).isEqualTo("5240.00 800.00 1/0/0");
+        assertThat(grp(sum.get("stock"))).isEqualTo("5240.00 740.00 1/0/0");
         assertThat(grp(sum.get("option"))).isEqualTo("0.00 0.00 0/0/0");
     }
 

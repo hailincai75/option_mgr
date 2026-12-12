@@ -14,6 +14,7 @@ import {
   decimalSign,
   EMPTY_VALUE,
   formatDateTimeNY,
+  formatFractionalShares,
   formatInteger,
   formatMoney,
 } from '../../utils/format'
@@ -28,6 +29,7 @@ import { SoldLotsTitle } from '../stock/SoldLotTable'
 import { stockTimeText, stockTypeLabel, STOCK_TYPE_COLORS } from '../stock/stockLabels'
 import { stocksUrlForAssignment, stocksUrlForSymbol } from '../stock/stockListFilters'
 import {
+  carriedFromText,
   isDeleteOnlyAction,
   SIGNED_MONEY_COLORS,
   SPECIAL_ACTION_COLORS,
@@ -110,9 +112,20 @@ const lotColumns: ColumnsType<CoveredLot> = [
   {
     title: '方向',
     key: 'action',
-    render: (_value: unknown, lot) => (
-      <span data-testid="closed-lot-action">{tradeActionLabel(lot.action)}</span>
-    ),
+    // FEAT-062: a carried-over lot (拆股调整开仓) names its original opening record.
+    render: (_value: unknown, lot) => {
+      const carried = carriedFromText(lot.carriedFrom)
+      return (
+        <span style={{ whiteSpace: 'nowrap' }}>
+          <span data-testid="closed-lot-action">{tradeActionLabel(lot.action)}</span>
+          {carried !== null && (
+            <Typography.Text type="secondary" data-testid="closed-lot-carried-from">
+              （{carried}）
+            </Typography.Text>
+          )}
+        </span>
+      )
+    },
   },
   {
     title: '张数',
@@ -194,8 +207,8 @@ function ExerciseNote({
           data-testid="closed-cell-exercise"
         >
           {isCall
-            ? `权利金已计入股票成本（${shares}，成本 ${formatMoney(exercise.stockCost)}）`
-            : `权利金已从股票卖出实收中扣除（${shares}，实收 ${formatMoney(exercise.proceeds)}）`}
+            ? `得到 ${shares}，成本 ${formatMoney(exercise.stockCost)}`
+            : `交出 ${shares}，实收 ${formatMoney(exercise.proceeds)}`}
         </Typography.Text>{' '}
         <Link
           to={stocksUrlForAssignment(
@@ -326,7 +339,12 @@ const columns: ColumnsType<ClosedTrade> = [
     render: (_value: unknown, trade) => (
       <span data-testid="closed-cell-contracts" style={{ whiteSpace: 'nowrap' }}>
         {trade.type === 'STOCK' ? (
-          `${formatInteger(trade.shares)} 股`
+          // FEAT-028: 零股现金 rows have no whole shares, only the backend's fractional shares.
+          trade.shares === null ? (
+            `${formatFractionalShares(trade.fractionalShares)} 股`
+          ) : (
+            `${formatInteger(trade.shares)} 股`
+          )
         ) : (
           <>
             {trade.contracts}
@@ -379,8 +397,8 @@ const columns: ColumnsType<ClosedTrade> = [
       }
       const assignment = trade.assignment
       if (assignment === null) return pnl
-      // FEAT-013 / FEAT-041: the option P&L of a 被指派 is 0.00; the premium went into the stock
-      // cost (put) or the stock sale proceeds (call).
+      // FEAT-013 / FEAT-041 / FEAT-061: the option P&L of a 被指派 is the premium (backend value);
+      // the small text names the stock side: shares received at cost (put) or given up (call).
       const isCall = trade.optionType === 'CALL'
       return (
         <div style={{ textAlign: 'right' }}>
@@ -392,8 +410,8 @@ const columns: ColumnsType<ClosedTrade> = [
               data-testid="closed-cell-assignment"
             >
               {isCall
-                ? `权利金已计入股票卖出（${formatInteger(assignment.shares)} 股 ${trade.symbol}，实收 ${formatMoney(assignment.proceeds)}）`
-                : `权利金已计入股票成本（${formatInteger(assignment.shares)} 股 ${trade.symbol}，成本 ${formatMoney(assignment.stockCost)}）`}
+                ? `交出 ${formatInteger(assignment.shares)} 股 ${trade.symbol}，实收 ${formatMoney(assignment.proceeds)}`
+                : `得到 ${formatInteger(assignment.shares)} 股 ${trade.symbol}，成本 ${formatMoney(assignment.stockCost)}`}
             </Typography.Text>{' '}
             <Link
               to={stocksUrlForAssignment(
@@ -465,7 +483,7 @@ function ExpandedLots({ trade }: { trade: ClosedTrade }) {
           rowKey="tradeId"
           size="small"
           columns={soldLotColumns}
-          dataSource={trade.soldLots}
+          dataSource={trade.soldLots ?? []}
           pagination={false}
           onRow={(lot) =>
             ({
@@ -492,6 +510,10 @@ function ExpandedLots({ trade }: { trade: ClosedTrade }) {
       }
     />
   )
+}
+
+function hasExpandedLots(trade: ClosedTrade): boolean {
+  return trade.type !== 'STOCK' || trade.soldLots !== null
 }
 
 interface ClosedTradeTableProps {
@@ -524,8 +546,11 @@ export function ClosedTradeTable({ trades, loading, empty }: ClosedTradeTablePro
         }) as HTMLAttributes<HTMLElement>
       }
       expandable={{
+        // FEAT-028: 零股现金 rows have no sold lots (their source lot is on the split record).
+        rowExpandable: hasExpandedLots,
         expandedRowRender: (trade) => <ExpandedLots trade={trade} />,
         expandIcon: ({ expanded, onExpand, record }) => {
+          if (!hasExpandedLots(record)) return null
           const what = record.type === 'STOCK' ? '被卖出批次' : '被平批次'
           return (
             <Button

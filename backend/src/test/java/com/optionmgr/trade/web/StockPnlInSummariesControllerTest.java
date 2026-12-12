@@ -734,16 +734,23 @@ class StockPnlInSummariesControllerTest {
     void ac13_buysAndTransfersHaveNoPnl() throws Exception {
         scenarioM();
         String closedBefore = closed("").toString();
-        String summaryBefore = summary("").toString();
+        // FEAT-063: the unrealized snapshot does change (a new stock position); the realized fields must not
+        String summaryBefore = realizedOnly(summary(""));
         JsonNode dashBefore = getJson("/api/dashboard");
         stock(null, "TRANSFER_IN", "QFZ", 100, "300.00", "2026-11-10", null);
         stock(null, "BUY", "QFZ", 10, "31.00", "2026-11-11T10:00", null);
         assertThat(closed("").toString()).isEqualTo(closedBefore);
-        assertThat(summary("").toString()).isEqualTo(summaryBefore);
+        assertThat(realizedOnly(summary(""))).isEqualTo(summaryBefore);
         JsonNode d = getJson("/api/dashboard");
         assertThat(d.get("realizedPnl")).isEqualTo(dashBefore.get("realizedPnl"));
         assertThat(d.get("currentMonthRealizedPnl")).isEqualTo(dashBefore.get("currentMonthRealizedPnl"));
         assertThat(d.get("stockPositions").get("positionCount").asInt()).isEqualTo(3);
+    }
+
+    private static String realizedOnly(JsonNode summary) {
+        com.fasterxml.jackson.databind.node.ObjectNode s = summary.deepCopy();
+        s.remove(java.util.List.of("unrealized", "realizedPlusUnrealized"));
+        return s.toString();
     }
 
     // ---------------------------------------------------------------- AC 14

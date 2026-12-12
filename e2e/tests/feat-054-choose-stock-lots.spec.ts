@@ -12,7 +12,7 @@ import { apiTrade } from '../support/trade'
  *
  *   Scenario Q0 (甲): deposit 10,000.00 (11-01 10:00); T1 = 转入 300 QRTV 4,314.00 (2026-11-05) = stock #1;
  *     STO 3 QRTV 2026-11-20 6 P 36.00 (11-10 10:00) = option #1; put 被指派 3 张 2026-11-20 = option #2 →
- *     A1 = 指派买入 300 股 1,764.00 = stock #2 → 8,236.00 / 0.00 / 8,236.00
+ *     A1 = 指派买入 300 股 1,800.00 (FEAT-061: 6 × 300, premium not in the cost) = stock #2 → 8,236.00 / 0.00 / 8,236.00
  *   Scenario Q = Q0 + STO 3 QRTV 2026-12-18 7 C 45.00 (11-23 10:00) = option #3 → 8,281.00; QRTV 600 / 300 / 300
  *
  * Test ids: docs/architecture.md "FEAT-054 testid". Prefix <p> = stock-entry / stock-edit / assign / exercise:
@@ -33,7 +33,7 @@ const P8 = 'QRTV 2026-12-18 8 P'
 
 /** "source time shares cost perShare [FIFO 默认]" (requirement AC 1: 来源、时间、剩余股数、剩余成本、每股成本). */
 const T1_ROW = '转入 2026-11-05 300 股 4,314.00 14.3800 FIFO 默认'
-const A1_ROW = '指派买入 2026-11-20 16:00 300 股 1,764.00 5.8800'
+const A1_ROW = '指派买入 2026-11-20 16:00 300 股 1,800.00 6.0000'
 
 // ------------------------------------------------------------------------------------------------ seeding (API)
 
@@ -238,7 +238,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect.poll(() => ui.choiceRows(form, 'stock-entry')).toEqual([T1_ROW])
   })
 
-  test('AC2 指定批次：A1 填 100、实收 700.00 → 被卖出批次 指派买入 100 股 588.00（指定）、+112.00；现金 8,981.00；持仓批次 T1 300 4,314.00、A1 200 1,176.00；合计 0 时提交不可用', async ({ page }) => {
+  test('AC2 指定批次：A1 填 100、实收 700.00 → 被卖出批次 指派买入 100 股 600.00（指定）、+100.00；现金 8,981.00；持仓批次 T1 300 4,314.00、A1 200 1,200.00；合计 0 时提交不可用', async ({ page }) => {
     await scenarioQ(page)
     const ui = new Ui(page)
     const form = await ui.openSellFromPositions()
@@ -260,16 +260,16 @@ test.describe('FEAT-054 股票按批次选择', () => {
 
     await expect(ui.id('stock-entry-confirmation-type')).toHaveText('卖出')
     await expect(ui.id('stock-entry-confirmation-shares')).toContainText('100')
-    await expect.poll(() => ui.soldLots(ui.id('stock-entry-confirmation-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 588.00'])
+    await expect.poll(() => ui.soldLots(ui.id('stock-entry-confirmation-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 600.00'])
     await expect(ui.id('stock-entry-confirmation-lot-mode')).toHaveText('指定')
-    await expect(ui.id('stock-entry-confirmation-sold-cost')).toHaveText('588.00')
-    await expect(ui.id('stock-entry-confirmation-realized-pnl')).toHaveText('+112.00')
+    await expect(ui.id('stock-entry-confirmation-sold-cost')).toHaveText('600.00')
+    await expect(ui.id('stock-entry-confirmation-realized-pnl')).toHaveText('+100.00')
     await expect(ui.id('cash-summary-total')).toHaveText('8,981.00')
 
     await ui.id('nav-positions').click()
     await expect.poll(() => ui.positionLots()).toEqual([
       '转入 #1 | 2026-11-05 | 300 | 300 | 4,314.00',
-      '指派买入 #2 | 2026-11-20 16:00 | 300 | 200 | 1,176.00',
+      '指派买入 #2 | 2026-11-20 16:00 | 300 | 200 | 1,200.00',
     ])
     await ui.id('nav-cash').click()
     await new CashPage(page).expectSummary('8,981.00', '0.00', '8,981.00')
@@ -292,11 +292,11 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await ui.id('nav-positions').click()
     await expect.poll(() => ui.positionLots()).toEqual([
       '转入 #1 | 2026-11-05 | 300 | 200 | 2,876.00',
-      '指派买入 #2 | 2026-11-20 16:00 | 300 | 300 | 1,764.00',
+      '指派买入 #2 | 2026-11-20 16:00 | 300 | 300 | 1,800.00',
     ])
   })
 
-  test('AC4 7 C 被指派对话框：需要 300 股；指定 A1 300、日期 2026-11-25、费用 0.00 → 实收 2,145.00、交出成本 1,764.00、股票 +381.00、期权 0.00、交出批次（指定）；现金 10,381.00；QRTV 剩 300 股 4,314.00', async ({ page }) => {
+  test('AC4 7 C 被指派对话框：需要 300 股；指定 A1 300、日期 2026-11-25、费用 0.00 → 实收 2,100.00、交出成本 1,800.00、股票 +300.00、期权 +45.00、交出批次（指定）；现金 10,381.00；QRTV 剩 300 股 4,314.00', async ({ page }) => {
     await scenarioQ(page)
     const ui = new Ui(page)
     await ui.openPositions()
@@ -313,11 +313,11 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(d.getByTestId('assign-fee')).toHaveValue('0.00')
     await d.getByTestId('assign-submit').click()
     await expect(d.getByTestId('assign-result')).toBeVisible()
-    await expect(d.getByTestId('assign-result-proceeds')).toHaveText('2,145.00')
-    await expect(d.getByTestId('assign-result-sold-cost')).toHaveText('1,764.00')
-    await expect(d.getByTestId('assign-result-stock-pnl')).toHaveText('+381.00')
-    await expect(d.getByTestId('assign-result-pnl')).toHaveText('0.00')
-    await expect.poll(() => ui.soldLots(d.getByTestId('assign-result-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 300 股 | 1,764.00'])
+    await expect(d.getByTestId('assign-result-proceeds')).toHaveText('2,100.00')
+    await expect(d.getByTestId('assign-result-sold-cost')).toHaveText('1,800.00')
+    await expect(d.getByTestId('assign-result-stock-pnl')).toHaveText('+300.00')
+    await expect(d.getByTestId('assign-result-pnl')).toHaveText('+45.00')
+    await expect.poll(() => ui.soldLots(d.getByTestId('assign-result-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 300 股 | 1,800.00'])
     await expect(d.getByTestId('assign-result-sold-lot-mode')).toHaveText('指定')
     await d.getByTestId('assign-done').click()
     await expect(ui.dialog('assign-modal')).toBeHidden()
@@ -329,7 +329,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await new CashPage(page).expectSummary('10,381.00', '0.00', '10,381.00')
   })
 
-  test('AC4 And 被指派不改默认：交出 T1 300 股 4,314.00（FIFO）、股票 −2,169.00', async ({ page }) => {
+  test('AC4 And 被指派不改默认：交出 T1 300 股 4,314.00（FIFO）、股票 −2,214.00', async ({ page }) => {
     await scenarioQ(page)
     const ui = new Ui(page)
     await ui.openPositions()
@@ -342,10 +342,10 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(d.getByTestId('assign-result')).toBeVisible()
     await expect.poll(() => ui.soldLots(d.getByTestId('assign-result-sold-lots'))).toEqual(['转入 #1 | 2026-11-05 | 300 股 | 4,314.00'])
     await expect(d.getByTestId('assign-result-sold-lot-mode')).toHaveText('FIFO')
-    await expect(d.getByTestId('assign-result-stock-pnl')).toHaveText(`${MINUS}2,169.00`)
+    await expect(d.getByTestId('assign-result-stock-pnl')).toHaveText(`${MINUS}2,214.00`)
   })
 
-  test('AC5 8 P 行权对话框：需要 100 股；指定 A1 100 → 行权金额 800.00、实收 740.00、交出成本 588.00、股票 +152.00；现金 9,021.00', async ({ page }) => {
+  test('AC5 8 P 行权对话框：需要 100 股；指定 A1 100 → 行权金额 800.00、实收 800.00、交出成本 600.00、股票 +200.00；现金 9,021.00', async ({ page }) => {
     await scenarioQ(page)
     await apiTrade({ action: 'BTO', symbol: 'QRTV', expiration: '2026-12-18', strike: '8', type: 'PUT', netAmount: '60.00', time: '2026-11-24T10:00' })
     const ui = new Ui(page)
@@ -362,10 +362,10 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await d.getByTestId('exercise-submit').click()
     await expect(d.getByTestId('exercise-result')).toBeVisible()
     await expect(d.getByTestId('exercise-result-sale-amount')).toHaveText('800.00')
-    await expect(d.getByTestId('exercise-result-proceeds')).toHaveText('740.00')
-    await expect(d.getByTestId('exercise-result-sold-cost')).toHaveText('588.00')
-    await expect(d.getByTestId('exercise-result-stock-pnl')).toHaveText('+152.00')
-    await expect.poll(() => ui.soldLots(d.getByTestId('exercise-result-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 588.00'])
+    await expect(d.getByTestId('exercise-result-proceeds')).toHaveText('800.00')
+    await expect(d.getByTestId('exercise-result-sold-cost')).toHaveText('600.00')
+    await expect(d.getByTestId('exercise-result-stock-pnl')).toHaveText('+200.00')
+    await expect.poll(() => ui.soldLots(d.getByTestId('exercise-result-sold-lots'))).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 600.00'])
     await expect(d.getByTestId('exercise-result-sold-lot-mode')).toHaveText('指定')
     await d.getByTestId('exercise-done').click()
     await ui.id('nav-cash').click()
@@ -424,7 +424,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(d).toBeVisible()
   })
 
-  test('AC8 修改 AC3 的卖出为指定 A1 100：对话框默认 FIFO；保存后列表盈亏 +112.00；现金不变；审计「被卖出批次：转入 2026-11-05 100 股（FIFO） → 指派买入 2026-11-20 16:00 100 股（指定）」', async ({ page }) => {
+  test('AC8 修改 AC3 的卖出为指定 A1 100：对话框默认 FIFO；保存后列表盈亏 +100.00；现金不变；审计「被卖出批次：转入 2026-11-05 100 股（FIFO） → 指派买入 2026-11-20 16:00 100 股（指定）」', async ({ page }) => {
     await scenarioQ(page)
     expect(await apiSell({ shares: 100, amount: '700.00', time: '2026-11-24T10:00' })).toBe(3)
     const ui = new Ui(page)
@@ -442,7 +442,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(d.getByTestId('stock-edit-shares-total')).toHaveText('合计 100 股')
     await d.getByTestId('stock-edit-submit').click()
     await expect(d).toHaveCount(0)
-    await expect(ui.stockRow(3).getByTestId('stock-cell-pnl')).toHaveText('+112.00')
+    await expect(ui.stockRow(3).getByTestId('stock-cell-pnl')).toHaveText('+100.00')
     await expect(ui.stockRow(3).getByTestId('stock-history')).toBeVisible()
 
     await ui.id('nav-cash').click()
@@ -462,7 +462,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(detail.getByTestId('audit-after-selectedLots')).toContainText('100')
   })
 
-  test('AC10 第 2 条之后：股票交易列表展开、已平仓股票行展开都是 指派买入 100 股 588.00 标「指定」；全部账户：持仓页没有卖出 / 被指派 / 行权，展开照常', async ({ page }) => {
+  test('AC10 第 2 条之后：股票交易列表展开、已平仓股票行展开都是 指派买入 100 股 600.00 标「指定」；全部账户：持仓页没有卖出 / 被指派 / 行权，展开照常', async ({ page }) => {
     await scenarioQ(page)
     await apiTrade({ action: 'BTO', symbol: 'QRTV', expiration: '2026-12-18', strike: '8', type: 'PUT', netAmount: '60.00', time: '2026-11-24T09:00' })
     expect(await apiSell({ lots: [[2, 100]], amount: '700.00', time: '2026-11-24T10:00' })).toBe(3)
@@ -472,7 +472,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await page.goto('/stocks')
     await ui.stockRow(3).getByTestId('stock-expand').click()
     const detail = ui.id('stock-sold-detail').first()
-    await expect.poll(() => ui.soldLots(detail)).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 588.00'])
+    await expect.poll(() => ui.soldLots(detail)).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 600.00'])
     await expect(detail.getByTestId('stock-sold-lot-mode')).toHaveText('指定')
 
     await page.goto('/closed')
@@ -484,7 +484,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await expect(lot.getByTestId('closed-sold-lot-source')).toHaveText('指派买入')
     await expect(lot.getByTestId('closed-sold-lot-time')).toHaveText('2026-11-20 16:00')
     await expect(lot.getByTestId('closed-sold-lot-shares')).toHaveText('100 股')
-    await expect(lot.getByTestId('closed-sold-lot-cost')).toHaveText(`${MINUS}588.00`)
+    await expect(lot.getByTestId('closed-sold-lot-cost')).toHaveText(`${MINUS}600.00`)
     await expect(expanded.getByTestId('closed-sold-lot-mode')).toHaveText('指定')
 
     await ui.openPositions()
@@ -497,7 +497,7 @@ test.describe('FEAT-054 股票按批次选择', () => {
     await page.goto('/stocks')
     await ui.stockRow(3).getByTestId('stock-expand').click()
     const allDetail = ui.id('stock-sold-detail').first()
-    await expect.poll(() => ui.soldLots(allDetail)).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 588.00'])
+    await expect.poll(() => ui.soldLots(allDetail)).toEqual(['指派买入 #2 | 2026-11-20 16:00 | 100 股 | 600.00'])
     await expect(allDetail.getByTestId('stock-sold-lot-mode')).toHaveText('指定')
   })
 })

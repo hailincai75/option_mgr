@@ -65,12 +65,17 @@ public class OptionExerciseService {
     private final StockTradeService stocks;
     private final CoverageService coverage;
     private final com.optionmgr.stock.service.StockSellLotStore sellLots;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
+    private final AdjustedContractService adjusted;
     private final Clock clock;
 
     public OptionExerciseService(OptionTradeRepository trades, OptionTradeService tradeService,
                                  StockTradeRepository stockTrades, CashLedgerService ledger,
                                  StockTradeService stocks, CoverageService coverage,
-                                 com.optionmgr.stock.service.StockSellLotStore sellLots, Clock clock) {
+                                 com.optionmgr.stock.service.StockSellLotStore sellLots,
+                                 com.optionmgr.stock.service.StockSplitGuard splitGuard, AdjustedContractService adjusted, Clock clock) {
+        this.adjusted = adjusted;
+        this.splitGuard = splitGuard;
         this.sellLots = sellLots;
         this.trades = trades;
         this.tradeService = tradeService;
@@ -107,6 +112,9 @@ public class OptionExerciseService {
 
         Instant at = AssignmentTerms.recordedAt(cmd.exerciseDate());
         ledger.lockAccount(accountId);
+        splitGuard.checkOptionLock(accountId, contract, at); // FEAT-062 rule 10
+        adjusted.rejectDelivery(accountId, contract); // FEAT-062 rule 8
+        splitGuard.checkStockLock(accountId, cmd.contract().symbol(), at); // FEAT-028 R7: its stock record
         OptionTradeService.ContractTrades existing = tradeService.load(accountId, contract);
         LotTrade candidate = new LotTrade(LotTrade.NOT_YET_ENTERED, at, TradeAction.EXR, cmd.contracts(),
                 LotTrade.INHERIT_MULTIPLIER, Money.ZERO, Money.ZERO, note);
@@ -164,7 +172,7 @@ public class OptionExerciseService {
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         stockTrades.flush();
-        coverage.includeLegacy(accountId, contract.symbol()); // FEAT-039: more shares may cover legacy lots
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)); // FEAT-039: more shares may cover legacy lots
         return tradeService.views(accountId, List.of(exercise)).get(0);
     }
 
@@ -182,7 +190,7 @@ public class OptionExerciseService {
         // 7. sale proceeds > 0 (this exercise, and later ones re-matched to other lots)
         if (terms.proceeds().signum() <= 0) {
             throw new ApiException(ErrorCode.EXERCISE_PROCEEDS_NOT_POSITIVE, "行权后股票卖出实收将为 "
-                    + Money.display(terms.proceeds()) + "，请检查行权费和被行权批次的开仓净额");
+                    + Money.display(terms.proceeds()) + "，请检查行权费");
         }
         List<OptionTradeService.CostCorrection> costs = tradeService.costCorrections(accountId, contract, existing,
                 history, LotTrade.NOT_YET_ENTERED);
@@ -203,7 +211,7 @@ public class OptionExerciseService {
                 .step(StockRecord.NOT_YET_ENTERED).flatMap(com.optionmgr.stock.domain.StockReplay.Step::sale).orElseThrow();
 
         // 9. Q113: covered shares cannot be delivered; 10. FEAT-039 E3 from the exercise time on
-        CoverageService.Snapshot snapshot = coverage.snapshot(accountId, contract.symbol(),
+        CoverageService.Snapshot snapshot = coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract),
                 CoverageService.Proposal.stock(withPending));
         coverage.checkSale(snapshot, StockRecord.NOT_YET_ENTERED, terms.shares(), true);
         coverage.checkInvariant(snapshot, at, "行权");
@@ -230,7 +238,7 @@ public class OptionExerciseService {
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         stockTrades.flush();
-        coverage.includeLegacy(accountId, contract.symbol());
+        coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract));
         return tradeService.views(accountId, List.of(exercise)).get(0);
     }
 

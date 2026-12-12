@@ -338,7 +338,8 @@ describe('StatisticsPage (FEAT-031)', () => {
 
     // D.
     expect(byTestId('stats-win-loss-included')).toHaveTextContent('4')
-    expect(byTestId('stats-win-loss-excluded')).toHaveTextContent('未计入 2 笔（指派转入股票）')
+    // FEAT-061 (Q330): no 未计入 sentence any more (excludedCount is always 0, kept in the API).
+    expect(screen.queryByTestId('stats-win-loss-excluded')).not.toBeInTheDocument()
     expect(byTestId('stats-win-loss-win-rate')).toHaveTextContent('75.0%')
     expect(byTestId('stats-win-loss-average-win')).toHaveTextContent('+135.00')
     expect(byTestId('stats-win-loss-average-loss')).toHaveTextContent('−120.00')

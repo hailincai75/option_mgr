@@ -21,7 +21,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 1
 
     @Test
-    @DisplayName("AC1 可选批次（场景 Q，2026-11-24 10:00）：T1 转入 2026-11-05 300 股 4,314.00 每股 14.3800（FIFO 默认）、A1 指派买入 2026-11-20 16:00 300 股 1,764.00 每股 5.8800；与契约示例逐字段一致")
+    @DisplayName("AC1 可选批次（场景 Q，2026-11-24 10:00）：T1 转入 2026-11-05 300 股 4,314.00 每股 14.3800（FIFO 默认）、A1 指派买入 2026-11-20 16:00 300 股 1,800.00 每股 6.0000；与契约示例逐字段一致")
     void ac1_lotChoices() {
         scenarioQ();
         JsonNode b = okChoices(SYM, "2026-11-24T10:00");
@@ -35,13 +35,13 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
                       "remainingCost": "4314.00", "costPerShare": "14.3800", "fifoDefault": true, "selectedShares": null },
                     { "tradeId": 2, "type": "ASSIGN_BUY", "tradedAt": "2026-11-20T21:00:00Z",
                       "tradedAtLocal": "2026-11-20T16:00:00", "tradeDate": null, "remainingShares": 300,
-                      "remainingCost": "1764.00", "costPerShare": "5.8800", "fifoDefault": false, "selectedShares": null }
+                      "remainingCost": "1800.00", "costPerShare": "6.0000", "fifoDefault": false, "selectedShares": null }
                   ]
                 }""");
         assertThat(b).isEqualTo(expected);
         assertThat(choices(b)).containsExactly(
                 "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true null",
-                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1764.00 5.8800 false null");
+                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1800.00 6.0000 false null");
         // read-only: nothing written
         assertThat(count("audit_record")).isEqualTo(1); // the account rename only
         assertThat(sellLotRows()).isEmpty();
@@ -50,7 +50,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 2
 
     @Test
-    @DisplayName("AC2 卖出指定 A1 100 股、实收 700.00：被卖出批次 指派买入 100 股 588.00（SPECIFIED）、+112.00；现金 8,981.00；批次剩 T1 300 4,314.00、A1 200 1,176.00；保存 (S, A1, 100, SPECIFIED)")
+    @DisplayName("AC2 卖出指定 A1 100 股、实收 700.00：被卖出批次 指派买入 100 股 600.00（SPECIFIED）、+100.00；现金 8,981.00；批次剩 T1 300 4,314.00、A1 200 1,200.00；保存 (S, A1, 100, SPECIFIED)")
     void ac2_sellSpecifiedLot() {
         scenarioQ();
         JsonNode s = okSellLots("S", "700.00", "2026-11-24T10:00", 2, 100);
@@ -65,10 +65,10 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(s.get("pricePerShare").asText()).isEqualTo("7.0000");
         assertThat(s.get("tradedAt").asText()).isEqualTo("2026-11-24T15:00:00Z");
         assertThat(s.get("tradedAtLocal").asText()).isEqualTo("2026-11-24T10:00:00");
-        assertThat(s.get("soldCost").asText()).isEqualTo("588.00");
-        assertThat(s.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(s.get("soldCost").asText()).isEqualTo("600.00");
+        assertThat(s.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(s.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(s.get("soldLots"))).containsExactly(A1_SOLD + " 100 588.00");
+        assertThat(sold(s.get("soldLots"))).containsExactly(A1_SOLD + " 100 600.00");
         assertThat(s.get("soldLots").get(0).get("tradedAt").asText()).isEqualTo("2026-11-20T21:00:00Z");
         assertThat(s.get("hasAuditLog").asBoolean()).isFalse();
         assertThat(s.get("editable").asBoolean()).isTrue();
@@ -77,7 +77,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(s.get("exerciseTradeId").isNull()).isTrue();
 
         assertThat(cash(A)).isEqualTo("8981.00 / 0.00 / 8981.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1176.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1200.00");
         assertThat(qrtvRow(A).get("shares").asInt()).isEqualTo(500);
         assertThat(stock(A, SYM)).isEqualTo("500/300/200");
         assertThat(stockById(3)).as("GET by id = POST response").isEqualTo(s);
@@ -87,7 +87,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 3
 
     @Test
-    @DisplayName("AC3 FIFO 卖出 100 股、700.00：被卖出批次 转入 100 股 1,438.00（FIFO）、−738.00；批次剩 T1 200 2,876.00、A1 300 1,764.00；FIFO 结果也保存")
+    @DisplayName("AC3 FIFO 卖出 100 股、700.00：被卖出批次 转入 100 股 1,438.00（FIFO）、−738.00；批次剩 T1 200 2,876.00、A1 300 1,800.00；FIFO 结果也保存")
     void ac3_sellFifoUnchanged() {
         scenarioQ();
         JsonNode s = okSellFifo("S", 100, "700.00", "2026-11-24T10:00");
@@ -95,7 +95,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(sold(s.get("soldLots"))).containsExactly(T1_SOLD + " 100 1438.00");
         assertThat(s.get("soldCost").asText()).isEqualTo("1438.00");
         assertThat(s.get("realizedPnl").asText()).isEqualTo("-738.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 200 2876.00", "A1 ASSIGN_BUY 300 1764.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 200 2876.00", "A1 ASSIGN_BUY 300 1800.00");
         assertThat(cash(A)).isEqualTo("8981.00 / 0.00 / 8981.00");
         assertThat(stored(s.get("id").asLong())).as("Q296: FIFO outflows are stored too").containsExactly(
                 "T1 100 FIFO 1");
@@ -104,24 +104,24 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 4
 
     @Test
-    @DisplayName("AC4 7 C 被指派 3 张（2026-11-25、费用 0.00）指定 A1 300：实收 2,145.00、交出成本 1,764.00、股票 +381.00、期权 0.00；现金 10,381.00；剩 T1 300 4,314.00（14.3800）")
+    @DisplayName("AC4 7 C 被指派 3 张（2026-11-25、费用 0.00）指定 A1 300：实收 2,100.00、交出成本 1,800.00、股票 +300.00、期权 +45.00；现金 10,381.00；剩 T1 300 4,314.00（14.3800）")
     void ac4_callAssignmentSpecified() {
         scenarioQ();
         JsonNode t = okPost(ASSIGNMENTS, assignBody("2026-12-18", "7", "CALL", 3, "2026-11-25", l(2, 300)).toString());
         assertThat(t.get("id").asLong()).isEqualTo(4);
         assertThat(t.get("action").asText()).isEqualTo("ASG");
         assertThat(t.get("cashChange").asText()).isEqualTo("2100.00");
-        assertThat(t.get("realizedPnl").asText()).isEqualTo("0.00");
+        assertThat(t.get("realizedPnl").asText()).isEqualTo("45.00"); // FEAT-061: the 7 C premium
         assertThat(t.get("tradedAtLocal").asText()).isEqualTo("2026-11-25T16:00:00");
         JsonNode a = t.get("assignment");
         assertThat(a.get("shares").asInt()).isEqualTo(300);
         assertThat(a.get("saleAmount").asText()).isEqualTo("2100.00");
         assertThat(a.get("premium").asText()).isEqualTo("45.00");
-        assertThat(a.get("proceeds").asText()).isEqualTo("2145.00");
-        assertThat(a.get("soldCost").asText()).isEqualTo("1764.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("381.00");
+        assertThat(a.get("proceeds").asText()).isEqualTo("2100.00");
+        assertThat(a.get("soldCost").asText()).isEqualTo("1800.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("300.00");
         assertThat(a.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(a.get("soldLots"))).containsExactly(A1_SOLD + " 300 1764.00");
+        assertThat(sold(a.get("soldLots"))).containsExactly(A1_SOLD + " 300 1800.00");
         long sellId = a.get("stockTradeId").asLong();
         assertThat(sellId).isEqualTo(3);
         ids.put("ASELL", sellId);
@@ -141,7 +141,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     }
 
     @Test
-    @DisplayName("AC4 And（另起场景 Q）不改默认：交出 T1 300 股 4,314.00（FIFO）、股票 −2,169.00；剩 A1 300 1,764.00")
+    @DisplayName("AC4 And（另起场景 Q）不改默认：交出 T1 300 股 4,314.00（FIFO）、股票 −2,169.00；剩 A1 300 1,800.00")
     void ac4_callAssignmentFifo() {
         scenarioQ();
         Resp r = assignC7(3);
@@ -150,9 +150,9 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(a.get("lotMode").asText()).isEqualTo("FIFO");
         assertThat(sold(a.get("soldLots"))).containsExactly(T1_SOLD + " 300 4314.00");
         assertThat(a.get("soldCost").asText()).isEqualTo("4314.00");
-        assertThat(a.get("proceeds").asText()).isEqualTo("2145.00");
-        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-2169.00");
-        assertThat(lots(A)).containsExactly("A1 ASSIGN_BUY 300 1764.00");
+        assertThat(a.get("proceeds").asText()).isEqualTo("2100.00");
+        assertThat(a.get("stockRealizedPnl").asText()).isEqualTo("-2214.00");
+        assertThat(lots(A)).containsExactly("A1 ASSIGN_BUY 300 1800.00");
         assertThat(cash(A)).isEqualTo("10381.00 / 0.00 / 10381.00");
         assertThat(stored(a.get("stockTradeId").asLong())).containsExactly("T1 300 FIFO 1");
     }
@@ -160,7 +160,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 5
 
     @Test
-    @DisplayName("AC5 场景 Q + BTO 1 张 8 P 60.00；行权 1 张（2026-11-25、费用 0.00）指定 A1 100：行权金额 800.00、实收 740.00、交出 588.00、+152.00；现金 9,021.00；剩 T1 300、A1 200 1,176.00")
+    @DisplayName("AC5 场景 Q + BTO 1 张 8 P 60.00；行权 1 张（2026-11-25、费用 0.00）指定 A1 100：行权金额 800.00、实收 800.00、交出 600.00、+200.00；现金 9,021.00；剩 T1 300、A1 200 1,200.00")
     void ac5_putExerciseSpecified() {
         scenarioQ();
         ids.put("P8", openOpt("BTO", 1, "2026-12-18", "8", "PUT", "60.00", "2026-11-24T10:00"));
@@ -170,15 +170,15 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(t.get("action").asText()).isEqualTo("EXR");
         JsonNode e = t.get("exercise");
         assertThat(e.get("saleAmount").asText()).isEqualTo("800.00");
-        assertThat(e.get("proceeds").asText()).isEqualTo("740.00");
-        assertThat(e.get("soldCost").asText()).isEqualTo("588.00");
-        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("152.00");
+        assertThat(e.get("proceeds").asText()).isEqualTo("800.00");
+        assertThat(e.get("soldCost").asText()).isEqualTo("600.00");
+        assertThat(e.get("stockRealizedPnl").asText()).isEqualTo("200.00");
         assertThat(e.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(e.get("soldLots"))).containsExactly(A1_SOLD + " 100 588.00");
+        assertThat(sold(e.get("soldLots"))).containsExactly(A1_SOLD + " 100 600.00");
         assertThat(t.get("assignment").isNull()).isTrue();
 
         assertThat(cash(A)).isEqualTo("9021.00 / 0.00 / 9021.00");
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1176.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1200.00");
         long sellId = e.get("stockTradeId").asLong();
         ids.put("ESELL", sellId);
         JsonNode generated = stockById(sellId);
@@ -227,7 +227,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         scenarioQ0();
         JsonNode s = okSellLots("S", "700.00", "2026-11-24T10:00", 2, 100);
         assertThat(s.get("id").asLong()).isEqualTo(3);
-        assertThat(s.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(s.get("realizedPnl").asText()).isEqualTo("100.00");
     }
 
     @Test
@@ -252,23 +252,23 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     }
 
     @Test
-    @DisplayName("AC7 补录转入 100 股 1,000.00（2026-11-01）→ 成功；S 仍扣 A1 100 股 588.00、+112.00、SPECIFIED（不重新匹配）")
+    @DisplayName("AC7 补录转入 100 股 1,000.00（2026-11-01）→ 成功；S 仍扣 A1 100 股 600.00、+100.00、SPECIFIED（不重新匹配）")
     void ac7_backfillEarlierLotDoesNotRematch() {
         q0WithS();
         ids.put("T0", transferInId(SYM, 100, "1000.00", "2026-11-01"));
         JsonNode s = stockById(3);
         assertThat(s.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(s.get("soldLots"))).containsExactly(A1_SOLD + " 100 588.00");
-        assertThat(s.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(sold(s.get("soldLots"))).containsExactly(A1_SOLD + " 100 600.00");
+        assertThat(s.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(stored(3)).containsExactly("A1 100 SPECIFIED 1");
         assertThat(lots(A)).containsExactly("T0 TRANSFER_IN 100 1000.00", "T1 TRANSFER_IN 300 4314.00",
-                "A1 ASSIGN_BUY 200 1176.00");
+                "A1 ASSIGN_BUY 200 1200.00");
     }
 
     // ============================================================================================== AC 8
 
     @Test
-    @DisplayName("AC8 第 3 条之后修改卖出为指定 A1 100：+112.00；批次 T1 300 4,314.00、A1 200 1,176.00；现金不变 8,981.00；审计「被卖出批次：转入 2026-11-05 100 股（FIFO） → 指派买入 2026-11-20 16:00 100 股（指定）」")
+    @DisplayName("AC8 第 3 条之后修改卖出为指定 A1 100：+100.00；批次 T1 300 4,314.00、A1 200 1,200.00；现金不变 8,981.00；审计「被卖出批次：转入 2026-11-05 100 股（FIFO） → 指派买入 2026-11-20 16:00 100 股（指定）」")
     void ac8_editSaleLots() {
         scenarioQ();
         long s = okSellFifo("S", 100, "700.00", "2026-11-24T10:00").get("id").asLong();
@@ -281,17 +281,17 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
         assertThat(ch.get("tradedAtLocal").asText()).isEqualTo("2026-11-24T10:00:00");
         assertThat(choices(ch)).containsExactly(
                 "T1 TRANSFER_IN 2026-11-05T00:00:00 2026-11-05 300 4314.00 14.3800 true 100",
-                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1764.00 5.8800 false null");
+                "A1 ASSIGN_BUY 2026-11-20T16:00:00 null 300 1800.00 6.0000 false null");
 
         Resp r = putStock(s, sellEdit("SPECIFIED", null, "700.00", "2026-11-24T10:00", l(2, 100)));
         assertThat(r.status()).as("PUT -> %s", r.body()).isEqualTo(200);
         JsonNode t = r.body();
         assertThat(t.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(sold(t.get("soldLots"))).containsExactly(A1_SOLD + " 100 588.00");
-        assertThat(t.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(sold(t.get("soldLots"))).containsExactly(A1_SOLD + " 100 600.00");
+        assertThat(t.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(t.get("shares").asInt()).isEqualTo(100);
         assertThat(t.get("hasAuditLog").asBoolean()).isTrue();
-        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1176.00");
+        assertThat(lots(A)).containsExactly("T1 TRANSFER_IN 300 4314.00", "A1 ASSIGN_BUY 200 1200.00");
         assertThat(cash(A)).isEqualTo("8981.00 / 0.00 / 8981.00");
         assertThat(stored(s)).containsExactly("A1 100 SPECIFIED 1");
 
@@ -336,7 +336,7 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
     // ============================================================================================== AC 10
 
     @Test
-    @DisplayName("AC10 第 2 条之后：股票交易列表、按 ID、已平仓股票行都是 指派买入 100 股 588.00（SPECIFIED / netAmount −588.00）；全部账户下相同（accountName 甲）；全部账户写接口仍只读")
+    @DisplayName("AC10 第 2 条之后：股票交易列表、按 ID、已平仓股票行都是 指派买入 100 股 600.00（SPECIFIED / netAmount −600.00）；全部账户下相同（accountName 甲）；全部账户写接口仍只读")
     void ac10_displayAndAllAccounts() {
         scenarioQ();
         accountYiWithLot();
@@ -352,12 +352,12 @@ class Feat054StockLotsAcceptanceSystemTest extends Feat054StockLotsSystemTestBas
 
         JsonNode closed = closedStock(A, id);
         assertThat(closed.get("lotMode").asText()).isEqualTo("SPECIFIED");
-        assertThat(closed.get("realizedPnl").asText()).isEqualTo("112.00");
+        assertThat(closed.get("realizedPnl").asText()).isEqualTo("100.00");
         assertThat(closed.get("soldLots")).hasSize(1);
         JsonNode cl = closed.get("soldLots").get(0);
         assertThat(cl.get("tradeId").asLong()).isEqualTo(2);
         assertThat(cl.get("shares").asInt()).isEqualTo(100);
-        assertThat(cl.get("netAmount").asText()).isEqualTo("-588.00");
+        assertThat(cl.get("netAmount").asText()).isEqualTo("-600.00");
 
         JsonNode allItem = stockListItem(ALL, id);
         assertThat(allItem.get("accountName").asText()).isEqualTo(JIA);

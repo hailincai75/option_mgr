@@ -107,14 +107,14 @@ class Feat023UnderlyingPnlBoundarySystemTest extends Feat023UnderlyingPnlSystemT
     // ============================================================================================== assignment
 
     @Test
-    @DisplayName("put 被指派（12-18 18:00 IXQZ 60P）：期权已实现 0.00 计 1 笔（2 笔 +80.00）；60P 离开净权利金（90.00）；股票 100 股成本 5,800.00 按上次现价 61.00 → +6,100.00 / +300.00；删除指派 → 恢复")
+    @DisplayName("put 被指派（12-18 18:00 IXQZ 60P）：期权已实现 +200.00 计 1 笔（FEAT-061，2 笔 +280.00）；60P 离开净权利金（90.00）；股票 100 股成本 6,000.00 按上次现价 61.00 → +6,100.00 / +100.00；删除指派 → 恢复")
     void putAssignment() {
         scenario023Pulled();
         setNow("2026-12-18T18:00");
         long asg = assignId("IXQZ", "2026-12-18", "60", "PUT", 1, "2026-12-18");
-        assertThat(stkRow("1", "IXQZ").get("totalCost").asText()).isEqualTo("5800.00");
+        assertThat(stkRow("1", "IXQZ").get("totalCost").asText()).isEqualTo("6000.00");
         assertThat(groupLine("1", "IXQZ")).isEqualTo(
-                "IXQZ | 2 80.00 (2 80.00 · 0 0.00) | mv 6100.00 | upnl 300.00 | total 380.00"
+                "IXQZ | 2 280.00 (2 280.00 · 0 0.00) | mv 6100.00 | upnl 100.00 | total 380.00"
                         + " | prem 90.00 | opt 1 stock true | 1/0/1 | " + LABEL_1_EXPIRED);
         assertConsistent("1");
 
@@ -124,13 +124,13 @@ class Feat023UnderlyingPnlBoundarySystemTest extends Feat023UnderlyingPnlSystemT
     }
 
     @Test
-    @DisplayName("call 被指派（12-18 18:00 QRTV 55C）：QRTV 股票交出，股票卖出已实现 5,500.00 + 85.35 − 4,800.00 = +785.35；期权 0.00 计 1 笔；组仍在（还有 40P / 45P），hasStockPosition false")
+    @DisplayName("call 被指派（12-18 18:00 QRTV 55C）：QRTV 股票交出，股票卖出已实现 5,500.00 − 4,800.00 = +700.00；期权 +85.35 计 1 笔（FEAT-061）；组仍在（还有 40P / 45P），hasStockPosition false")
     void callAssignment() {
         scenario023Pulled();
         setNow("2026-12-18T18:00");
         assignId("QRTV", "2026-12-18", "55", "CALL", 1, "2026-12-18");
         assertThat(groupLine("1", "QRTV")).isEqualTo(
-                "QRTV | 3 825.05 (2 39.70 · 1 785.35) | mv -80.00 | upnl -0.30 | total 824.75"
+                "QRTV | 3 825.05 (2 125.05 · 1 700.00) | mv -80.00 | upnl -0.30 | total 824.75"
                         + " | prem 79.70 | opt 2 stock false | 2/0/0 | null");
         assertConsistent("1");
     }

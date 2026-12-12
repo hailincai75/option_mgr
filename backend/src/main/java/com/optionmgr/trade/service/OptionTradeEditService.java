@@ -80,13 +80,15 @@ public class OptionTradeEditService {
     private final CoverageService coverage;
     private final CloseLotStore closeLots;
     private final com.optionmgr.stock.service.StockSellLotStore sellLots;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
     private final Clock clock;
 
     public OptionTradeEditService(OptionTradeRepository trades, OptionTradeService tradeService,
                                   CashLedgerService ledger, AuditService audit, StockTradeService stocks,
                                   StockTradeRepository stockTrades, CoverageService coverage, CloseLotStore closeLots,
                                   com.optionmgr.stock.service.StockSellLotStore sellLots,
-                                  Clock clock) {
+                                  com.optionmgr.stock.service.StockSplitGuard splitGuard, Clock clock) {
+        this.splitGuard = splitGuard;
         this.closeLots = closeLots;
         this.sellLots = sellLots;
         this.coverage = coverage;
@@ -121,6 +123,7 @@ public class OptionTradeEditService {
     public OptionTradeService.TradeView update(long accountId, long id, EditCommand cmd) {
         ledger.lockAccount(accountId);
         OptionTradeEntity trade = find(accountId, id);
+        rejectFromSplit(trade);
         if (trade.getAction() == TradeAction.EXP) {
             throw new ApiException(ErrorCode.EXPIRY_NOT_EDITABLE, EXPIRY_NOT_EDITABLE_MESSAGE);
         }
@@ -154,6 +157,7 @@ public class OptionTradeEditService {
         if (!errors.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_ERROR, "Request validation failed", errors);
         }
+        splitGuard.checkOptionLock(accountId, contract, trade.getTradedAt(), tradedAt); // FEAT-062 rule 10
         BigDecimal net = Money.of(cmd.netAmount());
         int multiplier = opening && cmd.multiplier() != null ? cmd.multiplier() : trade.getMultiplier();
         String note = blankToNull(cmd.note());
@@ -207,7 +211,7 @@ public class OptionTradeEditService {
             if (includeEdited) {
                 proposal = proposal.treatingChecked(id);
             }
-            CoverageService.Snapshot snapshot = coverage.snapshot(accountId, contract.symbol(), proposal);
+            CoverageService.Snapshot snapshot = coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract), proposal);
             if (shortCall && sizeOrTimeChanged) {
                 coverage.checkCallOpen(snapshot, id);
             }
@@ -256,7 +260,7 @@ public class OptionTradeEditService {
             trade.markCoverageChecked();
             effects.add(CoverageService.inclusionEffect(trade));
         }
-        effects.addAll(coverage.includeLegacy(accountId, contract.symbol()));
+        effects.addAll(coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)));
         Map<String, Object> after = snapshot(trade, cashChange, frozenChange);
         if (!opening) {
             after.put("selectedLots", selectedLots(lotsOf(existing, newLots)));
@@ -272,7 +276,13 @@ public class OptionTradeEditService {
     public void delete(long accountId, long id) {
         ledger.lockAccount(accountId);
         OptionTradeEntity trade = find(accountId, id);
+        rejectFromSplit(trade);
         ContractKey contract = trade.contract();
+        splitGuard.checkOptionLock(accountId, contract, trade.getTradedAt()); // FEAT-062 rule 10
+        if (trade.getAction().hasStockLeg()) {
+            // FEAT-028 R7: its generated stock record is at the assignment / exercise time
+            splitGuard.checkStockLock(accountId, contract.symbol(), trade.getTradedAt());
+        }
         OptionTradeService.ContractTrades existing = tradeService.load(accountId, contract);
         // null only for an expiry that released nothing (FEAT-012)
         CashLedgerEntryEntity entry = existing.ledgerByTrade().get(id);
@@ -322,7 +332,7 @@ public class OptionTradeEditService {
                 long lotId = lot.getId();
                 proposal = proposal.withStock(records -> records.stream().filter(r -> r.id() != lotId).toList());
             }
-            coverage.checkInvariant(coverage.snapshot(accountId, contract.symbol(), proposal), trade.getTradedAt(),
+            coverage.checkInvariant(coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract), proposal), trade.getTradedAt(),
                     "删除");
         }
 
@@ -381,12 +391,20 @@ public class OptionTradeEditService {
         trades.delete(trade);
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
-        effects.addAll(coverage.includeLegacy(accountId, contract.symbol()));
+        effects.addAll(coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)));
         audit.record(new AuditService.NewAuditRecord(accountId, AuditOperation.DELETE, AuditObjectType.OPTION_TRADE, id,
                 summary, before, null, List.of(), effects));
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** FEAT-062 rule 3: SPLIT_REMOVE / SPLIT_OPEN go with their split only. */
+    private static void rejectFromSplit(OptionTradeEntity trade) {
+        if (trade.getAction().isFromSplit()) {
+            throw new ApiException(ErrorCode.OPTION_TRADE_FROM_SPLIT,
+                    com.optionmgr.stock.domain.SplitMessages.OPTION_FROM_SPLIT);
+        }
+    }
 
     private OptionTradeEntity find(long accountId, long id) {
         return trades.findByIdAndAccountId(id, accountId).orElseThrow(() -> ApiException.notFound("Option trade " + id + " not found"));

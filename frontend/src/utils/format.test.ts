@@ -2,6 +2,7 @@ import {
   decimalSign,
   EMPTY_VALUE,
   formatDateTimeNY,
+  formatFractionalShares,
   formatInstantNY,
   formatInteger,
   formatLocalDateTime,
@@ -182,5 +183,19 @@ describe('formatPercent (FEAT-017)', () => {
     expect(formatPercent(null)).toBe(EMPTY_VALUE)
     expect(formatPercent(undefined)).toBe(EMPTY_VALUE)
     expect(formatPercent('abc')).toBe(EMPTY_VALUE)
+  })
+})
+
+describe('formatFractionalShares (FEAT-028)', () => {
+  it('shows the backend 4-decimal fraction as-is', () => {
+    expect(formatFractionalShares('0.5000')).toBe('0.5000')
+    expect(formatFractionalShares('0.6250')).toBe('0.6250')
+    expect(formatFractionalShares('1234.3333')).toBe('1,234.3333')
+  })
+
+  it('returns the placeholder for null / missing / invalid values', () => {
+    expect(formatFractionalShares(null)).toBe(EMPTY_VALUE)
+    expect(formatFractionalShares(undefined)).toBe(EMPTY_VALUE)
+    expect(formatFractionalShares('abc')).toBe(EMPTY_VALUE)
   })
 })

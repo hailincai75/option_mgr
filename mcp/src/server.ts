@@ -1,6 +1,6 @@
 /**
- * MCP server：注册 14 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
- * FEAT-058 被指派 / 行权 / 作废 3 个）。
+ * MCP server：注册 18 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
+ * FEAT-058 被指派 / 行权 / 作废 3 个，FEAT-060 拆股 / 合股、零股入账、交割现金 4 个）。
  * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -12,6 +12,7 @@ import { resolveApiUrl } from "./config.js";
 import { recordOptionAssignment, recordOptionExercise, recordOptionExpiration } from "./optionEvents.js";
 import { getPeriodPnl } from "./periodPnl.js";
 import { getUnrealizedPnl, REFRESH_TIMEOUT_MS, refreshQuotes } from "./quotes.js";
+import { previewStockSplit, recordFractionalCash, recordStockSplit, setAdjustedOptionCash } from "./splits.js";
 import { listStockPositions, recordStockBuy, recordStockSell, recordStockTransferIn } from "./stocks.js";
 import { failureText, listAccounts, listOptionPositions, recordOptionClose, recordOptionOpen } from "./tools.js";
 
@@ -105,7 +106,7 @@ function stockEventNotes(e: {
     `【股票批次】只有 ${e.deliver} ${e.label}可带 selectedLots。该标的有多个批次时，先用 list_stock_positions 列给用户，` +
     "问用哪个批次；用户说默认就不传（FIFO）。股票不足被拒时，不要为了通过而补录股票，先与用户核对。" +
     `【复述】调用前复述账户、类型（${e.label}）、合约、张数、日期、费用，以及将买入 / 交出的股数和批次；用户确认后再调用。` +
-    `【结果怎么读】realizedPnl "0.00" 是因为权利金已并入股票，不代表没赚到。向用户报告 ${e.resultField} 中的：` +
+    `【结果怎么读】realizedPnl 是该期权的已实现盈亏（被覆盖开仓批次的开仓净额之和，含手续费）；权利金不计入股票成本或卖出实收，股票成本 = 行权价 × 股数 + 费用，卖出实收 = 行权价 × 股数 − 费用。向用户报告 ${e.resultField} 中的：` +
     `得到股票（${e.receive}）—— 股数 shares、成本 stockCost、每股成本 stockCostPerShare；` +
     `交出股票（${e.deliver}）—— 实收 proceeds、成本 soldCost、股票已实现 stockRealizedPnl、所用批次 soldLots 和 lotMode；` +
     "以及现金变化 cashChange、冻结变化 frozenChange（负数 = 释放）。" +
@@ -115,6 +116,39 @@ function stockEventNotes(e: {
 }
 
 // ---------------------------------------------------------------- 报价与盈亏工具（FEAT-056 规则 6）
+
+// ---------------------------------------------------------------- 拆股 / 合股、零股、交割现金（FEAT-060 规则 5 的 a–j）
+// 每个工具自带它需要的全部内容，各短于 2048 个字符。
+
+/** a、b */
+const SPLIT_RATIO_NOTE =
+  "【比例和生效日来自用户或券商】ratioOld、ratioNew、effectiveDate 只能用用户说的或券商记录里的，" +
+  "不得根据行情、新闻或股价变化推测；缺了先问。" +
+  "【比例方向】旧 : 新，每 ratioOld 股变成 ratioNew 股：8 并 1 → ratioOld 8、ratioNew 1；1 拆 2 → ratioOld 1、ratioNew 2。" +
+  "复述时说成「每 8 股变 1 股」。";
+/** g */
+const SPLIT_DATE_ACCOUNT_NOTE =
+  "【生效日与账户】effectiveDate 是券商公告的生效日（美东 YYYY-MM-DD），不是入账日；每个账户分别记。";
+/** c */
+const SPLIT_PREVIEW_FIRST_NOTE =
+  "【先试算再记录】先调 preview_stock_split，把调整后股数 sharesAfter 和零股告诉用户，请用户与券商显示的新股数核对；" +
+  "一致后复述账户、标的、生效日、比例和期权新代码，用户确认后再调 record_stock_split。";
+/** h */
+const SPLIT_OPTIONS_NOTE =
+  "【期权】options[] 列出的每个未平期权会移除旧合约（已实现恒为 0.00），开仓时间、开仓净额（含手续费）、冻结原样结转到调整后合约。" +
+  "新代码（如 ZEXA1）必须由用户按券商显示提供并确认，不得自行编造，newSymbolDefault 只是预填；复述时逐个列出旧合约 → 新代码。" +
+  "不要为了录入先平仓或作废旧期权。券商显示的调整后合约价格 / 市值是占位数字，不要据此设手动 mark。";
+/** d */
+const SPLIT_FRACTION_LATER_NOTE =
+  "【零股不在此时填】记录后零股挂为待现金入账；现金到账、用户告诉金额后再用 record_fractional_cash。";
+/** f */
+const SPLIT_NO_SUBSTITUTE_NOTE =
+  "【不要用别的工具代替】不要用 record_stock_buy / record_stock_sell / record_stock_transfer_in 记股数变化或零股，" +
+  "也不要用入金记零股现金，否则重复计算。";
+/** i */
+const SPLIT_IRREVERSIBLE_NOTE =
+  "【记错的后果】本 MCP 不能修改或删除，只能请用户到网页处理（拆股只能删最近一次）。";
+const SPLIT_ERROR_NOTE = "后端拒绝时返回它的 httpStatus、code 和中文 message，请转述原因。";
 
 const NO_ORDER_NOTE = "本工具不连接券商、不下任何真实订单。";
 const USE_PNL_NOTE = "看价格和盈亏用 get_unrealized_pnl。";
@@ -186,6 +220,35 @@ const eventDate = (field: string, label: string) =>
 const eventFee = (label: string) =>
   z.string(STRING_AMOUNT("金额")).optional().describe(`可选：${label}，字符串，如 "5.00"；没有就省略（按 0.00）`);
 
+const ratio = (field: string, meaning: string) =>
+  z
+    .number({ error: `${field} 请用整数（如 8），不要用字符串` })
+    .int({ error: `${field} 请用整数（如 8），不要用字符串` })
+    .describe(meaning);
+
+const splitShape = {
+  accountId,
+  symbol: stockSymbol,
+  effectiveDate: z
+    .string({ error: "effectiveDate 请用字符串 YYYY-MM-DD（美东日期）" })
+    .describe("券商公告的生效日，美东日期 YYYY-MM-DD"),
+  ratioOld: ratio("ratioOld", "旧 : 新 的旧，整数：每 ratioOld 股变成 ratioNew 股（8 并 1 → 8）"),
+  ratioNew: ratio("ratioNew", "旧 : 新 的新，整数（8 并 1 → 1；1 拆 2 → 2）"),
+  adjustedOptions: z
+    .array(
+      strict({
+        expirationDate: contractFields.expirationDate,
+        strike: contractFields.strike,
+        optionType: contractFields.optionType,
+        newSymbol: z
+          .string({ error: "newSymbol 请用字符串" })
+          .describe("券商显示的调整后合约代码，如 ZEXA1；由用户提供，不得编造，不能为空"),
+      }),
+      { error: "adjustedOptions 请用数组 [{expirationDate, strike, optionType, newSymbol}]" },
+    )
+    .optional(),
+};
+
 const PROGRESS_INTERVAL_MS = 10_000;
 
 /**
@@ -255,6 +318,11 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "assignChoices / exerciseChoices（可记的张数 contracts 和对应股数 shares）、expiryContracts（作废张数）、" +
         "assignmentDateMax / exerciseDateMax（最晚可填的日期）、expiryPending（已到期、美东 17:30 前还不能作废）。" +
         "这些只说明能不能记录，不说明实际结果；实际结果要由用户或券商确认。不含行情、Greeks、未实现盈亏。" +
+        "averageNetPerContract 是每张平均开仓净额。" +
+        "adjusted 为 true 的是拆股 / 合股调整后的合约（如 ZEXA1）：每张交割 deliverableSharesPerContract 股 deliverableSymbol " +
+        "加 deliverableCashPerContract 现金（null = 未定，deliverableCashPending 为 true），不能记被指派 / 行权，到期作废或平仓照常；" +
+        "交割现金公告后用 set_adjusted_option_cash 设置。它的批次 action 为 SPLIT_OPEN，carriedFrom 是原开仓批次，tradedAtLocal 是原开仓时间。" +
+        "symbol 过滤也匹配 deliverableSymbol（查 ZEXA 会带出 ZEXA1）。" +
         USE_PNL_NOTE +
         ACCOUNT_NOTE +
         COMMON_NOTE,
@@ -456,6 +524,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "以及每个批次 lots[]（FIFO 顺序：tradeId、type、tradedAtLocal 美东时间、tradeDate 转入日期、originalShares、remainingShares、" +
         "originalCost、remainingCost、note）。批次类型 type：BUY 买入、TRANSFER_IN 转入、ASSIGN_BUY 被指派得到、EXERCISE_BUY 行权得到。" +
         "记录任何股票买入、卖出、转入前先用它看这些股票是否已在持仓里；卖出指定批次前用它查 tradeId。不含行情、市值、未实现盈亏。" +
+        "拆股 / 合股：pendingFractions[] 是待现金入账的零股（splitTradeId 即 record_fractional_cash 的 fractionId、effectiveDate、ratioLabel、" +
+        "fractionalShares、cost），批次 splitAdjustments[] 是它经历的调整（ratioLabel、effectiveDate、sharesBefore → sharesAfter）。" +
+        "originalShares 是录入时的股数，有调整信息时以 remainingShares 为准；待入账零股不算持股，现金到账后用 record_fractional_cash 入账。" +
         USE_PNL_NOTE +
         ACCOUNT_NOTE +
         COMMON_NOTE,
@@ -619,9 +690,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "【只是已实现】周期数字只含已平仓、作废、被指派、行权的期权和已卖出的股票，不含仍持有的持仓；手续费已计入；不含股息、利息。" +
         "【快照不是周期变化】unrealized 是现在的快照，不是本月 / 本季 / 今年的变化；不要把它加进某个周期，也不要用它推算周期变化。" +
         "【归属日期】平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，都是美东；开仓收付的权利金在平仓前不计入。" +
-        "【被指派 / 行权的权利金】这样的期权记 1 笔、盈亏 0.00，不代表权利金没赚到：权利金已并入股票。" +
-        "put 被指派、call 行权并入股票成本，等卖出股票时体现；call 被指派、put 行权并入当次股票卖出实收，立即体现在 stock。" +
-        "所以期权盈亏不等于全部权利金收入。" +
+        "【被指派 / 行权的权利金】这样的期权记 1 笔，盈亏 = 被覆盖开仓批次的开仓净额（含手续费），计入 option，归属被指派 / 行权日。" +
+        "权利金不计入股票成本或卖出实收：股票成本按行权价 × 股数 + 费用，卖出实收按行权价 × 股数 − 费用。" +
         "【笔数】closedCount 是记录数：一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1），不要用来算胜率。" +
         "【不能相加】三个周期互相包含（今年含本季，本季含当月），不能相加；结果按账户分开，没有跨账户合计。" +
         "【未计入的持仓】unrealized 的 excludedLabel 不为空时要告诉用户：其中已到期待处理的持仓还没有计入已实现盈亏，" +
@@ -633,6 +703,130 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (args) => withClient((c) => getPeriodPnl(c, args)),
+  );
+
+  server.registerTool(
+    "preview_stock_split",
+    {
+      title: "试算一次拆股 / 合股（不写入）",
+      description:
+        "只读：试算一次拆股 / 合股，不写入。返回调整前 / 后股数 sharesBefore / sharesAfter、零股 fraction（fractionalShares、cost）、" +
+        "每批调整前后 lots[]、受影响期权 options[]（旧合约、方向、张数、结转开仓净额、newSymbolDefault 预填新代码、" +
+        "newSymbolProblem 新代码的问题、每张交割股数）。" +
+        "adjustedOptions 可选：每个受影响期权一项 {expirationDate, strike, optionType, newSymbol}；不传则按预填代码试算，" +
+        "newSymbol 不能为空串，想用预填值就整项不传。" +
+        COMMON_NOTE +
+        SPLIT_RATIO_NOTE +
+        SPLIT_DATE_ACCOUNT_NOTE +
+        SPLIT_PREVIEW_FIRST_NOTE +
+        SPLIT_OPTIONS_NOTE +
+        SPLIT_NO_SUBSTITUTE_NOTE +
+        SPLIT_IRREVERSIBLE_NOTE +
+        ACCOUNT_NOTE +
+        SPLIT_ERROR_NOTE,
+      inputSchema: strict({
+        ...splitShape,
+        adjustedOptions: splitShape.adjustedOptions.describe("可选：受影响期权的新代码，每个一项"),
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => previewStockSplit(c, args)),
+  );
+
+  server.registerTool(
+    "record_stock_split",
+    {
+      title: "在 Option Manager 记录一次拆股 / 合股",
+      description:
+        "在 Option Manager 记录一次拆股 / 合股（记在生效日美东 09:30）。" +
+        COMMON_NOTE +
+        SPLIT_RATIO_NOTE +
+        SPLIT_PREVIEW_FIRST_NOTE +
+        SPLIT_OPTIONS_NOTE +
+        "有受影响期权时必须带 adjustedOptions（每个一项 {expirationDate, strike, optionType, newSymbol}），否则后端拒绝。" +
+        SPLIT_FRACTION_LATER_NOTE +
+        SPLIT_NO_SUBSTITUTE_NOTE +
+        SPLIT_DATE_ACCOUNT_NOTE +
+        SPLIT_IRREVERSIBLE_NOTE +
+        "成功时返回后端的 SPLIT 记录：split.fraction 是待入账零股，split.options[] 有移除记录 removeTradeId 和结转记录 lots[].adjustedTradeId。" +
+        "【防重复】同账户、同标的、同比例已有拆股 / 合股记录时（不看生效日）不写入，返回 DUPLICATE_SUSPECTED 和已有记录 id、生效日；" +
+        "用户确认是另一次相同比例的拆股 / 合股，才加 allowDuplicate: true。" +
+        "超时或 5xx 时可能已经记入，不要直接重试；先用 list_stock_positions（有期权时也用 list_option_positions）核对。" +
+        ACCOUNT_NOTE +
+        SPLIT_ERROR_NOTE,
+      inputSchema: strict({
+        ...splitShape,
+        adjustedOptions: splitShape.adjustedOptions.describe("受影响期权的新代码，每个一项；有受影响期权时必填"),
+        note,
+        allowDuplicate: allowDuplicate.describe(
+          "默认 false。只有用户确认是另一次相同比例的拆股 / 合股时才传 true，跳过防重复检查",
+        ),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordStockSplit(c, args)),
+  );
+
+  server.registerTool(
+    "record_fractional_cash",
+    {
+      title: "在 Option Manager 记录零股现金入账",
+      description:
+        "在 Option Manager 记录拆股 / 合股零股的现金入账：零股按到账金额计已实现盈亏，并增加现金。" +
+        COMMON_NOTE +
+        "【金额和日期】amount 是券商实际到账的总额（不是每股价格，用字符串，如 \"46.00\"），cashDate 是实际到账的美东日期 YYYY-MM-DD；" +
+        "都必须是用户说的券商实际入账数，不得估算，缺了先问。\"0.00\" 只有用户明确说了才传。" +
+        "【先查再复述】先调 list_stock_positions，在 pendingFractions[] 找到待入账零股，fractionId 填它的 splitTradeId；" +
+        "复述账户、标的、零股股数、金额、到账日期，用户确认后再调用。同一标的有多条待入账零股时按生效日列给用户，由用户指定。" +
+        "【不要用别的工具代替】不要用入金或 record_stock_sell 记零股现金，否则重复计算。" +
+        SPLIT_IRREVERSIBLE_NOTE +
+        "本工具不查重：已入账的零股后端会拒绝（该零股已经入账）。" +
+        "成功时返回零股现金记录：amount 实收、soldCost 零股成本、realizedPnl 已实现盈亏、cashChange 现金变化。" +
+        "超时或 5xx 时可能已经记入，不要直接重试；先用 list_stock_positions 核对该零股是否还在待入账。" +
+        ACCOUNT_NOTE +
+        SPLIT_ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        fractionId: z
+          .number({ error: "fractionId 请用整数" })
+          .int({ error: "fractionId 请用整数" })
+          .describe("待入账零股的标识 = list_stock_positions 中 pendingFractions[].splitTradeId"),
+        amount: stockAmount("券商实际到账的总额"),
+        cashDate: z
+          .string({ error: "cashDate 请用字符串 YYYY-MM-DD（美东日期）" })
+          .describe("实际到账的美东日期 YYYY-MM-DD"),
+        note,
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordFractionalCash(c, args)),
+  );
+
+  server.registerTool(
+    "set_adjusted_option_cash",
+    {
+      title: "设置调整后合约的每张交割现金",
+      description:
+        "设置或修改拆股 / 合股调整后合约（list_option_positions 中 adjusted 为 true）的每张交割现金；只影响估值，不影响已实现、覆盖和现金。" +
+        COMMON_NOTE +
+        "【金额来源】cashPerContract 是每张合约交割的现金（用字符串，如 \"22.50\"），必须来自用户或券商 / OCC 公告，" +
+        "不得按零股比例或股价估算；缺了先问。" +
+        "【复述】复述账户、合约（新代码 symbol 如 ZEXA1 + 到期日 + 行权价 + 类型）和金额，用户确认后再调用。" +
+        "不能清空（回到未定），需要时请用户到网页操作。同一值再设一次无害，所以不查重；设错了可以再调一次设成正确值。" +
+        "成功时返回调整后合约（deliverableSymbol、deliverableSharesPerContract、deliverableCashPerContract、deliverableCashPending、adjustmentLabel）。" +
+        "超时或 5xx 时可能已经保存，不要直接重试；先用 list_option_positions 核对。" +
+        ACCOUNT_NOTE +
+        SPLIT_ERROR_NOTE,
+      inputSchema: strict({
+        ...contractShape,
+        symbol: z.string({ error: "symbol 请用字符串" }).describe("调整后合约的新代码，如 ZEXA1"),
+        cashPerContract: z
+          .string(STRING_AMOUNT("金额"))
+          .describe("每张合约交割的现金，字符串，如 \"22.50\"；来自用户或券商 / OCC 公告"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => setAdjustedOptionCash(c, args)),
   );
 
   return server;

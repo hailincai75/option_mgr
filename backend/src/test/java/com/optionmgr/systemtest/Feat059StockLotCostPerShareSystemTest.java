@@ -159,7 +159,7 @@ class Feat059StockLotCostPerShareSystemTest extends Feat048LotUnrealizedSystemTe
     }
 
     @Test
-    @DisplayName("边界 被指派得到的批次：3 张 8P 收 40.00、指派 300 股成本 2,360.00 → 每股 7.8667；指定卖出 100 股后剩 1,573.33 / 200 → 7.8667（7.86665 进位）；与 lot-choices 一致")
+    @DisplayName("边界 被指派得到的批次：3 张 8P 收 40.00、指派 300 股成本 2,400.00（FEAT-061 = 8 × 300，不扣权利金）→ 每股 8.0000；指定卖出 100 股后剩 1,600.00 / 200 → 8.0000；与 lot-choices 一致")
     void assignedLot() {
         scenario(() -> {
             openN("STO", 3, "ZZQ", "2026-11-13", "8", "PUT", "40.00", "2026-11-12T10:30");
@@ -172,11 +172,11 @@ class Feat059StockLotCostPerShareSystemTest extends Feat048LotUnrealizedSystemTe
             }
         });
         assertThat(ids).containsKey("ASG");
-        assertCostsEqualLotChoices("ZZQ", "S1 100 950.00 9.5000", "S2 150 1250.65 8.3377", "ASG 300 2360.00 7.8667");
+        assertCostsEqualLotChoices("ZZQ", "S1 100 950.00 9.5000", "S2 150 1250.65 8.3377", "ASG 300 2400.00 8.0000");
 
-        // cost out = 2360 × 100 / 300 = 786.666… → 786.67; 1573.33 / 200 = 7.86665 (tie) → HALF_UP 7.8667
+        // cost out = 2400 × 100 / 300 = 800.00; 1600.00 / 200 = 8.0000
         sellFromLot("ZZQ", ids.get("ASG"), 100, "865.00");
-        assertCostsEqualLotChoices("ZZQ", "S1 100 950.00 9.5000", "S2 150 1250.65 8.3377", "ASG 200 1573.33 7.8667");
+        assertCostsEqualLotChoices("ZZQ", "S1 100 950.00 9.5000", "S2 150 1250.65 8.3377", "ASG 200 1600.00 8.0000");
     }
 
     @Test

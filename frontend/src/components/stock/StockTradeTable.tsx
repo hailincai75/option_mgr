@@ -4,17 +4,26 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useIsAllAccounts } from '../../account/AccountContext'
 import type { StockTrade } from '../../api/types'
-import { decimalSign, EMPTY_VALUE, formatInteger, formatMoney } from '../../utils/format'
+import {
+  decimalSign,
+  EMPTY_VALUE,
+  formatFractionalShares,
+  formatInteger,
+  formatMoney,
+} from '../../utils/format'
 import { AccountNameCell } from '../account/AccountNameCell'
 import { HistoryLink } from '../account/HistoryLink'
 import { tradesUrlForAssignment, tradesUrlForExercise } from '../position/positionLinks'
 import { SIGNED_MONEY_COLORS } from '../trade/tradeLabels'
 import { SoldLotsTitle, SoldLotTable } from './SoldLotTable'
+import { StockSplitDetail } from './StockSplitDetail'
 import {
   ASSIGN_BUY_HINT,
   EXERCISE_STOCK_HINT,
   isAssignmentStockType,
   isExerciseStockType,
+  isSplitStockType,
+  splitFractionText,
   STOCK_TYPE_COLORS,
   stockTimeText,
   stockTypeLabel,
@@ -34,6 +43,42 @@ const AMOUNT_PREFIX: Record<string, string> = {
  * "成本 9,460.00" / 行权卖出 "实收 4,380.00" uncolored (no cash of their own).
  */
 export function StockAmountText({ trade, testId }: { trade: StockTrade; testId: string }) {
+  if (trade.type === 'SPLIT') {
+    // FEAT-028: a split moves no cash; show its fractional share and whether it was settled.
+    const fraction = trade.split?.fraction ?? null
+    return (
+      <span
+        data-testid={testId}
+        data-fraction-status={fraction?.status ?? undefined}
+        style={{ whiteSpace: 'nowrap' }}
+      >
+        {splitFractionText(fraction) ?? EMPTY_VALUE}
+      </span>
+    )
+  }
+  if (trade.type === 'FRACTION_CASH') {
+    // FEAT-028: +amount like a sale, with the fractional share's cost (taken from the lot when the
+    // split was saved) as small text.
+    return (
+      <span data-testid={testId} style={{ whiteSpace: 'nowrap' }}>
+        <span
+          style={{
+            color: SIGNED_MONEY_COLORS[decimalSign(trade.cashChange)],
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {formatMoney(trade.cashChange, { signed: true })}
+        </span>
+        <Typography.Text
+          type="secondary"
+          style={{ display: 'block', fontSize: 12 }}
+          data-testid="stock-cell-fraction-cost"
+        >
+          成本 {formatMoney(trade.soldCost)}
+        </Typography.Text>
+      </span>
+    )
+  }
   if (
     trade.type === 'TRANSFER_IN' ||
     isAssignmentStockType(trade.type) ||
@@ -62,6 +107,18 @@ export function StockAmountText({ trade, testId }: { trade: StockTrade; testId: 
   )
 }
 
+/** Shares column: whole shares; FEAT-028 拆股 "124 → 15", 零股现金 "0.5000". */
+function stockSharesText(trade: StockTrade): string {
+  if (trade.type === 'SPLIT') {
+    const split = trade.split ?? null
+    return split === null
+      ? EMPTY_VALUE
+      : `${formatInteger(split.sharesBefore)} → ${formatInteger(split.sharesAfter)}`
+  }
+  if (trade.type === 'FRACTION_CASH') return formatFractionalShares(trade.fractionalShares)
+  return formatInteger(trade.shares)
+}
+
 /** Realized P&L (sales only): green / red, "—" for other types. */
 export function StockPnlText({ value, testId }: { value: string | null; testId: string }) {
   if (value === null) return <span data-testid={testId}>{EMPTY_VALUE}</span>
@@ -80,6 +137,9 @@ export function StockPnlText({ value, testId }: { value: string | null; testId: 
 }
 
 function SoldDetail({ trade }: { trade: StockTrade }) {
+  if (trade.type === 'SPLIT' && trade.split != null) {
+    return <StockSplitDetail detail={trade.split} testIdPrefix="stock-split-detail" />
+  }
   return (
     <Space
       orientation="vertical"
@@ -99,6 +159,16 @@ function SoldDetail({ trade }: { trade: StockTrade }) {
       </Space>
     </Space>
   )
+}
+
+/** Sales expand to their sold lots; FEAT-028 splits to their lots before → after. */
+function hasDetail(trade: StockTrade): boolean {
+  return trade.soldLots !== null || (trade.type === 'SPLIT' && trade.split != null)
+}
+
+function detailLabel(trade: StockTrade, expanded: boolean): string {
+  const what = trade.type === 'SPLIT' ? '调整明细' : '被卖出批次'
+  return `${expanded ? '收起' : '展开'}${what}`
 }
 
 interface StockTradeTableProps {
@@ -161,7 +231,9 @@ export function StockTradeTable({
           data-testid="stock-cell-type"
           style={{ marginInlineEnd: 0 }}
         >
-          {stockTypeLabel(trade.type)}
+          {trade.type === 'SPLIT' && trade.split != null
+            ? trade.split.ratioLabel
+            : stockTypeLabel(trade.type)}
         </Tag>
       ),
     },
@@ -193,6 +265,17 @@ export function StockTradeTable({
               </Link>
             </div>
           )}
+          {trade.type === 'FRACTION_CASH' && trade.splitTradeId != null && (
+            <div>
+              <Typography.Text
+                type="secondary"
+                style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+                data-testid="stock-fraction-split-ref"
+              >
+                来自拆股 / 合股 #{trade.splitTradeId}
+              </Typography.Text>
+            </div>
+          )}
           {trade.exerciseTradeId != null && (
             <div>
               <Link
@@ -212,7 +295,9 @@ export function StockTradeTable({
       key: 'shares',
       align: 'right',
       render: (_value: unknown, trade) => (
-        <span data-testid="stock-cell-shares">{formatInteger(trade.shares)}</span>
+        <span data-testid="stock-cell-shares" style={{ whiteSpace: 'nowrap' }}>
+          {stockSharesText(trade)}
+        </span>
       ),
     },
     {
@@ -233,7 +318,7 @@ export function StockTradeTable({
           style={{ fontSize: 12, whiteSpace: 'nowrap' }}
           data-testid="stock-cell-price"
         >
-          每股 {formatMoney(trade.pricePerShare)}
+          {trade.pricePerShare === null ? EMPTY_VALUE : `每股 ${formatMoney(trade.pricePerShare)}`}
         </Typography.Text>
       ),
     },
@@ -267,7 +352,7 @@ export function StockTradeTable({
       key: 'actions',
       render: (_value: unknown, trade) => (
         <Space size={4} style={{ whiteSpace: 'nowrap' }}>
-          {!allAccounts && trade.editable && (
+          {!allAccounts && trade.editable && !isSplitStockType(trade.type) && (
             <Button
               size="small"
               type="link"
@@ -279,7 +364,7 @@ export function StockTradeTable({
               修改
             </Button>
           )}
-          {!allAccounts && trade.deletable && (
+          {!allAccounts && trade.deletable && !isSplitStockType(trade.type) && (
             <Button
               size="small"
               type="link"
@@ -291,6 +376,56 @@ export function StockTradeTable({
             >
               删除
             </Button>
+          )}
+          {!allAccounts && trade.type === 'SPLIT' && (
+            <>
+              <Button
+                size="small"
+                type="link"
+                onClick={() => {
+                  onEdit(trade)
+                }}
+                data-testid="stock-split-edit"
+              >
+                修改备注
+              </Button>
+              <Button
+                size="small"
+                type="link"
+                danger
+                onClick={() => {
+                  onDelete(trade)
+                }}
+                data-testid="stock-split-delete"
+              >
+                删除
+              </Button>
+            </>
+          )}
+          {!allAccounts && trade.type === 'FRACTION_CASH' && (
+            <>
+              <Button
+                size="small"
+                type="link"
+                onClick={() => {
+                  onEdit(trade)
+                }}
+                data-testid="stock-fraction-cash-edit"
+              >
+                修改
+              </Button>
+              <Button
+                size="small"
+                type="link"
+                danger
+                onClick={() => {
+                  onDelete(trade)
+                }}
+                data-testid="stock-fraction-cash-delete"
+              >
+                删除
+              </Button>
+            </>
           )}
           {isAssignmentStockType(trade.type) && (
             <Typography.Text
@@ -340,15 +475,15 @@ export function StockTradeTable({
         }) as HTMLAttributes<HTMLElement>
       }
       expandable={{
-        rowExpandable: (trade) => trade.soldLots !== null,
+        rowExpandable: hasDetail,
         expandedRowRender: (trade) => <SoldDetail trade={trade} />,
         expandIcon: ({ expanded, onExpand, record }) =>
-          record.soldLots === null ? null : (
+          !hasDetail(record) ? null : (
             <Button
               type="text"
               size="small"
               aria-expanded={expanded}
-              aria-label={expanded ? '收起被卖出批次' : '展开被卖出批次'}
+              aria-label={detailLabel(record, expanded)}
               onClick={(event) => {
                 onExpand(record, event)
               }}

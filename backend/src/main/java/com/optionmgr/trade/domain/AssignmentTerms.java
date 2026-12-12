@@ -11,8 +11,8 @@ import java.util.Objects;
 
 /**
  * FEAT-013 figures of a short-put assignment (Q8, Q74, Q96) and its time rules (Q76, Q94). Pure Java.
- * <p>FEAT-014: also the figures of a long-call exercise (Q111): with the cash-signed premium of long lots (negative)
- * and nothing released, the stock cost is purchase (rounded up) + |premium| + fee and the cash change -(purchase + fee).
+ * <p>FEAT-014: also the figures of a long-call exercise (Q111). FEAT-061: the premium is not part of the stock cost
+ * (purchase rounded up + fee); it is the option record's realized P&amp;L. The cash change stays -(purchase + fee).
  *
  * @param strike     the contract's strike
  * @param contracts  assigned contracts
@@ -57,9 +57,9 @@ public record AssignmentTerms(BigDecimal strike, int contracts, int multiplier, 
         return strike.multiply(BigDecimal.valueOf(shares())).setScale(Money.SCALE, PURCHASE_ROUNDING);
     }
 
-    /** Q8: purchase amount - premium + fee. Must be &gt; 0 to be recorded. */
+    /** FEAT-061 (Q329, replaces Q8): purchase amount + fee; the premium stays with the option. Always &gt; 0. */
     public BigDecimal stockCost() {
-        return purchaseAmount().subtract(premium).add(fee);
+        return purchaseAmount().add(fee);
     }
 
     public BigDecimal stockCostPerShare() {

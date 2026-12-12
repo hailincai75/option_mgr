@@ -59,13 +59,18 @@ public class ExpirationAdjustmentService {
     private final CoverageService coverage;
     private final AuditService audit;
     private final OptionPositionService positions;
+    private final AdjustedContractService adjusted;
+    private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
     private final Clock clock;
 
     public ExpirationAdjustmentService(OptionTradeRepository trades, OptionTradeService tradeService,
                                        ExpirationAdjustmentRepository adjustments, AdhocClosureService adhocClosures,
                                        TradingCalendarService tradingCalendar, CashLedgerService ledger,
                                        CoverageService coverage, AuditService audit, OptionPositionService positions,
-                                       Clock clock) {
+                                       AdjustedContractService adjusted,
+                                       com.optionmgr.stock.service.StockSplitGuard splitGuard, Clock clock) {
+        this.adjusted = adjusted;
+        this.splitGuard = splitGuard;
         this.trades = trades;
         this.tradeService = tradeService;
         this.adjustments = adjustments;
@@ -106,6 +111,10 @@ public class ExpirationAdjustmentService {
         if (records.isEmpty()) {
             throw ApiException.notFound("该账户没有合约 " + contract.label() + " 的记录");
         }
+        // FEAT-062: not for an adjusted contract (rule 8); records at or before a split point are locked (rule 10)
+        adjusted.rejectExpirationAdjustment(accountId, contract);
+        splitGuard.checkOptionLock(accountId, contract,
+                records.stream().map(OptionTradeEntity::getTradedAt).toArray(Instant[]::new));
 
         // 3.-9. the rules of the requirement, in contract order
         Optional<AdhocClosure> closure = adhocClosures.findActive(contract.expirationDate());
@@ -134,7 +143,7 @@ public class ExpirationAdjustmentService {
         if (contract.optionType() == OptionType.CALL) {
             Instant first = records.stream().map(OptionTradeEntity::getTradedAt).min(Comparator.naturalOrder())
                     .orElseThrow();
-            coverage.checkInvariant(coverage.snapshot(accountId, contract.symbol()), first, VERB);
+            coverage.checkInvariant(coverage.snapshot(accountId, coverage.deliverableSymbol(accountId, contract)), first, VERB);
         }
         CashReplay.firstViolation(ledger.replayWithChanges(accountId, Map.of(), Set.of())).ifPresent(v -> {
             throw new ApiException(ErrorCode.CASH_INSUFFICIENT, CashShortfallMessages.afterChange(VERB, v));

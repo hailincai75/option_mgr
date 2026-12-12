@@ -98,6 +98,7 @@ export function EditTradeModal({ trade, onDone }: EditTradeModalProps) {
   const lotOptions: CloseLotOption[] = choices.map((lot) => ({
     tradeId: lot.tradeId,
     action: lot.action,
+    carriedFrom: lot.carriedFrom ?? null,
     tradedAt: lot.tradedAt,
     contracts: lot.contracts,
     netAmount: lot.netAmount,

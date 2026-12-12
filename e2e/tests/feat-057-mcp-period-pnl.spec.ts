@@ -24,11 +24,11 @@ import { apiTrade, apiTransferInShares } from '../support/trade'
  *   E0 2025-12-31 option 700.00 − 200.00 = +500.00        E4 2026-11-20 option (expired)           = +62.35
  *   E1 2026-02-10 option 120.00 − 45.00  = +75.00         E5 2026-11-30 option 175.00 − 200.00     = −25.00
  *   E2 2026-09-30 option 90.00 − 130.00  = −40.00         E6 2026-12-01 option 80.25 − 30.00       = +50.25
- *   E3 2026-10-01 stock 2630.50 − 2500.00 = +130.50       E7 2026-12-02 option (assigned)          = 0.00
- *                                                         E8 2026-12-03 stock 5900 − (6000 − 150)  = +50.00
- *   month   E6 E7 | E8        2 / 50.25                                     1 / 50.00    3 / 100.25
- *   quarter + E4 E5 | E3      4 / 50.25 + 62.35 − 25.00 = 87.60             2 / 180.50   6 / 268.10
- *   year    + E1 E2           6 / 87.60 + 75.00 − 40.00 = 122.60            2 / 180.50   8 / 303.10
+ *   E3 2026-10-01 stock 2630.50 − 2500.00 = +130.50       E7 2026-12-02 option (assigned, FEAT-061) = +150.00
+ *                                                         E8 2026-12-03 stock 5900 − 6000          = −100.00
+ *   month   E6 E7 | E8        2 / 50.25 + 150.00 = 200.25                    1 / −100.00  3 / 100.25
+ *   quarter + E4 E5 | E3      4 / 200.25 + 62.35 − 25.00 = 237.60           2 / 30.50    6 / 268.10
+ *   year    + E1 E2           6 / 237.60 + 75.00 − 40.00 = 272.60           2 / 30.50    8 / 303.10
  * Unrealized: P1 mark 0.95 → −95.00, 118.70 − 95.00 = +23.70; 20 QRTV × 53.10 = 1062.00 − 1000.00 = +62.00;
  * total 967.00 / 85.70.
  * E0, E2 and E5 are late in the evening: by UTC they would fall into the next year / quarter / month.
@@ -199,9 +199,9 @@ function period(startDate: string, endDate: string, option: string, stock: strin
 }
 /** Realized numbers of account 2 in scenario S; `end` ≤ 2026-12-31 and no closing after 2026-12-03. */
 const smallPeriods = (end: string): ThreePeriods => ({
-  month: period('2026-12-01', end, '2 / 50.25', '1 / 50.00', '3 / 100.25'),
-  quarter: period('2026-10-01', end, '4 / 87.60', '2 / 180.50', '6 / 268.10'),
-  year: period('2026-01-01', end, '6 / 122.60', '2 / 180.50', '8 / 303.10'),
+  month: period('2026-12-01', end, '2 / 200.25', '1 / -100.00', '3 / 100.25'),
+  quarter: period('2026-10-01', end, '4 / 237.60', '2 / 30.50', '6 / 268.10'),
+  year: period('2026-01-01', end, '6 / 272.60', '2 / 30.50', '8 / 303.10'),
 })
 const samePeriods = (end: string, option: string, stock: string, total: string): ThreePeriods => ({
   month: period('2026-12-01', end, option, stock, total),
@@ -326,19 +326,20 @@ async function sellShares(symbol: string, shares: number, amount: string, traded
   return r.realizedPnl
 }
 
-async function assign(c: Contract, assignmentDate: string, assignmentFee: string): Promise<Json> {
+/** FEAT-061: the option side realizes the covered lots' opening net (`realizedPnl`). */
+async function assign(c: Contract, assignmentDate: string, assignmentFee: string, realizedPnl: string): Promise<Json> {
   const r = await restSend<{ realizedPnl: string; assignment: Json }>(
     'POST', '/api/option-trades/assignments', { ...c, contracts: 1, assignmentDate, assignmentFee, note: null }, 201,
   )
-  expect(r.realizedPnl).toBe('0.00')
+  expect(r.realizedPnl).toBe(realizedPnl)
   return r.assignment
 }
 
-async function exercise(c: Contract, exerciseDate: string, exerciseFee: string): Promise<Json> {
+async function exercise(c: Contract, exerciseDate: string, exerciseFee: string, realizedPnl: string): Promise<Json> {
   const r = await restSend<{ realizedPnl: string; exercise: Json }>(
     'POST', '/api/option-trades/exercises', { ...c, contracts: 1, exerciseDate, exerciseFee, note: null }, 201,
   )
-  expect(r.realizedPnl).toBe('0.00')
+  expect(r.realizedPnl).toBe(realizedPnl)
   return r.exercise
 }
 
@@ -437,8 +438,8 @@ async function scenarioS(): Promise<void> {
   expect(expired).toMatchObject({ realizedPnl: '62.35', tradedAtLocal: '2026-11-20T16:00:00' })
 
   await setBackendNow(nyInstant(NOW))
-  expect(await assign(e7, '2026-12-02', '0.00')).toMatchObject({ premium: '150.00', shares: 100, stockCost: '5850.00' })
-  expect(await sellShares('IXQZ', 100, '5900.00', '2026-12-03T09:45')).toBe('50.00') // E8
+  expect(await assign(e7, '2026-12-02', '0.00', '150.00')).toMatchObject({ premium: '150.00', shares: 100, stockCost: '6000.00' })
+  expect(await sellShares('IXQZ', 100, '5900.00', '2026-12-03T09:45')).toBe('-100.00') // E8
 
   await setQrtvPrice(53.1, NOW)
   expect(await restSend<Json>('POST', '/api/market-data/refresh', undefined, 200, null)).toMatchObject({ performed: true })
@@ -564,12 +565,12 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('AC5: 2026-12-21, P1 expired and unprocessed → not realized, excludedLabel; expired on the web page → month option 3 / 168.95', async ({ page }) => {
+  test('AC5: 2026-12-21, P1 expired and unprocessed → not realized, excludedLabel; expired on the web page → month option 3 / 318.95', async ({ page }) => {
     await scenarioS()
     const MON = '2026-12-21'
     await fixNow(page, nyInstant(`${MON}T10:00`))
     const pending = await one(mcp.client)
-    expect(threePeriods(pending)).toEqual(smallPeriods(MON)) // month option still 2 / 50.25
+    expect(threePeriods(pending)).toEqual(smallPeriods(MON)) // month option still 2 / 200.25
     expect(pending.unrealized).toEqual(smallExpiredPending(MON))
     await expectSameAsRest(pending, MON, STARTS_2026)
 
@@ -587,9 +588,9 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     // + 118.70 on 2026-12-18 in all three periods
     const done = await one(mcp.client)
     expect(threePeriods(done)).toEqual({
-      month: period('2026-12-01', MON, '3 / 168.95', '1 / 50.00', '4 / 218.95'),
-      quarter: period('2026-10-01', MON, '5 / 206.30', '2 / 180.50', '7 / 386.80'),
-      year: period('2026-01-01', MON, '7 / 241.30', '2 / 180.50', '9 / 421.80'),
+      month: period('2026-12-01', MON, '3 / 318.95', '1 / -100.00', '4 / 218.95'),
+      quarter: period('2026-10-01', MON, '5 / 356.30', '2 / 30.50', '7 / 386.80'),
+      year: period('2026-01-01', MON, '7 / 391.30', '2 / 30.50', '9 / 421.80'),
     })
     expect(done.unrealized).toEqual({
       asOfDate: MON, option: NONE, stock: totals('1062.00', '62.00', 1), total: totals('1062.00', '62.00', 1),
@@ -610,7 +611,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('rules 8c–8e: call assigned / put exercised → option 1 / 0.00, premium in stock at once; put assigned / call exercised → at the stock sale', async () => {
+  test('rules 8c–8e (FEAT-061): an assignment / exercise realizes the option side at once (opening net); stock cost / proceeds without the premium', async () => {
     await setBackendNow(nyInstant(NOW))
     await createAccount(SMALL, 2)
     setApiAccount(2)
@@ -623,36 +624,36 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
       return a
     }
 
-    // short call, premium 150.00, assigned with a 1.25 fee: 6000.00 + 150.00 − 1.25 = 6148.75; − 5500.00 = +648.75
+    // short call, premium 150.00 → option +150.00; assigned with a 1.25 fee: 6000.00 − 1.25 = 5998.75; − 5500.00 = +498.75
     await apiTransferInShares('IXQZ', 100, '2026-11-17', '5500.00')
     const call60 = contract('IXQZ', DEC, '60', 'CALL')
     await open(call60, 'STO', '150.00', '2026-11-18T10:00')
-    await expectAll('0 / 0.00', '0 / 0.00', '0 / 0.00') // 8c: the premium alone is not realized
-    expect(await assign(call60, '2026-12-01', '1.25')).toMatchObject({ proceeds: '6148.75', stockRealizedPnl: '648.75' })
-    await expectAll('1 / 0.00', '1 / 648.75', '2 / 648.75') // one event, two records
+    await expectAll('0 / 0.00', '0 / 0.00', '0 / 0.00') // 8c: the premium alone is not realized before the event
+    expect(await assign(call60, '2026-12-01', '1.25', '150.00')).toMatchObject({ proceeds: '5998.75', stockRealizedPnl: '498.75' })
+    await expectAll('1 / 150.00', '1 / 498.75', '2 / 648.75') // one event, two records; same total as before FEAT-061
 
-    // long put, paid 80.35, exercised: 5500.00 − 80.35 = 5419.65; − 5000.00 = +419.65
+    // long put, paid 80.35 → option −80.35; exercised: proceeds 5500.00; − 5000.00 = +500.00
     await apiTransferInShares('QRTV', 100, '2026-11-17', '5000.00')
     const put55 = contract('QRTV', DEC, '55', 'PUT')
     await open(put55, 'BTO', '80.35', '2026-11-18T10:00')
-    expect(await exercise(put55, '2026-12-01', '0.00')).toMatchObject({ proceeds: '5419.65', stockRealizedPnl: '419.65' })
-    await expectAll('2 / 0.00', '2 / 1068.40', '4 / 1068.40')
+    expect(await exercise(put55, '2026-12-01', '0.00', '-80.35')).toMatchObject({ proceeds: '5500.00', stockRealizedPnl: '500.00' })
+    await expectAll('2 / 69.65', '2 / 998.75', '4 / 1068.40')
 
-    // long call, paid 30.00, exercised: cost 1000.00 + 30.00; short put, premium 45.00, assigned: cost 900.00 − 45.00
+    // long call, paid 30.00 → option −30.00, exercised: cost 1000.00; short put, premium 45.00 → option +45.00, assigned: cost 900.00
     const call10 = contract('QFZ', DEC, '10', 'CALL')
     await open(call10, 'BTO', '30.00', '2026-11-18T10:00')
-    expect(await exercise(call10, '2026-12-01', '0.00')).toMatchObject({ stockCost: '1030.00' })
+    expect(await exercise(call10, '2026-12-01', '0.00', '-30.00')).toMatchObject({ stockCost: '1000.00' })
     const put9 = contract('QFZ', DEC, '9', 'PUT')
     await open(put9, 'STO', '45.00', '2026-11-18T10:00')
-    expect(await assign(put9, '2026-12-02', '0.00')).toMatchObject({ stockCost: '855.00' })
-    const held = await expectAll('4 / 0.00', '2 / 1068.40', '6 / 1068.40') // not in stock yet
+    expect(await assign(put9, '2026-12-02', '0.00', '45.00')).toMatchObject({ stockCost: '900.00' })
+    const held = await expectAll('4 / 84.65', '2 / 998.75', '6 / 1083.40') // the option side is realized at once
     // the shares have no quote: left out of the snapshot and said so; realized P&L is not affected
     expect(held.unrealized).toMatchObject({
       stock: totals('0.00', '0.00', 0, 1), total: totals('0.00', '0.00', 0, 1), excludedLabel: '1 个持仓无报价，未计入',
     })
-    // 200 shares sold for 2000.00 − (1030.00 + 855.00) = +115.00
-    expect(await sellShares('QFZ', 200, '2000.00', '2026-12-03T09:45')).toBe('115.00')
-    const sold = await expectAll('4 / 0.00', '3 / 1183.40', '7 / 1183.40')
+    // 200 shares sold for 2000.00 − (1000.00 + 900.00) = +100.00
+    expect(await sellShares('QFZ', 200, '2000.00', '2026-12-03T09:45')).toBe('100.00')
+    const sold = await expectAll('4 / 84.65', '3 / 1098.75', '7 / 1183.40')
     expect(sold.unrealized).toEqual(noHoldings(TODAY))
   })
 
@@ -676,7 +677,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('AC8: 14 tools (since FEAT-058); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
+  test('AC8: 18 tools (since FEAT-060); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the other 13 are checked in feat-053 / feat-055 / feat-056 / feat-058
     expect(tools.map((t) => t.name).sort()).toEqual(
@@ -684,6 +685,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close',
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, PERIOD,
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!
@@ -706,14 +708,14 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
       ['c: expired worthless by expiration date', /作废[^。；]{0,8}到期日/],
       ['c: New York dates', /美东/],
       ['c: opening premium not counted before the closing', /平仓前[^。；]{0,12}不(计入|算)/],
-      ['d: assigned / exercised option = 1 record, 0.00', /1 ?笔[^。]{0,16}0\.00/],
-      ['d: does not mean that the premium was not earned', /(不代表|不等于|不表示|不是)[^。]{0,12}(没赚|没有赚)/],
-      ['d: premium moved into the stock', /权利金[^。；]{0,8}并入[^。；]{0,4}股票/],
-      ['d: put assigned / call exercised → stock cost', /put ?被指派[^。；]{0,10}call ?行权[^。；]{0,16}成本/i],
-      ['d: … seen when the stock is sold', /(卖出股票|股票卖出)[^。；]{0,6}(体现|计入)/],
-      ['d: call assigned / put exercised → sale proceeds', /call ?被指派[^。；]{0,10}put ?行权[^。；]{0,24}实收/i],
-      ['d: … at once in stock', /立即[^。；]{0,10}stock/],
-      ['d: option P&L is not all premium income', /(不等于|≠)[^。；]{0,6}(全部|所有)[^。；]{0,4}权利金/],
+      // FEAT-061 rule 8: the old "1 笔 0.00 / 权利金并入股票" points are replaced by the new rule
+      ['d: assigned / exercised option = 1 record, P&L = covered lots\' opening net', /1 ?笔[^。]{0,20}开仓净额/],
+      ['d: fees included in it', /开仓净额[^。；]{0,4}含手续费/],
+      ['d: counted in option', /计入 ?option/],
+      ['d: on the assignment / exercise date', /归属[^。；]{0,4}被指派 ?\/ ?行权日/],
+      ['d: premium not in the stock cost or proceeds', /权利金[^。；]{0,4}不计入[^。；]{0,4}股票成本[^。；]{0,4}卖出实收/],
+      ['d: stock cost = strike × shares + fee', /股票成本[^。；]{0,4}行权价 ?× ?股数 ?\+ ?费用/],
+      ['d: proceeds = strike × shares − fee', /卖出实收[^。；]{0,4}行权价 ?× ?股数 ?− ?费用/],
       ['e: closedCount counts records', /closedCount[^。]{0,12}记录/],
       ['e: call assigned / put exercised = 2', /2 ?笔/],
       ['e: not for a win rate', /胜率/],
@@ -728,6 +730,8 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     ]
     const d = tool(PERIOD).description ?? ''
     for (const [what, pattern] of points) expect.soft(d, what).toMatch(pattern)
+    // FEAT-061: the old wording must be gone
+    for (const old of [/并入[^。；]{0,4}股票/, /1 ?笔[^。]{0,16}0\.00/, /权利金已计入/]) expect.soft(d, `old wording ${old}`).not.toMatch(old)
     expect.soft(tool(PNL).description ?? '', 'get_unrealized_pnl points to get_period_pnl').toMatch(
       /已实现盈亏[^。]{0,10}get_period_pnl|get_period_pnl[^。]{0,20}已实现盈亏/,
     )

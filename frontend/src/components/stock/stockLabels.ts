@@ -1,5 +1,16 @@
-import type { StockRecordType, StockTrade, StockTradeType } from '../../api/types'
-import { formatLocalDateTime, formatMoney } from '../../utils/format'
+import type {
+  StockLotSplitAdjustment,
+  StockRecordType,
+  StockSplitDetail,
+  StockTrade,
+  StockTradeType,
+} from '../../api/types'
+import {
+  formatFractionalShares,
+  formatInteger,
+  formatLocalDateTime,
+  formatMoney,
+} from '../../utils/format'
 
 /** Types that can be entered (录入股票交易). */
 export const STOCK_TRADE_TYPES: readonly StockTradeType[] = ['BUY', 'SELL', 'TRANSFER_IN']
@@ -14,6 +25,9 @@ export const STOCK_RECORD_TYPES: readonly StockRecordType[] = [
   'ASSIGN_SELL',
   'EXERCISE_BUY',
   'EXERCISE_SELL',
+  // FEAT-028: recorded on the 持仓 page only.
+  'SPLIT',
+  'FRACTION_CASH',
 ]
 
 const TYPE_LABELS: Record<string, string> = {
@@ -24,6 +38,8 @@ const TYPE_LABELS: Record<string, string> = {
   ASSIGN_SELL: '指派卖出',
   EXERCISE_BUY: '行权买入',
   EXERCISE_SELL: '行权卖出',
+  SPLIT: '拆股 / 合股',
+  FRACTION_CASH: '零股现金',
 }
 
 /** Tag colors for the type column (买入 / 卖出 / 转入 / 指派买入 are told apart by color). */
@@ -35,6 +51,8 @@ export const STOCK_TYPE_COLORS: Record<string, string> = {
   ASSIGN_SELL: 'volcano',
   EXERCISE_BUY: 'geekblue',
   EXERCISE_SELL: 'gold',
+  SPLIT: 'cyan',
+  FRACTION_CASH: 'lime',
 }
 
 /** 买入 / 卖出 / 转入 / 指派买入 / 指派卖出; unknown values are shown as-is. */
@@ -74,6 +92,11 @@ export function isExerciseStockType(type: string): boolean {
   return type === 'EXERCISE_BUY' || type === 'EXERCISE_SELL'
 }
 
+/** FEAT-028: 拆股 / 合股 and 零股现金 records (changed through the stock-split endpoints). */
+export function isSplitStockType(type: string): boolean {
+  return type === 'SPLIT' || type === 'FRACTION_CASH'
+}
+
 /**
  * Time of a stock record or lot as shown in tables: the date for transfers ("2026-10-01"), the
  * New York local time to the minute otherwise ("2026-11-03 10:00"). Backend values, no conversion.
@@ -95,6 +118,8 @@ export const TRANSFER_IN_DATE_HINT = '期初持仓：记在该日开始（美东
  * "转入 100 股 IXQZ，2026-10-01，总成本 750.00" (backend values, formatted).
  */
 export function stockTradeSummary(trade: StockTrade): string {
+  if (trade.type === 'SPLIT') return splitTradeSummary(trade)
+  if (trade.type === 'FRACTION_CASH') return fractionCashSummary(trade)
   const head = `${stockTypeLabel(trade.type)} ${String(trade.shares)} 股 ${trade.symbol}，${stockTimeText(trade)}`
   const amount =
     trade.type === 'TRANSFER_IN'
@@ -105,4 +130,51 @@ export function stockTradeSummary(trade: StockTrade): string {
           ? `成本 ${formatMoney(trade.amount)}`
           : formatMoney(trade.cashChange, { signed: true })
   return `${head}，${amount}`
+}
+
+/**
+ * FEAT-028: "合股 8 : 1 ZEXA，生效日 2026-12-07，124 → 15 股，零股 0.5000（待入账）" (backend values).
+ */
+export function splitTradeSummary(trade: StockTrade): string {
+  const split = trade.split ?? null
+  if (split === null)
+    return `${stockTypeLabel(trade.type)} ${trade.symbol}，生效日 ${stockTimeText(trade)}`
+  const head = `${split.ratioLabel} ${trade.symbol}，生效日 ${split.effectiveDate}，${String(split.sharesBefore)} → ${String(split.sharesAfter)} 股`
+  const fraction = splitFractionText(split.fraction)
+  return fraction === null ? head : `${head}，${fraction}`
+}
+
+/** FEAT-028: "零股 0.5000（待入账）" / "零股 0.5000（已入账 46.00）"; null when there is none. */
+export function splitFractionText(
+  fraction: NonNullable<StockTrade['split']>['fraction'],
+): string | null {
+  if (fraction === null) return null
+  const shares = `零股 ${formatFractionalShares(fraction.fractionalShares)}`
+  if (fraction.status === 'SETTLED')
+    return `${shares}（已入账 ${formatMoney(fraction.cashAmount)}）`
+  if (fraction.status === 'PENDING') return `${shares}（待入账）`
+  return shares
+}
+
+/** FEAT-028: "零股现金 0.5000 股 ZEXA，2026-12-10，实收 46.00" (backend values). */
+export function fractionCashSummary(trade: StockTrade): string {
+  return `零股现金 ${formatFractionalShares(trade.fractionalShares)} 股 ${trade.symbol}，${stockTimeText(trade)}，实收 ${formatMoney(trade.amount)}`
+}
+
+/**
+ * FEAT-028: "调整前 124 股 → 调整后 15 股，零股 0.5000 股（成本 39.13，待现金入账）"; settled:
+ * "（成本 39.13，已入账 46.00）"; no fraction: "，没有零股". Backend values only.
+ */
+export function splitDetailSummary(detail: StockSplitDetail): string {
+  const head = `调整前 ${formatInteger(detail.sharesBefore)} 股 → 调整后 ${formatInteger(detail.sharesAfter)} 股`
+  const fraction = detail.fraction
+  if (fraction === null) return `${head}，没有零股`
+  const state =
+    fraction.status === 'SETTLED' ? `已入账 ${formatMoney(fraction.cashAmount)}` : '待现金入账'
+  return `${head}，零股 ${formatFractionalShares(fraction.fractionalShares)} 股（成本 ${formatMoney(fraction.cost)}，${state}）`
+}
+
+/** FEAT-028: hover text of a lot's split tag, e.g. "2026-12-07：90 股 → 11 股". */
+export function splitAdjustmentText(adjustment: StockLotSplitAdjustment): string {
+  return `${adjustment.effectiveDate}：${formatInteger(adjustment.sharesBefore)} 股 → ${formatInteger(adjustment.sharesAfter)} 股`
 }

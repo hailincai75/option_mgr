@@ -1,5 +1,11 @@
 # FEAT-008 盈亏汇总与首页概览
 
+> **FEAT-063 修订**：`GET /api/pnl-summary` 新增顶层 `unrealized`（当前未实现快照，不受日期范围影响，= `unrealized-summary` + 行情时间）与 `realizedPlusUnrealized`（只在不带日期时有值，否则 `null`）；已有字段不变。见 [FEAT-063.md](FEAT-063.md)。
+
+> **FEAT-062 修订**：`bySymbol` 按 `deliverableSymbol` 归属（调整后合约 ZEXA1 的平仓计入 ZEXA）；`SPLIT_*` 记录不计笔数与金额。见 [FEAT-062.md](FEAT-062.md)。
+
+> **FEAT-028 修订**：零股现金（`FRACTION_CASH`）计入股票笔数与已实现，按到账日期 / 月份；`stockPositions.positionCount` 只数持股 > 0 的标的。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：`GET /api/dashboard`、`GET /api/pnl-summary` 接受 `X-Account-Id: ALL`（结构不变，数字为全部账户之和；盈亏汇总按标的 / 按月跨账户合并）。见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-046 修订**：已平仓也接受 `ALL`，盈亏汇总 = 已平仓合计的一致性在 `ALL` 下恢复。见 [FEAT-046.md](FEAT-046.md)。

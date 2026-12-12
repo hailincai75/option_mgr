@@ -74,6 +74,11 @@ public final class GreeksValuation {
                 raw.multiply(size).setScale(POSITION_SCALE, ROUNDING));
     }
 
+    /** FEAT-062: an adjusted contract's row (no Greeks). */
+    public static RowGreeks notApplicable() {
+        return unavailable(GreeksStatus.NOT_APPLICABLE, null, null);
+    }
+
     private static RowGreeks unavailable(GreeksStatus status, Instant quoteTime, QuoteSource source) {
         return new RowGreeks(status, null, RowGreeks.Greek.NONE, RowGreeks.Greek.NONE, RowGreeks.Greek.NONE,
                 RowGreeks.Greek.NONE, quoteTime, null, source);

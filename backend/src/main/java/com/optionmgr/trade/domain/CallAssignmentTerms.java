@@ -6,11 +6,11 @@ import java.math.RoundingMode;
 import java.util.Objects;
 
 /**
- * FEAT-041 figures of a short-call assignment (Q8 provisional, Q74, Q99). The shares are delivered at the strike;
- * the premium of the assigned lots is added to the sale proceeds, so the option's realized P&amp;L is 0 and the stock
- * sale carries it. The time rules are those of {@link AssignmentTerms}. Pure Java.
+ * FEAT-041 figures of a short-call assignment (Q74, Q99, FEAT-061 Q329). The shares are delivered at the strike;
+ * FEAT-061: the premium of the assigned lots is the option's realized P&amp;L; the stock sale proceeds are strike amount
+ * minus fee. The time rules are those of {@link AssignmentTerms}. Pure Java.
  * <p>FEAT-014: also the figures of a long-put exercise (Q111): with the cash-signed premium of long lots (negative)
- * the proceeds are strike amount (rounded down) - |premium| - fee and the cash change +(strike amount - fee).
+ * the proceeds are strike amount (rounded down) - fee and the cash change +(strike amount - fee).
  *
  * @param strike     the contract's strike
  * @param contracts  assigned contracts
@@ -46,9 +46,9 @@ public record CallAssignmentTerms(BigDecimal strike, int contracts, int multipli
         return strike.multiply(BigDecimal.valueOf(shares())).setScale(Money.SCALE, SALE_ROUNDING);
     }
 
-    /** Q8 (provisional): sale amount + premium - fee. Must be &gt; 0 to be recorded. */
+    /** FEAT-061 (Q329, replaces Q8): sale amount - fee; the premium stays with the option. Must be &gt; 0. */
     public BigDecimal proceeds() {
-        return saleAmount().add(premium).subtract(fee);
+        return saleAmount().subtract(fee);
     }
 
     /** Signed change of total cash: +(sale amount - fee); the premium was received at opening. */

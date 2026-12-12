@@ -80,8 +80,9 @@ public class UnderlyingSummaryService {
     private UnderlyingSummary summary(long accountId, OptionPositionService.PositionSummary s,
                                       QuoteViews.QuoteBook book) {
         List<UnderlyingSummary.OptionRow> optionRows = s.positions().stream()
-                .map(p -> new UnderlyingSummary.OptionRow(p.contract().symbol(), p.openingNetTotal(),
-                        UnrealizedValuationService.option(p, s.asOfDate(), book.option(p.contract()))))
+                // FEAT-062: an adjusted contract counts under its deliverable symbol, valued from the deliverable
+                .map(p -> new UnderlyingSummary.OptionRow(s.deliverableSymbol(p), p.openingNetTotal(),
+                        UnrealizedValuationService.optionRow(p, s.adjusted(p), s.asOfDate(), book).row()))
                 .toList();
         List<UnderlyingSummary.StockRow> stockRows = stocks.currentPositions(accountId).stream()
                 .map(p -> new UnderlyingSummary.StockRow(p.symbol(),

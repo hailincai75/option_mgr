@@ -1,5 +1,9 @@
 # FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、首页
 
+> **FEAT-063 修订**：`GET /api/pnl-summary` 新增顶层 `unrealized` 与 `realizedPlusUnrealized`（纯新增，已有字段与 `option` / `stock` 拆分不变）。见 [FEAT-063.md](FEAT-063.md)。
+
+> **FEAT-028 起新增**：`GET /api/closed-trades` 股票行 `action` 新取值 `FRACTION_CASH`（零股现金，`shares` / `soldLots` 为 `null`），行新字段 `fractionalShares`、`splitTradeId`（其它行 `null`）；盈亏汇总、首页把零股现金计入股票笔数与已实现（按到账日期）。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：首页、盈亏汇总的 `X-Account-Id: ALL`（全部账户）见 [FEAT-035.md](FEAT-035.md)；`GET /api/closed-trades` 暂不接受 `ALL`（400 `ALL_ACCOUNTS_NOT_SUPPORTED`，FEAT-046）。
 >
 > **FEAT-046 修订**：`GET /api/closed-trades` 接受 `ALL`（行新增 `accountId`、`accountName`，合计为全部账户之和）；下文"同一日期范围下 `closedCount` / `realizedPnlTotal` = 已平仓合计"的一致性在 `ALL` 下同样成立。见 [FEAT-046.md](FEAT-046.md)。

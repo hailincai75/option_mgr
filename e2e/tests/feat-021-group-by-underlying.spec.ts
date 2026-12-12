@@ -519,7 +519,7 @@ test.describe('FEAT-021 按标的分组查看', () => {
     await ui.gotoStrategyByNav()
     await expect(ui.card('IXQZ').getByTestId(S.cardSummary)).toHaveText('期权 1 个持仓 · 股票 100 股')
     await ui.expectOptions('IXQZ', [[IXQZ_58P, '空头', '1', '+90.00', '2026-11-20', '已过期 28 天']])
-    await ui.expectStock('IXQZ', ['100', '0', '100', '5,800.00', '58.0000'])
+    await ui.expectStock('IXQZ', ['100', '0', '100', '6,000.00', '60.0000']) // FEAT-061: 60 × 100, premium not in the cost
     await expect.poll(() => ui.cardSymbols()).toEqual(['IXQZ', 'QRTV', 'ZWLK'])
 
     await ui.deleteTradeByAction('被指派')

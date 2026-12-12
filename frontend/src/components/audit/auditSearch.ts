@@ -28,6 +28,8 @@ export const AUDIT_OBJECT_TYPE_LABELS: Record<AuditObjectType, string> = {
   CASH_TRANSFER: '入金/出金',
   ACCOUNT: '账户',
   STOCK_TRADE: '股票交易',
+  // FEAT-062: 每张交割现金 of an adjusted contract.
+  ADJUSTED_CONTRACT: '调整后合约',
 }
 
 function isObjectType(value: string): value is AuditObjectType {
@@ -35,7 +37,8 @@ function isObjectType(value: string): value is AuditObjectType {
     value === 'OPTION_TRADE' ||
     value === 'CASH_TRANSFER' ||
     value === 'ACCOUNT' ||
-    value === 'STOCK_TRADE'
+    value === 'STOCK_TRADE' ||
+    value === 'ADJUSTED_CONTRACT'
   )
 }
 
@@ -97,7 +100,7 @@ export function validateAuditFilters(
   const objectType = filters.objectType.trim()
   const objectId = filters.objectId.trim()
   if (objectType !== '' && !isObjectType(objectType)) {
-    errors.objectType = '对象类型只能是期权交易、入金/出金、股票交易或账户'
+    errors.objectType = '对象类型只能是期权交易、入金/出金、股票交易、账户或调整后合约'
   }
   if (objectId !== '') {
     if (!/^\d{1,15}$/.test(objectId) || !/[1-9]/.test(objectId)) {

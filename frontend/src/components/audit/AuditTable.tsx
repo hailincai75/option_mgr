@@ -5,11 +5,13 @@ import type {
   AuditExpirationAdjustment,
   AuditRecord,
   AuditSelectedLot,
+  AuditSplitOption,
   AuditSnapshot,
   AuditSnapshotValue,
   AuditStockSelectedLot,
 } from '../../api/types'
 import { EMPTY_VALUE, formatDateTimeSecondsNY, formatMoney } from '../../utils/format'
+import { splitDeliverableText } from '../stock/splitOptions'
 import { stockTypeLabel } from '../stock/stockLabels'
 import { auditStockLotsText } from '../stock/stockLots'
 import { tradeActionLabel } from '../trade/tradeLabels'
@@ -24,6 +26,7 @@ type FieldFormat =
   | 'stockType'
   | 'lots'
   | 'stockLots'
+  | 'splitOptions'
 
 /** Fields of the before / after snapshots shown when a row is expanded (contract field list). */
 const SNAPSHOT_FIELDS: Record<string, { key: string; label: string; format: FieldFormat }[]> = {
@@ -47,6 +50,13 @@ const SNAPSHOT_FIELDS: Record<string, { key: string; label: string; format: Fiel
     { key: 'amount', label: '金额', format: 'money' },
     { key: 'occurredAtLocal', label: '时间（美东）', format: 'localTime' },
     { key: 'remark', label: '备注', format: 'text' },
+  ],
+  // FEAT-062: an adjusted contract (only 每张交割现金 changes).
+  ADJUSTED_CONTRACT: [
+    { key: 'contractLabel', label: '合约', format: 'text' },
+    { key: 'deliverableSymbol', label: '交割标的', format: 'text' },
+    { key: 'deliverableSharesPerContract', label: '每张交割股数', format: 'text' },
+    { key: 'deliverableCashPerContract', label: '每张交割现金', format: 'money' },
   ],
 }
 
@@ -128,11 +138,46 @@ function optionTradeFields(snapshot: AuditSnapshot | null): SnapshotField[] {
   return [...base, ...(isCall ? CALL_ASSIGNMENT_FIELDS : ASSIGNMENT_FIELDS), ...stockLotsField]
 }
 
+/** FEAT-028: a 拆股 / 合股 snapshot (contract: audit before / after of a SPLIT record). */
+const SPLIT_FIELDS: SnapshotField[] = [
+  { key: 'type', label: '类型', format: 'stockType' },
+  { key: 'symbol', label: '标的', format: 'text' },
+  { key: 'effectiveDate', label: '生效日', format: 'text' },
+  { key: 'ratioOld', label: '比例（旧）', format: 'text' },
+  { key: 'ratioNew', label: '比例（新）', format: 'text' },
+  { key: 'sharesBefore', label: '调整前股数', format: 'text' },
+  { key: 'sharesAfter', label: '调整后股数', format: 'text' },
+  { key: 'fractionalShares', label: '零股', format: 'text' },
+  { key: 'fractionCost', label: '零股成本', format: 'money' },
+  { key: 'note', label: '备注', format: 'text' },
+]
+
+/** FEAT-028: a 零股现金 snapshot (contract: audit before / after of a FRACTION_CASH record). */
+const FRACTION_CASH_FIELDS: SnapshotField[] = [
+  { key: 'type', label: '类型', format: 'stockType' },
+  { key: 'symbol', label: '标的', format: 'text' },
+  { key: 'splitTradeId', label: '拆股 / 合股记录 ID', format: 'text' },
+  { key: 'fractionalShares', label: '零股', format: 'text' },
+  { key: 'amount', label: '到账金额', format: 'money' },
+  { key: 'receivedDate', label: '到账日期', format: 'text' },
+  { key: 'cost', label: '零股成本', format: 'money' },
+  { key: 'realizedPnl', label: '已实现盈亏', format: 'signedMoney' },
+  { key: 'cashChange', label: '现金变动', format: 'signedMoney' },
+  { key: 'note', label: '备注', format: 'text' },
+]
+
 /**
  * FEAT-011 stock trade snapshot: for transfers the amount is 总成本 and the time is a date,
  * otherwise 金额 and the New York trade time.
  */
 function stockTradeFields(snapshot: AuditSnapshot | null): SnapshotField[] {
+  if (snapshot?.type === 'SPLIT') {
+    // FEAT-062: a split's DELETE snapshot lists the affected options.
+    return snapshot.options === undefined
+      ? SPLIT_FIELDS
+      : [...SPLIT_FIELDS, { key: 'options', label: '期权调整', format: 'splitOptions' }]
+  }
+  if (snapshot?.type === 'FRACTION_CASH') return FRACTION_CASH_FIELDS
   const transfer = snapshot?.type === 'TRANSFER_IN'
   return [
     { key: 'type', label: '类型', format: 'stockType' },
@@ -164,11 +209,34 @@ function selectedLotsText(lots: AuditSelectedLot[]): string {
     .join('、')
 }
 
+type AuditArray = AuditSelectedLot[] | AuditStockSelectedLot[] | AuditSplitOption[]
+
 /** FEAT-054 stock lots carry `shares`; FEAT-051 option lots carry `contracts`. */
-function isStockLots(
-  value: AuditSelectedLot[] | AuditStockSelectedLot[],
-): value is AuditStockSelectedLot[] {
+function isStockLots(value: AuditArray): value is AuditStockSelectedLot[] {
   return value.every((lot) => 'shares' in lot)
+}
+
+/** FEAT-062 split options carry `newContractLabel`. */
+function isSplitOptions(value: AuditArray): value is AuditSplitOption[] {
+  return value.every((item) => 'newContractLabel' in item)
+}
+
+function isOptionLots(value: AuditArray): value is AuditSelectedLot[] {
+  return !isStockLots(value) && !isSplitOptions(value)
+}
+
+/** `ZEXA 2027-01-15 5 C 空头 1 张 → ZEXA1 2027-01-15 5 C（每张交割 12 股 + 现金（未定））`. */
+function splitOptionsText(options: AuditSplitOption[]): string {
+  return options
+    .map((option) => {
+      const direction = option.direction === 'SHORT' ? '空头' : '多头'
+      const deliverable = splitDeliverableText(
+        option.deliverableSharesPerContract,
+        option.deliverableCashPerContract,
+      )
+      return `${option.contractLabel} ${direction} ${String(option.contracts)} 张 → ${option.newContractLabel}（${deliverable}）`
+    })
+    .join('；')
 }
 
 function formatValue(
@@ -183,7 +251,8 @@ function formatValue(
       const mode = snapshot.lotMode
       return auditStockLotsText(value, typeof mode === 'string' ? mode : null)
     }
-    if (format === 'lots' && !isStockLots(value)) return selectedLotsText(value)
+    if (format === 'lots' && isOptionLots(value)) return selectedLotsText(value)
+    if (format === 'splitOptions' && isSplitOptions(value)) return splitOptionsText(value)
     return EMPTY_VALUE
   }
   const text = String(value)
@@ -203,6 +272,7 @@ function formatValue(
     case 'text':
     case 'lots':
     case 'stockLots':
+    case 'splitOptions':
       return text
   }
 }
@@ -215,6 +285,7 @@ function objectLabel(record: AuditRecord): string {
   if (record.objectType === 'ACCOUNT') return `账户 #${String(record.objectId)}`
   if (record.objectType === 'OPTION_TRADE') return `期权交易 #${String(record.objectId)}`
   if (record.objectType === 'STOCK_TRADE') return `股票交易 #${String(record.objectId)}`
+  if (record.objectType === 'ADJUSTED_CONTRACT') return `调整后合约 #${String(record.objectId)}`
   if (record.objectType === 'CASH_TRANSFER') {
     const kind = (record.before ?? record.after)?.type === 'WITHDRAWAL' ? '出金' : '入金'
     return `${kind} #${String(record.objectId)}`

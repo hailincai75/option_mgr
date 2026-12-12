@@ -166,7 +166,7 @@ class Feat048LotUnrealizedBoundarySystemTest extends Feat048LotUnrealizedSystemT
     // ============================================================================================== writes / replay
 
     @Test
-    @DisplayName("被指派得到的股票批次（Q8）：已过期 8P 被指派 → ASSIGN_BUY 100 股成本 785.00，市值 +865.00 / +80.00（+10.19%）；行 300 股 +2,595.00 / +79.35（+3.15%）")
+    @DisplayName("被指派得到的股票批次（Q8）：已过期 8P 被指派 → ASSIGN_BUY 100 股成本 800.00（FEAT-061 = 8 × 100），市值 +865.00 / +65.00（65 ÷ 800 = +8.125% → +8.13%）；行 300 股 +2,595.00 / +64.35（64.35 ÷ 2,530.65 → +2.54%）")
     void assignedStockLot() {
         scenarioZ(() -> ids.put("P8X", openN("STO", 1, "ZZQ", "2026-11-13", "8", "PUT", "15.00",
                 "2026-11-12T10:30")), null);
@@ -175,12 +175,12 @@ class Feat048LotUnrealizedBoundarySystemTest extends Feat048LotUnrealizedSystemT
 
         JsonNode s = stk(A, "ZZQ");
         assertThat(s.get("shares").asInt()).isEqualTo(300);
-        assertThat(s.get("totalCost").asText()).isEqualTo("2515.65");
-        assertThat(val(s)).isEqualTo(okVal("2595.00", "79.35", "3.15"));
+        assertThat(s.get("totalCost").asText()).isEqualTo("2530.65");
+        assertThat(val(s)).isEqualTo(okVal("2595.00", "64.35", "2.54"));
         JsonNode asg = s.get("lots").get(2);
         assertThat(asg.get("type").asText()).isEqualTo("ASSIGN_BUY");
-        assertThat(asg.get("remainingCost").asText()).isEqualTo("785.00");
-        assertThat(lotVals(s)).containsExactly(AC3_S1, AC3_S2, okVal("865.00", "80.00", "10.19"));
+        assertThat(asg.get("remainingCost").asText()).isEqualTo("800.00");
+        assertThat(lotVals(s)).containsExactly(AC3_S1, AC3_S2, okVal("865.00", "65.00", "8.13"));
         assertLotInvariants(s);
     }
 

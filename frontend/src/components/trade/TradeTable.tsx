@@ -12,8 +12,11 @@ import {
   isAssignmentAction,
   isDeleteOnlyAction,
   isExerciseAction,
+  isSplitAction,
   SIGNED_MONEY_COLORS,
   SPECIAL_ACTION_COLORS,
+  SPLIT_TRADE_HINT,
+  splitTradeText,
   tradeActionLabel,
 } from './tradeLabels'
 
@@ -72,7 +75,8 @@ export function TradeTable({
       key: 'action',
       render: (_value: unknown, trade) =>
         // FEAT-012 / FEAT-013: 到期作废 and 被指派 rows stand out with their own colors.
-        isDeleteOnlyAction(trade.action) ? (
+        // FEAT-062: 拆股移除 / 拆股调整开仓 too.
+        isDeleteOnlyAction(trade.action) || isSplitAction(trade.action) ? (
           <Tag
             color={SPECIAL_ACTION_COLORS[trade.action]}
             data-testid="trade-cell-action"
@@ -92,6 +96,7 @@ export function TradeTable({
       render: (_value: unknown, trade) => {
         const assignmentText = assignmentRowText(trade)
         const exerciseText = exerciseRowText(trade)
+        const splitText = splitTradeText(trade)
         return (
           <>
             <Button
@@ -128,6 +133,17 @@ export function TradeTable({
                 </Typography.Text>
               </div>
             )}
+            {splitText !== null && (
+              <div>
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+                  data-testid="trade-cell-split"
+                >
+                  {splitText}
+                </Typography.Text>
+              </div>
+            )}
           </>
         )
       },
@@ -151,7 +167,10 @@ export function TradeTable({
         // FEAT-013: a 被指派 has no option cash of its own — net 0.00 uncolored (its cash change,
         // the stock purchase, is in the small text under the contract).
         // FEAT-014: same for a 行权 (the stock purchase / sale cash is in the small text).
-        isAssignmentAction(trade.action) || isExerciseAction(trade.action) ? (
+        // FEAT-062: a split moves no cash — 拆股移除 0.00, 拆股调整开仓 the carried net, uncolored.
+        isAssignmentAction(trade.action) ||
+        isExerciseAction(trade.action) ||
+        isSplitAction(trade.action) ? (
           <span data-testid="trade-cell-net-amount" style={{ fontVariantNumeric: 'tabular-nums' }}>
             {formatMoney(trade.netAmount)}
           </span>
@@ -202,7 +221,7 @@ export function TradeTable({
       render: (_value: unknown, trade) => (
         <Space size={4} style={{ whiteSpace: 'nowrap' }}>
           {/* FEAT-012 / FEAT-013: 到期作废 and 被指派 cannot be edited (delete and re-record). */}
-          {!allAccounts && !isDeleteOnlyAction(trade.action) && (
+          {!allAccounts && !isDeleteOnlyAction(trade.action) && !isSplitAction(trade.action) && (
             <Button
               size="small"
               type="link"
@@ -214,7 +233,16 @@ export function TradeTable({
               修改
             </Button>
           )}
-          {!allAccounts && (
+          {isSplitAction(trade.action) && (
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12 }}
+              data-testid="trade-split-hint"
+            >
+              {SPLIT_TRADE_HINT}
+            </Typography.Text>
+          )}
+          {!allAccounts && !isSplitAction(trade.action) && (
             <Button
               size="small"
               type="link"

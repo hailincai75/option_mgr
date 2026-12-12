@@ -6,6 +6,7 @@ import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.quote.service.QuoteQueryService;
 import com.optionmgr.quote.service.QuoteViews;
+import com.optionmgr.trade.domain.AdjustedContract;
 import com.optionmgr.trade.domain.AssignmentTerms;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.domain.CoverageStatus;
@@ -21,6 +22,7 @@ import com.optionmgr.trade.service.OptionPositionService;
 import com.optionmgr.valuation.domain.GreeksStatus;
 import com.optionmgr.valuation.domain.RowGreeks;
 import com.optionmgr.valuation.domain.RowValuation;
+import com.optionmgr.valuation.domain.ValuationSource;
 import com.optionmgr.valuation.domain.ValuationStatus;
 import com.optionmgr.valuation.service.UnrealizedValuationService;
 import java.math.BigDecimal;
@@ -98,7 +100,14 @@ public class OptionPositionController {
                                    BigDecimal marketValue, BigDecimal unrealizedPnl, BigDecimal unrealizedPnlPercent,
                                    ValuationStatus unrealizedStatus, String unrealizedLabel,
                                    /* FEAT-018: IV / Greeks from the stored CBOE quote (never null) */
-                                   GreeksResponse greeks) {
+                                   GreeksResponse greeks,
+                                   /* FEAT-062: adjusted contract (split) fields; defaults for an ordinary contract */
+                                   boolean adjusted, Long adjustedContractId, String deliverableSymbol,
+                                   int deliverableSharesPerContract, BigDecimal deliverableCashPerContract,
+                                   boolean deliverableCashPending, String adjustmentLabel, Long splitTradeId,
+                                   String splitRatioLabel, LocalDate splitEffectiveDate,
+                                   ValuationSource valuationSource, String valuationLabel,
+                                   BigDecimal deliverableValuePerContract) {
     }
 
     /**
@@ -139,7 +148,9 @@ public class OptionPositionController {
                               BigDecimal marketValue, BigDecimal unrealizedPnl, BigDecimal unrealizedPnlPercent,
                               ValuationStatus unrealizedStatus, String unrealizedLabel,
                               /* FEAT-051: the lot the close form selects by default (the earliest, rule 3) */
-                              boolean closeDefault) {
+                              boolean closeDefault,
+                              /* FEAT-062: a carried lot's original lot; null otherwise */
+                              OptionTradeDtos.CarriedLotRef carriedFrom) {
     }
 
     @GetMapping
@@ -175,11 +186,13 @@ public class OptionPositionController {
         Instant now = s.now();
         long dte = p.dte(today);
         Instant cutoff = ExpirationTimes.tradingCutoff(c.expirationDate());
-        boolean assignable = p.direction() == PositionDirection.SHORT;
-        boolean exercisable = p.direction() == PositionDirection.LONG;
+        AdjustedContract adjusted = s.adjusted(p);
+        // FEAT-062 rule 8: an adjusted contract cannot be assigned / exercised
+        boolean assignable = p.direction() == PositionDirection.SHORT && adjusted == null;
+        boolean exercisable = p.direction() == PositionDirection.LONG && adjusted == null;
         boolean longPut = exercisable && c.optionType() == OptionType.PUT;
-        Long underlyingShares = (assignable && c.optionType() == OptionType.CALL) || longPut
-                ? s.underlyingShares(p) : null;
+        boolean shortCall = p.direction() == PositionDirection.SHORT && c.optionType() == OptionType.CALL;
+        Long underlyingShares = shortCall || longPut ? s.underlyingShares(p) : null;
         OptionPositionService.RowCoverage rc = s.coverage(p);
         Long availableShares = null;
         if (rc != null) {
@@ -192,9 +205,10 @@ public class OptionPositionController {
         LocalDate latest = assignable ? AssignmentTerms.latestDate(c.expirationDate(), now) : null;
         String adhocClosureName = s.adhocClosureEventName(p);
         OptionPositionService.Adjustability adj = s.adjustability(p);
-        QuoteViews.OptionQuote optionQuote = book.option(c);
-        RowValuation v = UnrealizedValuationService.option(p, today, optionQuote);
-        List<RowValuation> lotValues = UnrealizedValuationService.optionLots(p, v, optionQuote);
+        UnrealizedValuationService.OptionRowValue rv = UnrealizedValuationService.optionRow(p, adjusted, today, book);
+        QuoteViews.OptionQuote optionQuote = rv.quote();
+        RowValuation v = rv.row();
+        List<RowValuation> lotValues = rv.lots();
         List<LotResponse> lots = new ArrayList<>(p.lots().size());
         for (int i = 0; i < p.lots().size(); i++) {
             lots.add(toResponse(p.lots().get(i), rc, lotValues.get(i), i == 0));
@@ -221,21 +235,28 @@ public class OptionPositionController {
                 exercisable && c.optionType() == OptionType.CALL ? s.availableCash() : null,
                 adhocClosureName != null, adhocClosureName, adj != null, adj == null ? 0 : adj.recordCount(),
                 adj == null ? null : adj.defaultDate(), adj == null ? null : adj.minDate(),
-                adj == null ? null : adj.maxDate(), book.underlying(c.symbol()), optionQuote,
+                adj == null ? null : adj.maxDate(), book.underlying(s.deliverableSymbol(p)), optionQuote,
                 v.marketValue(), v.unrealizedPnl(), v.percent(), v.status(), v.label(),
-                GreeksResponse.of(UnrealizedValuationService.greeks(p, today, optionQuote, book.stored(c))));
+                GreeksResponse.of(rv.greeks()), adjusted != null, adjusted == null ? null : adjusted.id(),
+                s.deliverableSymbol(p), adjusted == null ? p.multiplier() : adjusted.deliverableSharesPerContract(),
+                adjusted == null || adjusted.deliverableCashPerContract() == null ? null
+                        : Money.of(adjusted.deliverableCashPerContract()),
+                adjusted != null && adjusted.cashPending(), adjusted == null ? null : adjusted.adjustmentLabel(),
+                adjusted == null ? null : adjusted.splitTradeId(), adjusted == null ? null : adjusted.splitRatio(),
+                adjusted == null ? null : MarketTime.toLocal(adjusted.splitAt()).toLocalDate(),
+                rv.source(), rv.label(), rv.deliverableValuePerContract());
     }
 
     private static LotResponse toResponse(PositionLot l, OptionPositionService.RowCoverage rc, RowValuation v,
                                           boolean closeDefault) {
         OptionPositionService.LotCoverage lc = rc == null ? null : rc.lots().get(l.tradeId());
         CoverageTimeline.Shortfall sf = lc == null ? null : lc.shortfall();
-        return new LotResponse(l.tradeId(), l.action(), l.tradedAt(),
-                LOCAL_SECONDS.format(MarketTime.toLocal(l.tradedAt())), l.originalContracts(),
+        return new LotResponse(l.tradeId(), l.displayAction(), l.openedAt(),
+                LOCAL_SECONDS.format(MarketTime.toLocal(l.openedAt())), l.originalContracts(),
                 l.remainingContracts(), l.originalNetAmount(), l.remainingNetAmount(), l.originalFrozen(),
                 l.remainingFrozen(), l.note(), lc == null ? null : lc.status(), lc == null ? null : lc.requiredShares(),
                 sf == null ? null : sf.at(), sf == null ? null : LOCAL_SECONDS.format(MarketTime.toLocal(sf.at())),
                 sf == null ? null : sf.held(), v.marketValue(), v.unrealizedPnl(), v.percent(), v.status(),
-                v.label(), closeDefault);
+                v.label(), closeDefault, OptionTradeDtos.CarriedLotRef.of(l));
     }
 }

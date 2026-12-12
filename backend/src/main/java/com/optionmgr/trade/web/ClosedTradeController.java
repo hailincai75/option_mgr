@@ -59,7 +59,10 @@ public class ClosedTradeController {
                                       String contractLabel,
                                       /* BTC / STC / EXP / ASG; SELL / ASSIGN_SELL on stock rows */
                                       String action, PositionDirection closedDirection, Integer contracts,
-                                      Integer multiplier, Integer shares, BigDecimal openingNetTotal,
+                                      Integer multiplier, Integer shares,
+                                      /* FEAT-028: FRACTION_CASH stock rows: the fractional share; null otherwise */
+                                      BigDecimal fractionalShares,
+                                      BigDecimal openingNetTotal,
                                       BigDecimal openingNetPerContract, BigDecimal costPerShare,
                                       BigDecimal closeNetAmount, BigDecimal closeNetPerContract,
                                       BigDecimal pricePerShare, BigDecimal realizedPnl, String note,
@@ -74,8 +77,12 @@ public class ClosedTradeController {
                                       AssignedStockResponse exercise,
                                       /* FEAT-014: EXERCISE_SELL stock rows: the exercise (option trade id); null otherwise */
                                       Long exerciseTradeId,
+                                      /* FEAT-028: FRACTION_CASH stock rows: the split (stock trade id); null otherwise */
+                                      Long splitTradeId,
                                       /* the closing trade's / sale's (id) stored flag: it has been edited */
-                                      boolean hasAuditLog) {
+                                      boolean hasAuditLog,
+                                      /* FEAT-062: option rows: the deliverable symbol (= symbol for ordinary contracts); null on stock rows */
+                                      String deliverableSymbol) {
     }
 
     /** FEAT-013: where an assignment's premium went: the generated stock lot (put) or (FEAT-041) stock sale (call). */
@@ -138,11 +145,11 @@ public class ClosedTradeController {
         boolean isExercise = t.getAction() == com.optionmgr.trade.domain.TradeAction.EXR;
         return new ClosedTradeResponse(accountId, accountName, ClosedRecordType.OPTION, t.getId(), t.getTradedAt(), local(t.getTradedAt()),
                 t.getSymbol(), t.getExpirationDate(), ContractKey.strikeText(t.getStrike()), t.getOptionType(),
-                c.label(), t.getAction().name(), f.closedDirection(), t.getContracts(), t.getMultiplier(), null,
+                c.label(), t.getAction().name(), f.closedDirection(), t.getContracts(), t.getMultiplier(), null, null,
                 f.openingNetTotal(), f.openingNetPerContract(), null, f.closeNetAmount(), f.closeNetPerContract(),
                 null, f.realizedPnl(), t.getNote(), f.coveredLots().stream().map(ClosedTradeController::toLot).toList(),
                 null, null, isExercise ? null : assignedStock(v.trade()), null, isExercise ? assignedStock(v.trade()) : null,
-                null, t.hasAuditLog());
+                null, null, t.hasAuditLog(), v.trade().deliverableSymbol());
     }
 
     /** FEAT-013 put: shares + stock cost; FEAT-041 call: shares + proceeds; null for other records. */
@@ -159,17 +166,20 @@ public class ClosedTradeController {
         StockTradeEntity t = v.sale();
         ClosedStockSale f = v.figures();
         return new ClosedTradeResponse(accountId, accountName, ClosedRecordType.STOCK, t.getId(), t.getTradedAt(), local(t.getTradedAt()),
-                t.getSymbol(), null, null, null, null, t.getType().name(), null, null, null, t.getShares(),
+                t.getSymbol(), null, null, null, null, t.getType().name(), null, null, null,
+                f.fraction() == null ? Integer.valueOf(t.getShares()) : null,
+                f.fraction() == null ? null : f.fraction().display(),
                 f.openingNetTotal(), null, f.costPerShare(), f.closeNetAmount(), null, f.pricePerShare(),
                 f.realizedPnl(), t.getNote(), null,
-                f.match().lots().stream().map(ClosedTradeController::toSoldLot).toList(), f.match().mode(), null,
+                f.fraction() == null ? f.match().lots().stream().map(ClosedTradeController::toSoldLot).toList() : null,
+                f.fraction() == null ? f.match().mode() : null, null,
                 t.getType() == StockTradeType.ASSIGN_SELL ? t.getOptionTradeId() : null, null,
-                t.getType() == StockTradeType.EXERCISE_SELL ? t.getOptionTradeId() : null, t.hasAuditLog());
+                t.getType() == StockTradeType.EXERCISE_SELL ? t.getOptionTradeId() : null,
+                t.getSplitTradeId(), t.hasAuditLog(), null);
     }
 
     private static CoveredLotResponse toLot(PositionLot l) {
-        return new CoveredLotResponse(l.tradeId(), l.action(), l.tradedAt(), local(l.tradedAt()),
-                l.originalContracts(), l.originalNetAmount(), l.originalFrozen());
+        return CoveredLotResponse.of(l);
     }
 
     private static SoldLotResponse toSoldLot(LotSale l) {

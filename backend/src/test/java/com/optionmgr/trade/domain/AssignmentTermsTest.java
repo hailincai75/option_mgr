@@ -9,7 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** FEAT-013 assignment figures (Q8, Q74, Q96) and time rules (Q76, Q94). Fictional tickers only. */
+/** FEAT-013 assignment figures (Q8, Q74, Q96; FEAT-061 Q329: premium not in the stock cost) and time rules (Q76, Q94). Fictional tickers only. */
 class AssignmentTermsTest {
 
     private static final LocalDate EXP = LocalDate.of(2026, 11, 20);
@@ -22,19 +22,19 @@ class AssignmentTermsTest {
     }
 
     @Test
-    void stockCostIsPurchaseMinusPremiumPlusFee() {
+    void stockCostIsPurchasePlusFeeWithoutThePremium() {
         AssignmentTerms t = terms("45", 3, 100, "0.00", "370.00", "13500.00");
         assertThat(t.shares()).isEqualTo(300);
         assertThat(t.purchaseAmount()).isEqualByComparingTo("13500.00");
-        assertThat(t.stockCost()).isEqualTo(new BigDecimal("13130.00"));
-        assertThat(t.stockCostPerShare()).isEqualTo(new BigDecimal("43.7667"));
+        assertThat(t.stockCost()).isEqualTo(new BigDecimal("13500.00"));
+        assertThat(t.stockCostPerShare()).isEqualTo(new BigDecimal("45.0000"));
         assertThat(t.cashChange()).isEqualTo(new BigDecimal("-13500.00"));
         assertThat(t.frozenChange()).isEqualTo(new BigDecimal("-13500.00"));
         assertThat(t.availableDecrease()).isEqualByComparingTo("0.00");
 
         AssignmentTerms withFee = terms("45", 2, 100, "5.00", "240.00", "9000.00");
-        assertThat(withFee.stockCost()).isEqualTo(new BigDecimal("8765.00"));
-        assertThat(withFee.stockCostPerShare()).isEqualTo(new BigDecimal("43.8250"));
+        assertThat(withFee.stockCost()).isEqualTo(new BigDecimal("9005.00"));
+        assertThat(withFee.stockCostPerShare()).isEqualTo(new BigDecimal("45.0250"));
         assertThat(withFee.cashChange()).isEqualTo(new BigDecimal("-9005.00"));
         assertThat(withFee.availableDecrease()).isEqualTo(new BigDecimal("5.00"));
     }
@@ -44,14 +44,14 @@ class AssignmentTermsTest {
         assertThat(terms("12.345", 2, 1, "0.00", "1.00", "24.70").purchaseAmount()).isEqualTo(new BigDecimal("24.69"));
         AssignmentTerms one = terms("12.345", 1, 1, "0.00", "0.50", "12.35");
         assertThat(one.purchaseAmount()).isEqualTo(new BigDecimal("12.35"));
-        assertThat(one.stockCost()).isEqualTo(new BigDecimal("11.85"));
-        assertThat(terms("12.345", 2, 1, "0.00", "1.00", "24.70").stockCost()).isEqualTo(new BigDecimal("23.69"));
+        assertThat(one.stockCost()).isEqualTo(new BigDecimal("12.35"));
+        assertThat(terms("12.345", 2, 1, "0.00", "1.00", "24.70").stockCost()).isEqualTo(new BigDecimal("24.69"));
         assertThat(terms("12.345", 2, 1, "0.00", "1.00", "24.70").stockCostPerShare())
-                .isEqualTo(new BigDecimal("11.8450"));
+                .isEqualTo(new BigDecimal("12.3450"));
     }
 
     @Test
-    void premiumIsTheSumOfTheCoveredLotsAndTheOptionPnlIsZero() {
+    void premiumIsTheSumOfTheCoveredLotsAndIsTheOptionPnl() {
         LotTrade p1 = new LotTrade(1, Instant.parse("2026-11-03T15:00:00Z"), TradeAction.STO, 2, 100,
                 new BigDecimal("240.00"), new BigDecimal("9000.00"), null);
         LotTrade p2 = new LotTrade(2, Instant.parse("2026-11-05T15:00:00Z"), TradeAction.STO, 1, 100,
@@ -61,11 +61,11 @@ class AssignmentTermsTest {
         ReplayedTrade step = ContractReplay.replay(List.of(p1, p2, asg)).step(3);
         assertThat(step.isValid()).isTrue();
         CloseMatch m = step.match().orElseThrow();
-        assertThat(m.realizedPnl()).isEqualTo(Money.ZERO);
+        assertThat(m.realizedPnl()).isEqualTo(new BigDecimal("370.00"));
         assertThat(m.releasedFrozen()).isEqualTo(new BigDecimal("13500.00"));
         AssignmentTerms t = AssignmentTerms.of(XYZ, 3, 100, Money.ZERO, m);
         assertThat(t.premium()).isEqualTo(new BigDecimal("370.00"));
-        assertThat(t.stockCost()).isEqualTo(new BigDecimal("13130.00"));
+        assertThat(t.stockCost()).isEqualTo(new BigDecimal("13500.00"));
     }
 
     @Test

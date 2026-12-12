@@ -265,8 +265,17 @@ class MigrationV18CloseLotsTest {
             for (String table : jdbc.queryForList("SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name", String.class)) {
                 if (!table.equals("flyway_schema_history") && !table.equals("option_close_lot")
-                        && !table.equals("stock_sell_lot")) { // FEAT-054: newer than V16, rebuilt by V21
-                    rows.put(table, jdbc.queryForList("SELECT * FROM \"" + table + "\""));
+                        && !table.equals("stock_sell_lot") // FEAT-054: newer than V16, rebuilt by V21
+                        && !table.equals("option_contract_adjustment")) { // FEAT-062: newer than V16 (empty here)
+                    List<Map<String, Object>> tableRows = jdbc.queryForList("SELECT * FROM \"" + table + "\"");
+                    if (table.equals("stock_trade")) { // FEAT-028: split columns are newer than V16 (all null here)
+                        tableRows.forEach(r -> List.of("ratio_old", "ratio_new", "split_trade_id").forEach(r::remove));
+                    }
+                    if (table.equals("option_trade")) { // FEAT-062: split columns are newer than V16 (all null here)
+                        tableRows.forEach(r -> List.of("split_trade_id", "split_direction", "carried_from_trade_id",
+                                "carried_opened_at").forEach(r::remove));
+                    }
+                    rows.put(table, tableRows);
                 }
             }
             List<Map<String, Object>> closeLots = jdbc.queryForList(

@@ -32,13 +32,13 @@ export function groupByUnderlying(
   stocks: readonly StockPosition[],
 ): UnderlyingGroup[] {
   const groups = new Map<string, UnderlyingGroup>()
-  const groupFor = (row: OptionPosition | StockPosition): UnderlyingGroup => {
-    const key = `${row.accountId === undefined ? '' : String(row.accountId)}|${row.symbol}`
+  const groupFor = (row: OptionPosition | StockPosition, symbol: string): UnderlyingGroup => {
+    const key = `${row.accountId === undefined ? '' : String(row.accountId)}|${symbol}`
     let group = groups.get(key)
     if (group === undefined) {
       group = {
         key,
-        symbol: row.symbol,
+        symbol,
         accountId: row.accountId,
         accountName: row.accountName,
         options: [],
@@ -48,8 +48,14 @@ export function groupByUnderlying(
     }
     return group
   }
-  for (const position of options) groupFor(position).options.push(position)
-  for (const position of stocks) groupFor(position).stock = position
+  // FEAT-062: an adjusted contract (e.g. ZEXA1) belongs to its 交割标的 (ZEXA).
+  for (const position of options) {
+    groupFor(position, position.deliverableSymbol ?? position.symbol).options.push(position)
+  }
+  // FEAT-028: a row with 0 shares (only pending fractional shares) forms no card.
+  for (const position of stocks) {
+    if (position.shares > 0) groupFor(position, position.symbol).stock = position
+  }
   return [...groups.values()].sort(
     (a, b) => compareText(a.symbol, b.symbol) || (a.accountId ?? 0) - (b.accountId ?? 0),
   )

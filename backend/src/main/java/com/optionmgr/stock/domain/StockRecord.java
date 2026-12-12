@@ -19,13 +19,19 @@ import java.util.Objects;
  * @param selection FEAT-054: lots an outflow takes (stored, or specified in a request); null = match FIFO at its
  *                  point of the replay (a new FIFO outflow). Always null for lots
  * @param mode      FEAT-054: the outflow's lot mode (FIFO unless specified); null for lots
+ * @param split     FEAT-028: the ratio of a SPLIT (shares and amount 0); null otherwise
  */
 public record StockRecord(long id, StockTradeType type, Instant tradedAt, int shares, BigDecimal amount,
-                          String note, List<LotTake> selection, LotMode mode) {
+                          String note, List<LotTake> selection, LotMode mode, StockSplitRatio split) {
 
-    /** Replay order (Q19): by time, then by entry order. */
+    /**
+     * Replay order (Q19): by time, then by entry order; FEAT-028 (Q316): a SPLIT comes after every other record at
+     * its time, whatever the entry order.
+     */
     public static final Comparator<StockRecord> REPLAY_ORDER =
-            Comparator.comparing(StockRecord::tradedAt).thenComparingLong(StockRecord::id);
+            Comparator.comparing(StockRecord::tradedAt)
+                    .thenComparingInt(r -> r.type() == StockTradeType.SPLIT ? 1 : 0)
+                    .thenComparingLong(StockRecord::id);
 
     /** Id of a record that is not stored yet: it is entered last, so it sorts after existing ones at its time. */
     public static final long NOT_YET_ENTERED = Long.MAX_VALUE;
@@ -33,11 +39,21 @@ public record StockRecord(long id, StockTradeType type, Instant tradedAt, int sh
     public StockRecord {
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(tradedAt, "tradedAt");
-        if (shares <= 0) {
+        if (type == StockTradeType.FRACTION_CASH) {
+            throw new IllegalArgumentException("fraction cash is not replayed");
+        }
+        if (type == StockTradeType.SPLIT) {
+            Objects.requireNonNull(split, "split");
+            shares = 0;
+            amount = Money.ZERO;
+        } else {
+            split = null;
+        }
+        if (type != StockTradeType.SPLIT && shares <= 0) {
             throw new IllegalArgumentException("shares must be positive");
         }
         amount = Money.of(amount);
-        if (amount.signum() <= 0) {
+        if (type != StockTradeType.SPLIT && amount.signum() <= 0) {
             throw new IllegalArgumentException("amount must be positive");
         }
         if (type.isSale()) {
@@ -49,16 +65,26 @@ public record StockRecord(long id, StockTradeType type, Instant tradedAt, int sh
         }
     }
 
+    public StockRecord(long id, StockTradeType type, Instant tradedAt, int shares, BigDecimal amount,
+                       String note, List<LotTake> selection, LotMode mode) {
+        this(id, type, tradedAt, shares, amount, note, selection, mode, null);
+    }
+
+    /** FEAT-028: a split at {@code tradedAt} (effective date 09:30 New York). */
+    public static StockRecord split(long id, Instant tradedAt, StockSplitRatio ratio) {
+        return new StockRecord(id, StockTradeType.SPLIT, tradedAt, 0, Money.ZERO, null, null, null, ratio);
+    }
+
     /** A record matched FIFO (lots, or an outflow without a stored selection). */
     public StockRecord(long id, StockTradeType type, Instant tradedAt, int shares, BigDecimal amount, String note) {
         this(id, type, tradedAt, shares, amount, note, null, null);
     }
 
     public StockRecord withAmount(BigDecimal newAmount) {
-        return new StockRecord(id, type, tradedAt, shares, newAmount, note, selection, mode);
+        return new StockRecord(id, type, tradedAt, shares, newAmount, note, selection, mode, split);
     }
 
     public StockRecord withSelection(List<LotTake> newSelection, LotMode newMode) {
-        return new StockRecord(id, type, tradedAt, shares, amount, note, newSelection, newMode);
+        return new StockRecord(id, type, tradedAt, shares, amount, note, newSelection, newMode, split);
     }
 }

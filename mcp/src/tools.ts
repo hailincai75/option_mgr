@@ -131,6 +131,19 @@ const POSITION_FIELDS = [
   "exercisable",
   "exerciseChoices",
   "exerciseDateMax",
+  // FEAT-060 规则 7：每张平均开仓净额，以及拆股 / 合股调整后合约（FEAT-062）的交割属性与估值来源
+  "averageNetPerContract",
+  "adjusted",
+  "adjustedContractId",
+  "adjustmentLabel",
+  "deliverableSymbol",
+  "deliverableSharesPerContract",
+  "deliverableCashPerContract",
+  "deliverableCashPending",
+  "splitRatioLabel",
+  "splitEffectiveDate",
+  "valuationSource",
+  "valuationLabel",
 ] as const;
 
 const LOT_FIELDS = [
@@ -142,6 +155,8 @@ const LOT_FIELDS = [
   "remainingFrozen",
   "closeDefault",
   "note",
+  // FEAT-062：结转批次（action SPLIT_OPEN）的原开仓批次
+  "carriedFrom",
 ] as const;
 
 export function pick(source: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
@@ -160,7 +175,8 @@ export async function listOptionPositions(client: BackendClient, args: ListPosit
   const wanted = args.symbol?.trim().toUpperCase();
   const positions = result.data["positions"]
     .filter(isRecord)
-    .filter((p) => !wanted || (typeof p["symbol"] === "string" && p["symbol"].toUpperCase() === wanted))
+    // 调整后合约（如 ZEXA1）也按交割标的（ZEXA）匹配（FEAT-060，主会话确认 2026-12-08）
+    .filter((p) => !wanted || [p["symbol"], p["deliverableSymbol"]].some((s) => typeof s === "string" && s.toUpperCase() === wanted))
     .map((p) => {
       const row = pick(p, POSITION_FIELDS);
       const lots = Array.isArray(p["lots"]) ? p["lots"].filter(isRecord).map((lot) => pick(lot, LOT_FIELDS)) : [];
@@ -286,14 +302,20 @@ function optionSummary(trade: Record<string, unknown>): string {
 export function duplicateFailure(
   trades: Record<string, unknown>[],
   summarize: (trade: Record<string, unknown>) => string = optionSummary,
+  /** 文案中的用词；拆股（FEAT-060）用"相同比例的拆股 / 合股记录"等 */
+  wording: { what: string; idLabel: string; other: string } = {
+    what: "相同的记录",
+    idLabel: "交易 id",
+    other: "另一笔相同的交易",
+  },
 ): CallToolResult {
   const ids = trades.map((t) => t["id"]);
   const summary = summarize(trades[0] ?? {});
   const payload = {
     code: "DUPLICATE_SUSPECTED",
     message:
-      `疑似重复录入：本账户已有相同的记录（交易 id ${ids.join("、")}：${summary}），本次没有录入。` +
-      `请先向用户确认；如果确实是另一笔相同的交易，加参数 allowDuplicate: true 再调用。`,
+      `疑似重复录入：本账户已有${wording.what}（${wording.idLabel} ${ids.join("、")}：${summary}），本次没有录入。` +
+      `请先向用户确认；如果确实是${wording.other}，加参数 allowDuplicate: true 再调用。`,
     existingTradeIds: ids,
     existingTrades: trades,
   };

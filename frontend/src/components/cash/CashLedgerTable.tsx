@@ -28,6 +28,8 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   OPTION_EXERCISE: '行权',
   STOCK_BUY: '股票买入',
   STOCK_SELL: '股票卖出',
+  // FEAT-028: cash for a split's fractional share (edited on the 股票 page).
+  STOCK_FRACTION_CASH: '零股现金',
 }
 
 /** Known source types get a Chinese label; unknown ones (added by later features) are shown as-is. */
@@ -140,7 +142,11 @@ function isTransfer(entry: CashLedgerEntry): boolean {
 }
 
 function isStockEntry(entry: CashLedgerEntry): boolean {
-  return entry.sourceType === 'STOCK_BUY' || entry.sourceType === 'STOCK_SELL'
+  return (
+    entry.sourceType === 'STOCK_BUY' ||
+    entry.sourceType === 'STOCK_SELL' ||
+    entry.sourceType === 'STOCK_FRACTION_CASH'
+  )
 }
 
 /** e.g. "入金 +80,000.00，2026-10-26 10:00". */

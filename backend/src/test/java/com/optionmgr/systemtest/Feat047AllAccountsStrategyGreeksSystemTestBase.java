@@ -54,9 +54,9 @@ abstract class Feat047AllAccountsStrategyGreeksSystemTestBase extends Feat046All
     static final List<String> G_GROUP_FIELDS = List.of("symbol", "optionDelta", "stockDelta", "netDelta", "gamma",
             "theta", "vega", "underlyingPrice", "underlyingPriceManual", "underlyingPriceLabel", "dollarExposure",
             "exposureStatus", "exposureLabel", "manualPriceNote", "optionRowCount", "includedCount", "noQuoteCount",
-            "expiredPendingCount", "deltaMissingCount", "gammaMissingCount", "thetaMissingCount", "vegaMissingCount",
+            "expiredPendingCount", "adjustedCount", "deltaMissingCount", "gammaMissingCount", "thetaMissingCount", "vegaMissingCount",
             "excludedLabel", "missingLabel");
-    static final List<String> G_PORTFOLIO_FIELDS = List.of("dollarExposure", "theta", "vega", "noQuoteCount",
+    static final List<String> G_PORTFOLIO_FIELDS = List.of("dollarExposure", "theta", "vega", "noQuoteCount", "adjustedCount",
             "expiredPendingCount", "noUnderlyingPriceCount", "deltaMissingCount", "thetaMissingCount",
             "vegaMissingCount", "excludedLabel", "noUnderlyingPriceLabel", "missingLabel");
 
@@ -131,20 +131,20 @@ abstract class Feat047AllAccountsStrategyGreeksSystemTestBase extends Feat046All
                   "gamma": "-10.00", "theta": "8.00", "vega": "-16.00",
                   "underlyingPrice": "50.00", "underlyingPriceManual": false, "underlyingPriceLabel": null,
                   "dollarExposure": "5500.00", "exposureStatus": "OK", "exposureLabel": null, "manualPriceNote": null,
-                  "optionRowCount": 2, "includedCount": 2, "noQuoteCount": 0, "expiredPendingCount": 0,
+                  "optionRowCount": 2, "includedCount": 2, "noQuoteCount": 0, "expiredPendingCount": 0, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": null, "missingLabel": null },
                 { "symbol": "ZZB", "optionDelta": "30.00", "stockDelta": "0.00", "netDelta": "30.00",
                   "gamma": "-5.00", "theta": "4.00", "vega": "-4.50",
                   "underlyingPrice": "40.00", "underlyingPriceManual": false, "underlyingPriceLabel": null,
                   "dollarExposure": "1200.00", "exposureStatus": "OK", "exposureLabel": null, "manualPriceNote": null,
-                  "optionRowCount": 2, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 1,
+                  "optionRowCount": 2, "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 1, "adjustedCount": 0,
                   "deltaMissingCount": 0, "gammaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                   "excludedLabel": "1 个持仓已到期待处理，未计入", "missingLabel": null }
               ],
               "portfolio": {
                 "dollarExposure": "6700.00", "theta": "12.00", "vega": "-20.50",
-                "noQuoteCount": 0, "expiredPendingCount": 1, "noUnderlyingPriceCount": 0,
+                "noQuoteCount": 0, "expiredPendingCount": 1, "adjustedCount": 0, "noUnderlyingPriceCount": 0,
                 "deltaMissingCount": 0, "thetaMissingCount": 0, "vegaMissingCount": 0,
                 "excludedLabel": "1 个持仓已到期待处理，未计入", "noUnderlyingPriceLabel": null, "missingLabel": null
               }

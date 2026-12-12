@@ -677,7 +677,7 @@ test.describe('FEAT-023 按标的盈亏', () => {
     }
   })
 
-  test('边界：到期日当天（12-18 周五 10:00）照常计算；IXQZ 60P 被指派后 IXQZ 卡片 已实现 +80.00（期权 2 笔）、市值 +6,100.00、未实现 +300.00、合计 +380.00、净权利金 +90.00', async ({ page }) => {
+  test('边界：到期日当天（12-18 周五 10:00）照常计算；IXQZ 60P 被指派后 IXQZ 卡片 已实现 +280.00（期权 2 笔，FEAT-061 含被指派 +200.00）、市值 +6,100.00、未实现 +100.00、合计 +380.00、净权利金 +90.00', async ({ page }) => {
     await scenario()
     await fixNow(page, ny('2026-12-18T18:00'))
     const ui = new Ui(page)
@@ -697,8 +697,8 @@ test.describe('FEAT-023 按标的盈亏', () => {
     await expect(ui.dialog('assign-modal')).toBeHidden()
 
     await ui.gotoStrategyByNav()
-    await ui.expectCard('IXQZ', ['+80.00', '+80.00', DASH, '+300.00', '+380.00', '+6,100.00', '+90.00', TEXT.excludedExpired])
-    await ui.expectStockValues('IXQZ', '+6,100.00', '+300.00', '+5.17%')
+    await ui.expectCard('IXQZ', ['+280.00', '+280.00', DASH, '+100.00', '+380.00', '+6,100.00', '+90.00', TEXT.excludedExpired])
+    await ui.expectStockValues('IXQZ', '+6,100.00', '+100.00', '+1.67%') // cost 6,000.00 (FEAT-061)
     await ui.expectNoReload()
   })
 

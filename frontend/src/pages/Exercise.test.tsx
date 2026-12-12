@@ -422,7 +422,7 @@ describe('FEAT-014 记录行权 dialog', () => {
     expect(within(modal).getByTestId('exercise-fee')).toHaveValue('0.00')
     expect(within(modal).getByText('券商收取的行权手续费')).toBeInTheDocument()
     expect(text('exercise-explanation')).toContain(
-      '股票成本 = 买股金额 + 被行权批次的权利金 + 行权费',
+      '股票成本 = 买股金额 + 行权费',
     )
     expect(text('exercise-explanation')).not.toContain('被 call 覆盖')
 
@@ -445,7 +445,8 @@ describe('FEAT-014 记录行权 dialog', () => {
     expect(within(modal).queryByTestId('exercise-available-cash')).not.toBeInTheDocument()
     expect(within(modal).getByTestId('exercise-contracts')).toHaveTextContent('1 张（100 股）')
     const explanation = within(modal).getByTestId('exercise-explanation').textContent
-    expect(explanation).toContain('卖出实收 = 行权金额 − 被行权批次的权利金 − 行权费')
+    expect(explanation).toContain('卖出实收 = 行权金额 − 行权费')
+    expect(explanation).toContain('期权已实现盈亏 = −被行权批次的权利金（开仓净额）')
     expect(explanation).toContain('被 call 覆盖的股票不能卖出')
   })
 
@@ -803,7 +804,7 @@ describe('FEAT-014 closed trades (Q114)', () => {
     expect(within(put).getByTestId('closed-cell-direction')).toHaveTextContent('多头')
     expect(within(put).getByTestId('closed-cell-pnl')).toHaveTextContent(/^0\.00$/)
     expect(within(put).getByTestId('closed-cell-exercise')).toHaveTextContent(
-      '权利金已从股票卖出实收中扣除（100 股 XYZ，实收 4,380.00）',
+      '交出 100 股 XYZ，实收 4,380.00',
     )
     expect(within(put).getByTestId('closed-exercise-stock-link')).toHaveAttribute(
       'href',
@@ -811,7 +812,7 @@ describe('FEAT-014 closed trades (Q114)', () => {
     )
 
     expect(within(call).getByTestId('closed-cell-exercise')).toHaveTextContent(
-      '权利金已计入股票成本（300 股 QRTV，成本 9,460.00）',
+      '得到 300 股 QRTV，成本 9,460.00',
     )
     const stockLink = within(call).getByTestId('closed-exercise-stock-link')
     expect(stockLink).toHaveTextContent('股票记录 #2')
@@ -926,6 +927,8 @@ describe('FEAT-014 股票 page', () => {
       'ASSIGN_SELL',
       'EXERCISE_BUY',
       'EXERCISE_SELL',
+      'SPLIT',
+      'FRACTION_CASH',
     ])
     expect(STOCK_TRADE_TYPES).not.toContain('EXERCISE_BUY')
     expect(isStockTradeType('EXERCISE_SELL')).toBe(false)

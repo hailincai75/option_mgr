@@ -122,7 +122,11 @@ public final class StockTradeDtos {
             long id,
             StockTradeType type,
             String symbol,
-            int shares,
+            /* FEAT-028: null for SPLIT / FRACTION_CASH */
+            Integer shares,
+            /* FEAT-028: FRACTION_CASH: its fractional share (4 decimals); null otherwise */
+            BigDecimal fractionalShares,
+            /* FEAT-028: null for SPLIT */
             BigDecimal amount,
             BigDecimal cashChange,
             BigDecimal pricePerShare,
@@ -145,9 +149,13 @@ public final class StockTradeDtos {
             Long assignmentTradeId,
             /* FEAT-014: EXERCISE_BUY / EXERCISE_SELL: the exercise (option trade id) that generated it; null otherwise */
             Long exerciseTradeId,
+            /* FEAT-028: FRACTION_CASH: its SPLIT record id; null otherwise */
+            Long splitTradeId,
             /* FEAT-013: false for generated records (edit / delete through their assignment / exercise) */
             boolean editable,
-            boolean deletable) {
+            boolean deletable,
+            /* FEAT-028: SPLIT: the split detail object; null otherwise */
+            StockSplitDtos.SplitDetailResponse split) {
     }
 
     /** FEAT-054: one lot open right before an outflow. */
@@ -174,7 +182,9 @@ public final class StockTradeDtos {
                                    BigDecimal marketValue, BigDecimal unrealizedPnl,
                                    BigDecimal unrealizedPnlPercent,
                                    com.optionmgr.valuation.domain.ValuationStatus unrealizedStatus,
-                                   String unrealizedLabel) {
+                                   String unrealizedLabel,
+                                   /* FEAT-028: the splits the lot went through, oldest first */
+                                   List<StockSplitDtos.SplitAdjustmentResponse> splitAdjustments) {
     }
 
     /** FEAT-039: {@code coveredShares} = shares covered by CHECKED short calls now; available = shares - covered. */
@@ -189,7 +199,10 @@ public final class StockTradeDtos {
                                         BigDecimal marketValue, BigDecimal unrealizedPnl,
                                         BigDecimal unrealizedPnlPercent,
                                         com.optionmgr.valuation.domain.ValuationStatus unrealizedStatus,
-                                        String unrealizedLabel) {
+                                        String unrealizedLabel,
+                                        /* FEAT-028: pending fractional shares (sum, 4 decimals; null without) */
+                                        BigDecimal pendingFractionalShares,
+                                        List<StockSplitDtos.PendingFractionResponse> pendingFractions) {
     }
 
     /** {@code positionCount} = distinct symbols (FEAT-035: the same symbol in two accounts counts 1; rows stay split). */

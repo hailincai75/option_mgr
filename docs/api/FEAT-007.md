@@ -1,5 +1,7 @@
 # FEAT-007 资金账户（入金/出金、现金汇总、现金流水）
 
+> **FEAT-028 起新增**：`sourceType` 新取值 `STOCK_FRACTION_CASH`（零股现金入账，`sourceId` = `FRACTION_CASH` 股票记录 id，时间 = 到账日 16:00）。见 [FEAT-028.md](FEAT-028.md)。
+
 > **FEAT-035 修订**：`GET /api/cash/summary` 接受 `X-Account-Id: ALL`（顶层为全部账户之和），新增 `accounts[]`（每账户一行；单账户时只有该账户）；流水与入金 / 出金写接口不接受 `ALL`。见 [FEAT-035.md](FEAT-035.md)。
 >
 > **FEAT-046 修订**：`GET /api/cash/ledger` 接受 `ALL`：行新增 `accountId`、`accountName`（单账户也有值）；排序 `occurredAt` 倒序 → `id` 倒序 → `accountId` 升序，合并后分页；`balanceAfter` 仍是**该行所在账户自己的**累计总现金（Q228），不是跨账户连续余额。入金 / 出金写接口仍不接受 `ALL`。见 [FEAT-046.md](FEAT-046.md)。

@@ -31,7 +31,7 @@ public class GreeksSummaryController {
                                 String manualPriceNote, int optionRowCount, int includedCount, int noQuoteCount,
                                 int expiredPendingCount, int deltaMissingCount, int gammaMissingCount,
                                 int thetaMissingCount, int vegaMissingCount, String excludedLabel,
-                                String missingLabel) {
+                                String missingLabel, int adjustedCount) {
 
         static GroupResponse of(GreeksSummary.Group g) {
             GreeksSummary.Missing m = g.missing();
@@ -39,20 +39,21 @@ public class GreeksSummaryController {
                     g.vega(), g.underlyingPrice(), g.underlyingPriceManual(), g.underlyingPriceLabel(),
                     g.dollarExposure(), g.exposureStatus(), g.exposureLabel(), g.manualPriceNote(),
                     g.optionRowCount(), g.includedCount(), g.noQuoteCount(), g.expiredPendingCount(), m.delta(),
-                    m.gamma(), m.theta(), m.vega(), g.excludedLabel(), g.missingLabel());
+                    m.gamma(), m.theta(), m.vega(), g.excludedLabel(), g.missingLabel(),
+                    g.adjustedCount());
         }
     }
 
     public record PortfolioResponse(BigDecimal dollarExposure, BigDecimal theta, BigDecimal vega, int noQuoteCount,
                                     int expiredPendingCount, int noUnderlyingPriceCount, int deltaMissingCount,
                                     int thetaMissingCount, int vegaMissingCount, String excludedLabel,
-                                    String noUnderlyingPriceLabel, String missingLabel) {
+                                    String noUnderlyingPriceLabel, String missingLabel, int adjustedCount) {
 
         static PortfolioResponse of(GreeksSummary.Portfolio p) {
             GreeksSummary.Missing m = p.missing();
             return new PortfolioResponse(p.dollarExposure(), p.theta(), p.vega(), p.noQuoteCount(),
                     p.expiredPendingCount(), p.noUnderlyingPriceCount(), m.delta(), m.theta(), m.vega(),
-                    p.excludedLabel(), p.noUnderlyingPriceLabel(), p.missingLabel());
+                    p.excludedLabel(), p.noUnderlyingPriceLabel(), p.missingLabel(), p.adjustedCount());
         }
     }
 

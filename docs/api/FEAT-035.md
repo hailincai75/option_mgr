@@ -1,5 +1,7 @@
 # FEAT-035 全部账户合并查看（一）：`X-Account-Id: ALL` 只读范围
 
+> **FEAT-063 修订**：`GET /api/pnl-summary`（`ALL`）新增的 `unrealized` / `realizedPlusUnrealized` 为全部账户之和，不按账户分列（Q340 A）。见 [FEAT-063.md](FEAT-063.md)。
+
 > **FEAT-046 修订**：接受 `ALL` 的 GET 从 7 个增加到 11 个：新增 `GET /api/option-trades`、`GET /api/stock-trades`、`GET /api/closed-trades`、`GET /api/cash/ledger`（行新增 `accountId`、`accountName`，合并后分页，流水余额为该行账户自己的余额，Q228）；`GET /api/option-trades/{id}`、`GET /api/stock-trades/{id}` 仍不支持；盈亏汇总与已平仓的一致性在 `ALL` 下恢复。见 [FEAT-046.md](FEAT-046.md)。下文"7 个"处按此理解。
 >
 > **FEAT-047 修订**：再增加 2 个，共 **13 个**：`GET /api/positions/underlying-summary`（每个"账户 + 标的"一组，`groups[]` 新增 `accountId`、`accountName`，Q224 A）、`GET /api/positions/greeks-summary`（同一标的跨账户合并，结构不变，Q224 B / Q233 A / Q234 A）。文末"需求问题 1"已由 FEAT-047 解决。仍不支持 `ALL` 的 GET 只剩 `/api/option-trades/{id}`、`/api/stock-trades/{id}`、`/api/audit-log`。见 [FEAT-047.md](FEAT-047.md)。

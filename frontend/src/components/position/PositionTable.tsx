@@ -1,11 +1,11 @@
 import { Button, Space, Table, Tag, theme, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import type { HTMLAttributes, ReactNode } from 'react'
+import { useState, type HTMLAttributes, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { OptionPosition, OptionPositionLot } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatDateTimeNY, formatMoney } from '../../utils/format'
 import { BidAskCell, OptionMarkCell, QuoteTimeCell, UnderlyingPriceCell } from '../quote/QuoteCells'
-import { tradeActionLabel } from '../trade/tradeLabels'
+import { carriedFromText, tradeActionLabel } from '../trade/tradeLabels'
 import { MarketValueCell, UnrealizedPnlCell } from '../unrealized/UnrealizedCells'
 import { GreeksHeader, GreeksIvCell, GreekValueCell } from '../greeks/GreeksCells'
 import { GREEKS_COLUMNS } from '../greeks/greeksLabels'
@@ -14,6 +14,8 @@ import { coverageTags } from './coverageLabels'
 import { DirectionTag, DteCell, SignedMoney } from './PositionCells'
 import { ADJUST_EXPIRATION_BUTTON_TEXT, isExpirationAdjustable } from './expirationAdjustment'
 import { tradesUrlForPosition } from './positionLinks'
+import { DELIVERABLE_CASH_BUTTON_TEXT, deliverableValueText } from './deliverableCash'
+import { DeliverableCashModal } from './DeliverableCashModal'
 import { AccountNameCell } from '../account/AccountNameCell'
 import { rowAccountKey } from '../account/rowAccountKey'
 
@@ -80,9 +82,20 @@ const lotColumns: ColumnsType<OptionPositionLot> = [
   {
     title: '方向',
     key: 'action',
-    render: (_value: unknown, lot) => (
-      <span data-testid="lot-cell-action">{tradeActionLabel(lot.action)}</span>
-    ),
+    // FEAT-062: a carried-over lot (拆股调整开仓) names its original opening record.
+    render: (_value: unknown, lot) => {
+      const carried = carriedFromText(lot.carriedFrom)
+      return (
+        <Space size={4} style={{ whiteSpace: 'nowrap' }}>
+          <span data-testid="lot-cell-action">{tradeActionLabel(lot.action)}</span>
+          {carried !== null && (
+            <Typography.Text type="secondary" data-testid="lot-cell-carried-from">
+              （{carried}）
+            </Typography.Text>
+          )}
+        </Space>
+      )
+    },
   },
   {
     title: '剩余 / 原张数',
@@ -164,6 +177,7 @@ function positionColumns(
   onAssignPosition: (position: OptionPosition) => void,
   onExercisePosition: (position: OptionPosition) => void,
   onAdjustExpiration: (position: OptionPosition) => void,
+  onSetDeliverableCash: (position: OptionPosition) => void,
   showGreeks: boolean,
   allAccounts: boolean,
 ): ColumnsType<OptionPosition> {
@@ -198,14 +212,34 @@ function positionColumns(
     {
       title: '合约',
       key: 'contract',
+      // FEAT-062: an adjusted contract carries its 交割物 tag (hover: the split it came from).
       render: (_value: unknown, position) => (
-        <Link
-          to={tradesUrlForPosition(position)}
-          data-testid="position-cell-contract"
-          style={{ whiteSpace: 'nowrap' }}
-        >
-          {position.contractLabel}
-        </Link>
+        <Space orientation="vertical" size={2}>
+          <Link
+            to={tradesUrlForPosition(position)}
+            data-testid="position-cell-contract"
+            style={{ whiteSpace: 'nowrap' }}
+          >
+            {position.contractLabel}
+          </Link>
+          {position.adjustmentLabel != null && (
+            <Tooltip
+              title={
+                position.splitRatioLabel == null
+                  ? undefined
+                  : `${position.splitRatioLabel}（生效日 ${position.splitEffectiveDate ?? EMPTY_VALUE}）`
+              }
+            >
+              <Tag
+                color="geekblue"
+                style={{ marginInlineEnd: 0 }}
+                data-testid="position-adjusted-tag"
+              >
+                {position.adjustmentLabel}
+              </Tag>
+            </Tooltip>
+          )}
+        </Space>
       ),
     },
     {
@@ -232,8 +266,9 @@ function positionColumns(
       key: 'underlyingPrice',
       align: 'right',
       render: (_value: unknown, position) => (
+        // FEAT-062: an adjusted contract's underlying quote is its 交割标的's.
         <UnderlyingPriceCell
-          symbol={position.symbol}
+          symbol={position.deliverableSymbol ?? position.symbol}
           quote={position.underlyingQuote}
           testId="position-underlying-price"
         />
@@ -249,7 +284,31 @@ function positionColumns(
       title: 'Mark',
       key: 'mark',
       align: 'right',
-      render: (_value: unknown, position) => <OptionMarkCell position={position} />,
+      // FEAT-062 (rule 7): 估值来源 of an adjusted contract under its mark.
+      render: (_value: unknown, position) => {
+        const label = position.valuationLabel ?? null
+        const value = position.deliverableValuePerContract ?? null
+        return (
+          <Space orientation="vertical" size={2} style={{ alignItems: 'flex-end' }}>
+            <OptionMarkCell position={position} />
+            {label !== null && (
+              <Typography.Text
+                type="secondary"
+                style={{ whiteSpace: 'nowrap' }}
+                data-testid="position-valuation"
+                data-valuation-source={position.valuationSource ?? ''}
+              >
+                {value !== null && (
+                  <span data-testid="position-valuation-value">
+                    {deliverableValueText(value)}{' '}
+                  </span>
+                )}
+                <span data-testid="position-valuation-label">{label}</span>
+              </Typography.Text>
+            )}
+          </Space>
+        )
+      },
     },
     // FEAT-017: market value and unrealized P&L from the backend (labels when not computable).
     {
@@ -360,12 +419,15 @@ function positionColumns(
       render: (_value: unknown, position) => {
         const exercisable = position.exercisable === true
         const adjustable = isExpirationAdjustable(position)
+        // FEAT-062 rule 4: 设置交割现金 on adjusted contracts (also once closed is not listed).
+        const cashSettable = position.adjusted === true
         if (
           !position.closable &&
           !position.expirable &&
           !position.assignable &&
           !exercisable &&
-          !adjustable
+          !adjustable &&
+          !cashSettable
         ) {
           return null
         }
@@ -427,6 +489,17 @@ function positionColumns(
                 {ADJUST_EXPIRATION_BUTTON_TEXT}
               </Button>
             )}
+            {cashSettable && (
+              <Button
+                size="small"
+                onClick={() => {
+                  onSetDeliverableCash(position)
+                }}
+                data-testid="position-deliverable-cash-set"
+              >
+                {DELIVERABLE_CASH_BUTTON_TEXT}
+              </Button>
+            )}
           </Space>
         )
       },
@@ -479,59 +552,71 @@ export function PositionTable({
   allAccounts = false,
 }: PositionTableProps) {
   const { token } = theme.useToken()
+  const [cashPosition, setCashPosition] = useState<OptionPosition | null>(null)
   return (
-    <Table<OptionPosition>
-      // FEAT-035 (Q215): the same contract may appear once per account.
-      rowKey={(position) => rowAccountKey(position, position.contractLabel)}
-      size="small"
-      columns={positionColumns(
-        onClosePosition,
-        onExpirePosition,
-        onAssignPosition,
-        onExercisePosition,
-        onAdjustExpiration,
-        showGreeks,
-        allAccounts,
-      )}
-      dataSource={positions}
-      loading={loading}
-      pagination={false}
-      onRow={(position) =>
-        ({
-          'data-testid': 'position-row',
-          'data-contract': position.contractLabel,
-          'data-account-id': position.accountId,
-          ...(!allAccounts && position.contractLabel === highlightedContract
-            ? {
-                'data-highlighted': 'true',
-                style: { background: token.colorErrorBg },
+    <>
+      <Table<OptionPosition>
+        // FEAT-035 (Q215): the same contract may appear once per account.
+        rowKey={(position) => rowAccountKey(position, position.contractLabel)}
+        size="small"
+        columns={positionColumns(
+          onClosePosition,
+          onExpirePosition,
+          onAssignPosition,
+          onExercisePosition,
+          onAdjustExpiration,
+          setCashPosition,
+          showGreeks,
+          allAccounts,
+        )}
+        dataSource={positions}
+        loading={loading}
+        pagination={false}
+        onRow={(position) =>
+          ({
+            'data-testid': 'position-row',
+            'data-contract': position.contractLabel,
+            'data-account-id': position.accountId,
+            ...(!allAccounts && position.contractLabel === highlightedContract
+              ? {
+                  'data-highlighted': 'true',
+                  style: { background: token.colorErrorBg },
+                }
+              : {}),
+          }) as HTMLAttributes<HTMLElement>
+        }
+        expandable={{
+          expandedRowRender: (position) => <LotTable lots={position.lots} />,
+          expandIcon: ({ expanded, onExpand, record }) => (
+            <Button
+              type="text"
+              size="small"
+              aria-expanded={expanded}
+              aria-label={
+                expanded
+                  ? `收起 ${record.contractLabel} 的批次`
+                  : `展开 ${record.contractLabel} 的批次`
               }
-            : {}),
-        }) as HTMLAttributes<HTMLElement>
-      }
-      expandable={{
-        expandedRowRender: (position) => <LotTable lots={position.lots} />,
-        expandIcon: ({ expanded, onExpand, record }) => (
-          <Button
-            type="text"
-            size="small"
-            aria-expanded={expanded}
-            aria-label={
-              expanded
-                ? `收起 ${record.contractLabel} 的批次`
-                : `展开 ${record.contractLabel} 的批次`
-            }
-            onClick={(event) => {
-              onExpand(record, event)
-            }}
-            data-testid="position-expand"
-          >
-            {expanded ? '−' : '+'}
-          </Button>
-        ),
-      }}
-      locale={{ emptyText: empty }}
-      scroll={{ x: 'max-content' }}
-    />
+              onClick={(event) => {
+                onExpand(record, event)
+              }}
+              data-testid="position-expand"
+            >
+              {expanded ? '−' : '+'}
+            </Button>
+          ),
+        }}
+        locale={{ emptyText: empty }}
+        scroll={{ x: 'max-content' }}
+      />
+      {cashPosition !== null && (
+        <DeliverableCashModal
+          position={cashPosition}
+          onDone={() => {
+            setCashPosition(null)
+          }}
+        />
+      )}
+    </>
   )
 }

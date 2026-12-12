@@ -51,8 +51,19 @@ export const MAY_BE_RECORDED =
 
 // ---------------------------------------------------------------- 写入（只发一次）
 
-async function writeOnce(client: BackendClient, path: string, accountId: number, body: unknown): Promise<CallToolResult> {
-  const result = await client.request({ method: "POST", path, accountId, body });
+/**
+ * 只发一次写请求。结果不明（超时、断线、5xx、不是 JSON）时附上 hint：可能已经写入，不要直接重试，先核对。
+ * 拆股 / 零股 / 交割现金（FEAT-060）也用它，各自给出核对用的工具。
+ */
+export async function writeOnce(
+  client: BackendClient,
+  path: string,
+  accountId: number,
+  body: unknown,
+  hint: string = MAY_BE_RECORDED,
+  method: "POST" | "PUT" = "POST",
+): Promise<CallToolResult> {
+  const result = await client.request({ method, path, accountId, body });
   if (result.kind === "ok") return success(result.data);
   if (result.kind === "unreachable") {
     // 连接没有建立：后端肯定没收到，用 Q286 的提示
@@ -60,10 +71,10 @@ async function writeOnce(client: BackendClient, path: string, accountId: number,
     const reason = result.timedOut
       ? `Option Manager 后端没有响应（${client.baseUrl} 超时）`
       : `与 Option Manager 后端的连接中断（${client.baseUrl}）`;
-    return failureText(`${reason}。${MAY_BE_RECORDED}`);
+    return failureText(`${reason}。${hint}`);
   }
   const rejected = result.status >= 400 && result.status < 500;
-  return failureFromBackend(client.baseUrl, result, rejected ? undefined : MAY_BE_RECORDED);
+  return failureFromBackend(client.baseUrl, result, rejected ? undefined : hint);
 }
 
 // ---------------------------------------------------------------- 防重复（Q313）

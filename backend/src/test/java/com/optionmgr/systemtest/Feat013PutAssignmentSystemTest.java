@@ -105,7 +105,8 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(t.get("optionType").asText()).isEqualTo("PUT");
         assertThat(t.get("netAmount").isTextual()).isTrue();
         assertThat(t.get("netAmount").asText()).isEqualTo("0.00");
-        assertThat(t.get("realizedPnl").asText()).as("Q8: option side 0.00").isEqualTo("0.00");
+        assertThat(t.get("realizedPnl").asText()).as("FEAT-061: option side = covered lots' opening net")
+                .isEqualTo(t.get("assignment").get("premium").asText());
         assertThat(t.get("cashChange").isTextual()).isTrue();
         assertThat(t.get("frozenChange").isTextual()).isTrue();
         assertThat(t.get("hasAuditLog").asBoolean()).isFalse();
@@ -566,7 +567,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(List.of(a.get("assignmentDate").asText(), a.get("assignmentFee").asText(),
                 a.get("premium").asText(), a.get("shares").asInt(), a.get("purchaseAmount").asText(),
                 a.get("stockCost").asText(), a.get("stockCostPerShare").asText()))
-                .containsExactly("2026-11-20", "0.00", "370.00", 300, "13500.00", "13130.00", "43.7667");
+                .containsExactly("2026-11-20", "0.00", "370.00", 300, "13500.00", "13500.00", "45.0000");
         long stockId = a.get("stockTradeId").asLong();
         assertThat(jdbc.queryForObject("SELECT traded_at FROM option_trade WHERE id = ?",
                 java.time.OffsetDateTime.class, id).toInstant()).isEqualTo(Instant.parse(AT_1620));
@@ -576,7 +577,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
 
         // positions
         assertThat(positionLabels()).doesNotContain(XYZ).contains(QRTV_P, QRTV_C, IXQZ);
-        assertThat(stockPositionRows()).containsExactly("XYZ 300 13130.00 43.7667");
+        assertThat(stockPositionRows()).containsExactly("XYZ 300 13500.00 45.0000");
         JsonNode sp = stockPosition("XYZ");
         assertThat(sp.get("lots")).hasSize(1);
         JsonNode lot = sp.get("lots").get(0);
@@ -616,7 +617,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(List.of(s.get("type").asText(), s.get("symbol").asText(), s.get("shares").asInt(),
                 s.get("amount").asText(), s.get("cashChange").asText(), s.get("pricePerShare").asText(),
                 s.get("tradedAt").asText(), s.get("tradedAtLocal").asText(), s.get("assignmentTradeId").asLong()))
-                .containsExactly("ASSIGN_BUY", "XYZ", 300, "13130.00", "0.00", "43.7667", AT_1620, AT_1620_LOCAL,
+                .containsExactly("ASSIGN_BUY", "XYZ", 300, "13500.00", "0.00", "45.0000", AT_1620, AT_1620_LOCAL,
                         id);
         assertThat(s.get("editable").asBoolean()).isFalse();
         assertThat(s.get("deletable").asBoolean()).isFalse();
@@ -631,11 +632,11 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(stockList("type=BUY").get("items")).isEmpty();
         assertThat(stockList("type=BUY,ASSIGN_BUY").get("items")).hasSize(1);
 
-        // closed trades: one ASG row (Q97 counted, 0.00)
+        // closed trades: one ASG row (Q97 counted; FEAT-061: +370.00)
         JsonNode c = closed("");
         assertThat(c.get("filteredCount").asInt()).isEqualTo(1);
         assertThat(c.get("totalItems").asInt()).isEqualTo(1);
-        assertThat(c.get("filteredRealizedPnlTotal").asText()).isEqualTo("0.00");
+        assertThat(c.get("filteredRealizedPnlTotal").asText()).isEqualTo("370.00");
         JsonNode cr = c.get("items").get(0);
         assertThat(List.of(cr.get("type").asText(), cr.get("id").asLong(), cr.get("tradedAt").asText(),
                 cr.get("tradedAtLocal").asText(), cr.get("contractLabel").asText(), cr.get("action").asText(),
@@ -644,7 +645,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
                 cr.get("closeNetAmount").asText(), cr.get("closeNetPerContract").asText(),
                 cr.get("realizedPnl").asText()))
                 .containsExactly("OPTION", id, AT_1620, AT_1620_LOCAL, XYZ, "ASG", "SHORT", 3, 100, "370.00", "123.33",
-                        "0.00", "0.00", "0.00");
+                        "0.00", "0.00", "370.00");
         assertThat(cr.get("hasAuditLog").asBoolean()).isFalse();
         assertThat(lotIds(cr)).containsExactly(p1, p2);
         for (String f : List.of("shares", "costPerShare", "pricePerShare", "soldLots")) {
@@ -652,7 +653,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         }
         JsonNode ca = cr.get("assignment");
         assertThat(List.of(ca.get("shares").asInt(), ca.get("stockCost").asText(), ca.get("stockTradeId").asLong()))
-                .containsExactly(300, "13130.00", stockId);
+                .containsExactly(300, "13500.00", stockId);
         assertThat(closed("action=ASG").get("filteredCount").asInt()).isEqualTo(1);
         assertThat(closed("action=BTC,EXP").get("filteredCount").asInt()).isZero();
         assertThat(closed("type=OPTION").get("filteredCount").asInt()).isEqualTo(1);
@@ -663,18 +664,18 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         // pnl summary and dashboard (Q97)
         JsonNode p = pnl();
         assertThat(p.get("closedCount").asInt()).isEqualTo(1);
-        assertThat(p.get("realizedPnlTotal").asText()).isEqualTo("0.00");
+        assertThat(p.get("realizedPnlTotal").asText()).isEqualTo("370.00");
         assertThat(p.get("bySymbol")).hasSize(1);
-        assertThat(sumRow(p.get("bySymbol").get(0))).isEqualTo("XYZ 1 0.00 | 0 0.00 | 1 0.00");
+        assertThat(sumRow(p.get("bySymbol").get(0))).isEqualTo("XYZ 1 370.00 | 0 0.00 | 1 370.00");
         assertThat(p.get("byMonth")).hasSize(1);
         assertThat(p.get("byMonth").get(0).get("month").asText()).isEqualTo("2026-11");
         assertThat(p.get("byMonth").get(0).get("closedCount").asInt()).isEqualTo(1);
         JsonNode d = dashboard();
         assertThat(d.get("realizedPnl").get("closedCount").asInt()).isEqualTo(1);
-        assertThat(d.get("realizedPnl").get("total").asText()).isEqualTo("0.00");
+        assertThat(d.get("realizedPnl").get("total").asText()).isEqualTo("370.00");
         assertThat(d.get("currentMonth").asText()).isEqualTo("2026-11");
         assertThat(d.get("currentMonthRealizedPnl").get("closedCount").asInt()).isEqualTo(1);
-        assertThat(d.get("currentMonthRealizedPnl").get("total").asText()).isEqualTo("0.00");
+        assertThat(d.get("currentMonthRealizedPnl").get("total").asText()).isEqualTo("370.00");
         assertThat(d.get("positions").get("expiredUnprocessedCount").asInt()).isEqualTo(expiredBefore - 1);
         assertThat(d.get("positions").get("frozenTotal").asText()).isEqualTo("3000.00");
 
@@ -685,7 +686,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== AC 3
 
     @Test
-    @DisplayName("AC3 之后卖出股票：15:00 持股不足；16:00（被指派之后录入）成功，成本 4,376.67、+23.33；已平仓 2 笔、汇总 XYZ 期权 0.00 股票 +23.33")
+    @DisplayName("AC3 之后卖出股票：15:00 持股不足；16:00（被指派之后录入）成功，成本 4,500.00、−100.00；已平仓 2 笔、汇总 XYZ 期权 +370.00 股票 −100.00（FEAT-061）")
     void ac3_sellAfterAssignment() {
         scenarioP();
         long asg = assignXyzAll().get("id").asLong();
@@ -695,30 +696,30 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
 
         JsonNode sell = okStock(stockBody("SELL", "XYZ", 100, "4400.00", "2026-11-20T16:00"));
         long sellId = sell.get("id").asLong();
-        assertThat(sell.get("soldCost").asText()).isEqualTo("4376.67");
-        assertThat(sell.get("realizedPnl").asText()).isEqualTo("23.33");
+        assertThat(sell.get("soldCost").asText()).isEqualTo("4500.00");
+        assertThat(sell.get("realizedPnl").asText()).isEqualTo("-100.00");
         assertThat(sell.get("soldLots")).hasSize(1);
         assertThat(sell.get("soldLots").get(0).get("type").asText()).isEqualTo("ASSIGN_BUY");
         assertThat(sell.get("soldLots").get(0).get("shares").asInt()).isEqualTo(100);
-        assertThat(sell.get("soldLots").get(0).get("cost").asText()).isEqualTo("4376.67");
-        assertThat(stockPositionRows()).containsExactly("XYZ 200 8753.33 43.7667");
+        assertThat(sell.get("soldLots").get(0).get("cost").asText()).isEqualTo("4500.00");
+        assertThat(stockPositionRows()).containsExactly("XYZ 200 9000.00 45.0000");
         assertSummary("11337.00", "3000.00", "8337.00");
 
         JsonNode c = closed("");
         assertThat(c.get("filteredCount").asInt()).isEqualTo(2);
-        assertThat(c.get("filteredRealizedPnlTotal").asText()).isEqualTo("23.33");
+        assertThat(c.get("filteredRealizedPnlTotal").asText()).isEqualTo("270.00");
         List<String> rows = new ArrayList<>();
         c.get("items").forEach(i -> rows.add(i.get("type").asText() + " " + i.get("id").asLong() + " "
                 + i.get("realizedPnl").asText()));
         assertThat(rows).as("same time: stock row above option row (Q92)")
-                .containsExactly("STOCK " + sellId + " 23.33", "OPTION " + asg + " 0.00");
+                .containsExactly("STOCK " + sellId + " -100.00", "OPTION " + asg + " 370.00");
         JsonNode p = pnl();
         assertThat(p.get("closedCount").asInt()).isEqualTo(2);
-        assertThat(p.get("realizedPnlTotal").asText()).isEqualTo("23.33");
-        assertThat(sumRow(p.get("bySymbol").get(0))).isEqualTo("XYZ 1 0.00 | 1 23.33 | 2 23.33");
+        assertThat(p.get("realizedPnlTotal").asText()).isEqualTo("270.00");
+        assertThat(sumRow(p.get("bySymbol").get(0))).isEqualTo("XYZ 1 370.00 | 1 -100.00 | 2 270.00");
         // the ASG closed row keeps reporting the full stock cost of the assignment
         assertThat(closed("action=ASG").get("items").get(0).get("assignment").get("stockCost").asText())
-                .isEqualTo("13130.00");
+                .isEqualTo("13500.00");
     }
 
     // ================================================================== AC 4
@@ -754,7 +755,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(List.of(a.get("assignmentDate").asText(), a.get("assignmentFee").asText(),
                 a.get("premium").asText(), a.get("shares").asInt(), a.get("purchaseAmount").asText(),
                 a.get("stockCost").asText(), a.get("stockCostPerShare").asText()))
-                .containsExactly("2026-11-18", "5.00", "240.00", 200, "9000.00", "8765.00", "43.8250");
+                .containsExactly("2026-11-18", "5.00", "240.00", 200, "9000.00", "9005.00", "45.0250");
         assertSummary("11432.00", "7500.00", "3932.00");
         JsonNode xyz = position(XYZ);
         assertThat(xyz.get("contracts").asInt()).isEqualTo(1);
@@ -772,7 +773,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         List<String> rows = new ArrayList<>();
         closed("symbol=XYZ").get("items").forEach(i -> rows.add(i.get("action").asText() + " "
                 + i.get("realizedPnl").asText() + " " + i.get("tradedAtLocal").asText()));
-        assertThat(rows).containsExactly("EXP 130.00 2026-11-20T16:00:00", "ASG 0.00 2026-11-18T16:00:00");
+        assertThat(rows).containsExactly("EXP 130.00 2026-11-20T16:00:00", "ASG 240.00 2026-11-18T16:00:00");
     }
 
     @Test
@@ -799,7 +800,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         JsonNode t = okAssign(xyzAsg(3, "2026-11-20", null));
         assertThat(t.get("tradedAt").asText()).isEqualTo(AT_1620);
         assertThat(t.get("createdAt").asText()).isEqualTo("2026-11-20T21:30:00Z");
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("13130.00");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("13500.00");
         assertThat(position(XYZ)).isNull();
     }
 
@@ -812,7 +813,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         JsonNode t = okAssign(asgBody("XYZ", "2027-03-19", "20", "PUT", 1, "2027-03-19", null, null));
         assertThat(t.get("tradedAt").asText()).isEqualTo("2027-03-19T20:00:00Z");
         assertThat(t.get("tradedAtLocal").asText()).isEqualTo("2027-03-19T16:00:00");
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("1950.00");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("2000.00");
 
         open("STO", 1, "QRTV", "2027-04-16", "10", "PUT", "20.00", "2027-03-03T10:00", 100);
         // no trading-day check (FEAT-009): a Saturday is accepted as the broker's date
@@ -828,7 +829,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         open("STO", 1, "XYZ", "2026-11-27", "30", "PUT", "40.00", "2026-11-24T10:00", 100);
         JsonNode t = okAssign(asgBody("XYZ", "2026-11-27", "30", "PUT", 1, "2026-11-26", null, null));
         assertThat(t.get("tradedAt").asText()).isEqualTo("2026-11-26T21:00:00Z");
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("2960.00");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("3000.00");
         assertSummary("2040.00", "0.00", "2040.00");
     }
 
@@ -841,7 +842,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         JsonNode asg = okAssign(xyzAsg(2, "2026-11-20", null));
         long asgId = asg.get("id").asLong();
         assertThat(lotIds(asg)).containsExactly(p1);
-        assertThat(asg.get("assignment").get("stockCost").asText()).isEqualTo("8760.00");
+        assertThat(asg.get("assignment").get("stockCost").asText()).isEqualTo("9000.00");
         JsonNode exp = okExpire("XYZ", "2026-11-20", "45", "PUT", 1);
         long expId = exp.get("id").asLong();
         assertThat(exp.get("realizedPnl").asText()).isEqualTo("130.00");
@@ -922,12 +923,12 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertThat(List.of(b.get("assignmentDate").asText(), b.get("assignmentFee").asText(),
                 b.get("shares").asInt(), b.get("purchaseAmount").asText(), b.get("stockCost").asText(),
                 b.get("stockTradeId").asLong()))
-                .containsExactly("2026-11-20", "0.00", 300, "13500.00", "13130.00", stockId);
+                .containsExactly("2026-11-20", "0.00", 300, "13500.00", "13500.00", stockId);
 
         JsonNode again = assignXyzAll();
         assertThat(again.get("id").asLong()).isGreaterThan(id);
         assertThat(again.get("assignment").get("stockTradeId").asLong()).isNotEqualTo(stockId);
-        assertThat(again.get("assignment").get("stockCost").asText()).isEqualTo("13130.00");
+        assertThat(again.get("assignment").get("stockCost").asText()).isEqualTo("13500.00");
         assertThat(again.get("cashChange").asText()).isEqualTo("-13500.00");
         assertThat(again.get("frozenChange").asText()).isEqualTo("-13500.00");
         assertThat(again.get("hasAuditLog").asBoolean()).isFalse();
@@ -993,7 +994,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== AC 7
 
     @Test
-    @DisplayName("AC7 修改 P2 净额 130→135：股票成本 13,125.00、每股 43.7500；现金 6,942.00 / 3,000.00 / 3,942.00；审计连带变化含股票成本")
+    @DisplayName("AC7 修改 P2 净额 130→135（FEAT-061）：期权 +375.00，股票成本仍 13,500.00、每股 45.0000；现金 6,942.00 / 3,000.00 / 3,942.00；审计没有股票成本连带变化")
     void ac7_editCoveredNet() {
         scenarioP();
         JsonNode t = assignXyzAll();
@@ -1003,29 +1004,26 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
 
         JsonNode after = getTrade(id);
         assertThat(after.get("assignment").get("premium").asText()).isEqualTo("375.00");
-        assertThat(after.get("assignment").get("stockCost").asText()).isEqualTo("13125.00");
-        assertThat(after.get("assignment").get("stockCostPerShare").asText()).isEqualTo("43.7500");
+        assertThat(after.get("assignment").get("stockCost").asText()).isEqualTo("13500.00");
+        assertThat(after.get("assignment").get("stockCostPerShare").asText()).isEqualTo("45.0000");
         assertThat(after.get("frozenChange").asText()).isEqualTo("-13500.00");
-        assertThat(after.get("realizedPnl").asText()).isEqualTo("0.00");
+        assertThat(after.get("realizedPnl").asText()).isEqualTo("375.00");
         assertThat(after.get("hasAuditLog").asBoolean()).as("cascaded ASG keeps hasAuditLog false").isFalse();
         JsonNode s = getStock(stockId);
-        assertThat(s.get("amount").asText()).isEqualTo("13125.00");
-        assertThat(s.get("pricePerShare").asText()).isEqualTo("43.7500");
+        assertThat(s.get("amount").asText()).isEqualTo("13500.00");
+        assertThat(s.get("pricePerShare").asText()).isEqualTo("45.0000");
         assertThat(s.get("hasAuditLog").asBoolean()).isFalse();
-        assertThat(stockPositionRows()).containsExactly("XYZ 300 13125.00 43.7500");
+        assertThat(stockPositionRows()).containsExactly("XYZ 300 13500.00 45.0000");
         assertThat(closed("action=ASG").get("items").get(0).get("assignment").get("stockCost").asText())
-                .isEqualTo("13125.00");
+                .isEqualTo("13500.00");
         assertThat(closed("action=ASG").get("items").get(0).get("openingNetTotal").asText()).isEqualTo("375.00");
         assertSummary("6942.00", "3000.00", "3942.00");
 
         JsonNode rec = audit().get("items").get(0);
         assertThat(rec.get("operation").asText()).isEqualTo("UPDATE");
         assertThat(rec.get("objectId").asLong()).isEqualTo(p2);
-        assertThat(texts(rec.get("sideEffects")))
-                .containsExactly("被指派 #" + id + " 股票成本 13,130.00 → 13,125.00");
-        JsonNode se = rec.get("sideEffects").get(0);
-        assertThat(List.of(se.get("tradeId").asLong(), se.get("action").asText(), se.get("contractLabel").asText(),
-                se.get("field").asText())).containsExactly(id, "ASG", XYZ, "stockCost");
+        // FEAT-061: the stock cost does not change, so no stockCost side effect (frozen unchanged too)
+        assertThat(rec.get("sideEffects")).isEmpty();
     }
 
     @Test
@@ -1055,7 +1053,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
     }
 
     @Test
-    @DisplayName("已有同标的股票：生成的批次按时间排进 FIFO（11-10 转入在前），卖出 150 股先用转入 100 股、再用指派买入 50 股（2,188.33）")
+    @DisplayName("已有同标的股票：生成的批次按时间排进 FIFO（11-10 转入在前），卖出 150 股先用转入 100 股、再用指派买入 50 股（2,250.00，FEAT-061）")
     void assignedLotOrderedByTime() {
         scenarioP();
         okStock(stockBody("TRANSFER_IN", "XYZ", 100, "4000.00", "2026-11-10"));
@@ -1064,25 +1062,27 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         List<String> lots = new ArrayList<>();
         sell.get("soldLots").forEach(l -> lots.add(l.get("type").asText() + " " + l.get("shares").asInt() + " "
                 + l.get("cost").asText()));
-        assertThat(lots).containsExactly("TRANSFER_IN 100 4000.00", "ASSIGN_BUY 50 2188.33");
-        assertThat(sell.get("soldCost").asText()).isEqualTo("6188.33");
-        assertThat(sell.get("realizedPnl").asText()).isEqualTo("411.67");
-        assertThat(stockPositionRows()).containsExactly("XYZ 250 10941.67 43.7667");
+        assertThat(lots).containsExactly("TRANSFER_IN 100 4000.00", "ASSIGN_BUY 50 2250.00");
+        assertThat(sell.get("soldCost").asText()).isEqualTo("6250.00");
+        assertThat(sell.get("realizedPnl").asText()).isEqualTo("350.00");
+        assertThat(stockPositionRows()).containsExactly("XYZ 250 11250.00 45.0000");
     }
 
     @Test
-    @DisplayName("股票成本 ≤ 0（录错的开仓净额）→ STOCK_COST_NOT_POSITIVE「被指派后股票成本将为 −4.99…」")
+    @DisplayName("FEAT-061 规则 4：开仓净额大于买股金额不再被拒（原 STOCK_COST_NOT_POSITIVE）；股票成本 0.01、期权 +5.00")
     void stockCostNotPositive() {
         deposit("100.00", "2026-11-02T10:00");
         open("STO", 1, "QFZ", "2026-11-20", "0.01", "PUT", "5.00", "2026-11-03T10:00", 1);
-        assertThat(rejectedAssign(asgBody("QFZ", "2026-11-20", "0.01", "PUT", 1, "2026-11-20", null, null),
-                "STOCK_COST_NOT_POSITIVE")).isEqualTo("被指派后股票成本将为 −4.99，请检查被指派批次的开仓净额");
+        JsonNode t = okAssign(asgBody("QFZ", "2026-11-20", "0.01", "PUT", 1, "2026-11-20", null, null));
+        assertThat(t.get("realizedPnl").asText()).isEqualTo("5.00");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("0.01");
+        assertThat(t.get("cashChange").asText()).isEqualTo("-0.01");
     }
 
     // ================================================================== AC 8
 
     @Test
-    @DisplayName("AC8 新账户可用 0.00：指派费 5.00 → 可用现金不足；费 0.00 成功 0.00 / 0.00 / 0.00、股票 4,450.00；再删出金 → 50.00 / 0.00 / 50.00")
+    @DisplayName("AC8 新账户可用 0.00：指派费 5.00 → 可用现金不足；费 0.00 成功 0.00 / 0.00 / 0.00、股票 4,500.00；再删出金 → 50.00 / 0.00 / 50.00")
     void ac8_feeRejectedWhenNoAvailable() {
         accountId = String.valueOf(newAccount("测试指派账户"));
         deposit("4500.00", "2026-11-02T10:00");
@@ -1094,10 +1094,10 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
                 "CASH_INSUFFICIENT")).isEqualTo("可用现金不足：需要 5.00；2026-11-20 16:00 时可用现金将变为 −5.00");
 
         JsonNode t = okAssign(asgBody("QRTV", "2026-11-20", "45", "PUT", 1, "2026-11-20", "0.00", null));
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("4450.00");
-        assertThat(t.get("assignment").get("stockCostPerShare").asText()).isEqualTo("44.5000");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("4500.00");
+        assertThat(t.get("assignment").get("stockCostPerShare").asText()).isEqualTo("45.0000");
         assertSummary("0.00", "0.00", "0.00");
-        assertThat(stockPositionRows()).containsExactly("QRTV 100 4450.00 44.5000");
+        assertThat(stockPositionRows()).containsExactly("QRTV 100 4500.00 45.0000");
 
         Resp dw = exchange(HttpMethod.DELETE, "/api/cash/transfers/" + w, null, MediaType.APPLICATION_JSON);
         assertThat(dw.status()).isEqualTo(204);
@@ -1107,7 +1107,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== AC 9
 
     @Test
-    @DisplayName("AC9 multiplier 1、行权价 12.345，被指派 2 张：买股 24.69、冻结 −24.70、成本 23.69、每股 11.8450；现金 76.31 / 0.00 / 76.31；流水说明带 multiplier")
+    @DisplayName("AC9 multiplier 1、行权价 12.345，被指派 2 张：买股 24.69、冻结 −24.70、成本 24.69、每股 12.3450；现金 76.31 / 0.00 / 76.31；流水说明带 multiplier")
     void ac9_multiplierOneTwoContracts() {
         long g1 = scenarioG();
         JsonNode t = okAssign(asgBody("QFZ", "2026-11-20", "12.345", "PUT", 2, "2026-11-20", null, null));
@@ -1116,22 +1116,22 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         JsonNode a = t.get("assignment");
         assertThat(List.of(a.get("shares").asInt(), a.get("purchaseAmount").asText(), a.get("premium").asText(),
                 a.get("stockCost").asText(), a.get("stockCostPerShare").asText()))
-                .containsExactly(2, "24.69", "1.00", "23.69", "11.8450");
+                .containsExactly(2, "24.69", "1.00", "24.69", "12.3450");
         assertThat(t.get("cashChange").asText()).isEqualTo("-24.69");
         assertThat(t.get("frozenChange").asText()).isEqualTo("-24.70");
         assertSummary("76.31", "0.00", "76.31");
         assertThat(ledgerRowFor("OPTION_ASSIGN", t.get("id").asLong()).get("description").asText())
                 .isEqualTo("被指派 2 张 QFZ 2026-11-20 12.345 P（multiplier 1），买入 2 股 QFZ");
-        assertThat(stockPositionRows()).containsExactly("QFZ 2 23.69 11.8450");
+        assertThat(stockPositionRows()).containsExactly("QFZ 2 24.69 12.3450");
     }
 
     @Test
-    @DisplayName("AC9 另起：被指派 1 张 → 买股 12.35（向上取整）、成本 11.85；现金 88.65 / 12.35 / 76.30")
+    @DisplayName("AC9 另起：被指派 1 张 → 买股 12.35（向上取整）、成本 12.35；现金 88.65 / 12.35 / 76.30")
     void ac9_multiplierOneSingleContract() {
         scenarioG();
         JsonNode t = okAssign(asgBody("QFZ", "2026-11-20", "12.345", "PUT", 1, "2026-11-20", null, null));
         assertThat(t.get("assignment").get("purchaseAmount").asText()).isEqualTo("12.35");
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("11.85");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("12.35");
         assertThat(t.get("cashChange").asText()).isEqualTo("-12.35");
         assertThat(t.get("frozenChange").asText()).isEqualTo("-12.35");
         assertSummary("88.65", "12.35", "76.30");
@@ -1150,7 +1150,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== AC 10
 
     @Test
-    @DisplayName("AC10 按账户隔离：默认账户被指派不影响小账户；小账户被指派 1 张成本 4,400.00；跨账户 id → 404")
+    @DisplayName("AC10 按账户隔离：默认账户被指派不影响小账户；小账户被指派 1 张成本 4,500.00；跨账户 id → 404")
     void ac10_accountIsolation() {
         scenarioP();
         String small = String.valueOf(newAccount("小账户"));
@@ -1176,12 +1176,12 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         assertErrorShape(deleteStock(stockId), 404, "NOT_FOUND", STOCKS + "/" + stockId);
 
         JsonNode s = okAssign(xyzAsg(1, "2026-11-20", null));
-        assertThat(s.get("assignment").get("stockCost").asText()).isEqualTo("4400.00");
-        assertThat(stockPositionRows()).containsExactly("XYZ 100 4400.00 44.0000");
+        assertThat(s.get("assignment").get("stockCost").asText()).isEqualTo("4500.00");
+        assertThat(stockPositionRows()).containsExactly("XYZ 100 4500.00 45.0000");
 
         accountId = "1";
-        assertThat(stockPositionRows()).containsExactly("XYZ 300 13130.00 43.7667");
-        assertThat(getTrade(id).get("assignment").get("stockCost").asText()).isEqualTo("13130.00");
+        assertThat(stockPositionRows()).containsExactly("XYZ 300 13500.00 45.0000");
+        assertThat(getTrade(id).get("assignment").get("stockCost").asText()).isEqualTo("13500.00");
 
         accountId = null;
         assertErrorShape(postAssign(xyzAsg(3, "2026-11-20", null)), 400, "ACCOUNT_REQUIRED", ASSIGNMENTS);
@@ -1243,7 +1243,7 @@ class Feat013PutAssignmentSystemTest extends OptionTradeSystemTestBase {
         JsonNode t = okAssign(asgBody("XYZ", "2026-11-20", "45", "PUT", 3, "2026-11-20", "5.00", "券商通知"));
         assertThat(t.get("note").asText()).isEqualTo("券商通知");
         assertThat(t.get("cashChange").asText()).isEqualTo("-13505.00");
-        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("13135.00");
+        assertThat(t.get("assignment").get("stockCost").asText()).isEqualTo("13505.00");
         JsonNode row = ledgerRowFor("OPTION_ASSIGN", t.get("id").asLong());
         assertThat(row.get("remark").asText()).isEqualTo("券商通知");
         assertThat(row.get("amount").asText()).isEqualTo("-13505.00");

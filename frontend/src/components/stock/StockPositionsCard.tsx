@@ -1,10 +1,13 @@
 import { Card, Space, Spin, Typography } from 'antd'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useIsAllAccounts } from '../../account/AccountContext'
 import { useAccountQuery } from '../../account/useAccountQuery'
 import { getStockPositions, stockPositionQueryKeys } from '../../api/stockTrades'
+import type { StockPosition } from '../../api/types'
 import { QueryError } from '../QueryError'
+import { FractionCashModal, type FractionCashTarget } from './FractionCashModal'
+import { StockSplitModal } from './StockSplitModal'
 import { stockSellUrl } from './stockListFilters'
 import { STOCK_POSITIONS_ANCHOR } from './stockPositionsAnchor'
 import { StockPositionTable } from './StockPositionTable'
@@ -21,6 +24,10 @@ export function StockPositionsCard({ layoutReady = true }: { layoutReady?: boole
   const scrolled = useRef(false)
   /** FEAT-035: 全部账户 (read-only) — 账户 column, no 卖出 / 录入 links. */
   const allAccounts = useIsAllAccounts()
+  /** FEAT-028: the row whose 拆股 / 合股 dialog is open. */
+  const [splitting, setSplitting] = useState<StockPosition | null>(null)
+  /** FEAT-028: the pending fraction whose 零股入账 dialog is open. */
+  const [settling, setSettling] = useState<FractionCashTarget | null>(null)
   const { data, error, isPending, isFetching, refetch } = useAccountQuery({
     // FEAT-033: per-account key; runs only once the current account is known.
     queryKey: stockPositionQueryKeys.all,
@@ -67,6 +74,14 @@ export function StockPositionsCard({ layoutReady = true }: { layoutReady?: boole
           onSell={(position) => {
             void navigate(stockSellUrl(position.symbol))
           }}
+          onSplit={allAccounts ? undefined : setSplitting}
+          onSettleFraction={
+            allAccounts
+              ? undefined
+              : (position, fraction) => {
+                  setSettling({ mode: 'create', symbol: position.symbol, fraction })
+                }
+          }
           empty={
             <Space orientation="vertical" data-testid="stock-positions-empty">
               <span>暂无股票持仓</span>
@@ -105,6 +120,22 @@ export function StockPositionsCard({ layoutReady = true }: { layoutReady?: boole
       data-testid="stock-positions"
     >
       {content}
+      {splitting !== null && (
+        <StockSplitModal
+          symbol={splitting.symbol}
+          onDone={() => {
+            setSplitting(null)
+          }}
+        />
+      )}
+      {settling !== null && (
+        <FractionCashModal
+          target={settling}
+          onDone={() => {
+            setSettling(null)
+          }}
+        />
+      )}
     </Card>
   )
 }

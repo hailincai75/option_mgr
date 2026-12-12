@@ -113,7 +113,7 @@ public final class QuoteViews {
                 local(lastSuccess), stale);
     }
 
-    static String local(Instant t) {
+    public static String local(Instant t) {
         return t == null ? null : LOCAL_SECONDS.format(MarketTime.toLocal(t));
     }
 }
