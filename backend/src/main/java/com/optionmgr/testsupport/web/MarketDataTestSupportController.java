@@ -107,6 +107,11 @@ public class MarketDataTestSupportController {
                                List<MarketDataController.SymbolResultResponse> results, QuoteViews.Status status) {
     }
 
+    /** FEAT-064: {@code date} = the trading day of the window (null outside a window). */
+    public record CatchUpResponse(boolean ran, LocalDate date, String skipReason,
+                                  List<MarketDataController.SymbolResultResponse> results, QuoteViews.Status status) {
+    }
+
     public record StoredUnderlying(String symbol, String price, String bid, String ask, String prevClose, String source,
                                    Instant quoteTime, Instant lastPriceSuccessAt, Instant lastChainSuccessAt,
                                    Instant lastAttemptAt, String lastCboeResult, String lastFinnhubResult,
@@ -121,13 +126,15 @@ public class MarketDataTestSupportController {
     }
 
     public record CloseUnderlying(String symbol, String price, String bid, String ask, String prevClose, String source,
-                                  Instant quoteTime, Instant capturedAt) {
+                                  Instant quoteTime, Instant capturedAt, String manualPrice,
+                                  Instant manualEnteredAt) {
     }
 
     public record CloseContract(String symbol, LocalDate expirationDate, String strike, OptionType optionType,
                                 String occCode, String bid, String ask, String last, String theo, String iv,
                                 String delta, String gamma, String theta, String vega, String rho, Long volume,
-                                Long openInterest, Instant quoteTime, Instant capturedAt, String source) {
+                                Long openInterest, Instant quoteTime, Instant capturedAt, String source,
+                                String manualMark, Instant manualEnteredAt) {
     }
 
     public record CloseSnapshot(LocalDate date, List<CloseUnderlying> underlyings, List<CloseContract> contracts) {
@@ -208,6 +215,14 @@ public class MarketDataTestSupportController {
                 queries.status());
     }
 
+    /** FEAT-064 rule 7: one catch-up of missing close prices at the current clock. */
+    @PostMapping("/catch-up")
+    public CatchUpResponse catchUp() {
+        QuoteFetchService.CatchUpOutcome c = fetches.catchUp();
+        return new CatchUpResponse(c.ran(), c.date(), c.skipReason(), MarketDataController.results(c.results()),
+                queries.status());
+    }
+
     @GetMapping("/stored")
     @Transactional(readOnly = true)
     public StoredResponse stored() {
@@ -224,7 +239,7 @@ public class MarketDataTestSupportController {
         for (UnderlyingQuoteCloseEntity e : underlyingCloses.findAll()) {
             cu.computeIfAbsent(e.getSnapshotDate(), d -> new ArrayList<>()).add(new CloseUnderlying(e.getSymbol(),
                     str(e.getPrice()), str(e.getBid()), str(e.getAsk()), str(e.getPrevClose()), e.getPriceSource(),
-                    e.getQuoteTime(), e.getCapturedAt()));
+                    e.getQuoteTime(), e.getCapturedAt(), str(e.getManualPrice()), e.getManualEnteredAt()));
         }
         Map<LocalDate, List<CloseContract>> cc = new HashMap<>();
         for (OptionQuoteCloseEntity e : optionCloses.findAll().stream().sorted(byContract()).toList()) {
@@ -233,7 +248,8 @@ public class MarketDataTestSupportController {
                     k.expirationDate(), ContractKey.strikeText(k.strike()), k.optionType(), e.getOccCode(),
                     str(e.getBid()), str(e.getAsk()), str(e.getLastPrice()), str(e.getTheo()), str(e.getIv()),
                     str(e.getDelta()), str(e.getGamma()), str(e.getTheta()), str(e.getVega()), str(e.getRho()),
-                    e.getVolume(), e.getOpenInterest(), e.getQuoteTime(), e.getCapturedAt(), e.getQuoteSource()));
+                    e.getVolume(), e.getOpenInterest(), e.getQuoteTime(), e.getCapturedAt(), e.getQuoteSource(),
+                    str(e.getManualMark()), e.getManualEnteredAt()));
         }
         TreeSet<LocalDate> dates = new TreeSet<>(cu.keySet());
         dates.addAll(cc.keySet());

@@ -2307,3 +2307,99 @@ export interface StockLotChoicesResponse {
 
 /** FEAT-054 error code (HTTP 422; `message` is user-facing Chinese, shown verbatim). */
 export const STOCK_LOTS_INVALID = 'STOCK_LOTS_INVALID'
+
+// ---------------------------------------------------------------------------
+// FEAT-064 账户总值历史曲线
+// ---------------------------------------------------------------------------
+
+/** Time range of `GET /api/account-value-history`; absent = `ALL` (all time, not 全部账户). */
+export type AccountValueRange = 'LAST_1_MONTH' | 'LAST_3_MONTHS' | 'THIS_YEAR' | 'ALL' | 'CUSTOM'
+
+export interface AccountValueHistoryParams {
+  range: AccountValueRange
+  /** Only with `CUSTOM` (both required there). */
+  startDate?: LocalDateString
+  endDate?: LocalDateString
+}
+
+export type AccountValueStatus = 'OK' | 'ESTIMATED' | 'GAP'
+
+export type AccountValueReasonCode =
+  | 'ESTIMATED_PRICE'
+  | 'NO_CLOSE_RECORD'
+  | 'NO_PRICE'
+  | 'EXPIRED_UNPROCESSED'
+
+export interface AccountValueHolding {
+  type: 'OPTION' | 'STOCK'
+  symbol: string
+  /** Null for stocks, like `strike` and `optionType`. */
+  expirationDate: LocalDateString | null
+  strike: PriceString | null
+  optionType: 'CALL' | 'PUT' | null
+  /** e.g. `ZEXA 2027-01-15 55C`, shown verbatim. */
+  label: string
+}
+
+/** Why a day is estimated or has no total. */
+export interface AccountValueReason {
+  code: AccountValueReasonCode
+  accountId: number
+  accountName: string
+  /** Null for `NO_CLOSE_RECORD`. */
+  holding: AccountValueHolding | null
+  /** Only `ESTIMATED_PRICE`: date of the earlier close price used. */
+  priceDate: LocalDateString | null
+  /** Chinese text without the account name, shown verbatim. */
+  message: string
+}
+
+/** One trading day. On a `GAP` only `cash` and `netInvested` have values. */
+export interface AccountValuePoint {
+  date: LocalDateString
+  status: AccountValueStatus
+  totalValue: MoneyString | null
+  cash: MoneyString
+  stockMarketValue: MoneyString | null
+  optionMarketValue: MoneyString | null
+  netInvested: MoneyString
+  cumulativePnl: MoneyString | null
+  /** Empty for `OK`. */
+  reasons: AccountValueReason[]
+}
+
+export interface AccountValueLatest {
+  date: LocalDateString
+  status: AccountValueStatus
+  totalValue: MoneyString
+  netInvested: MoneyString
+  cumulativePnl: MoneyString
+}
+
+/** Figures of the selected range; a "valued" day is `OK` or `ESTIMATED`. */
+export interface AccountValueSummary {
+  valuedCount: number
+  estimatedCount: number
+  gapCount: number
+  /** Last valued day of the range. */
+  latest: AccountValueLatest | null
+  /** Null with fewer than 2 valued days, like its two dates. */
+  rangePnl: MoneyString | null
+  rangePnlFromDate: LocalDateString | null
+  rangePnlToDate: LocalDateString | null
+}
+
+/** Contract: `GET /api/account-value-history` → 200. */
+export interface AccountValueHistoryResponse {
+  asOfDate: LocalDateString
+  range: AccountValueRange
+  /** Null only for `range=ALL` without any record. */
+  startDate: LocalDateString | null
+  endDate: LocalDateString
+  /** Over the whole history, whatever the range; null = no day ever had a total. */
+  firstValuedDate: LocalDateString | null
+  lastValuedDate: LocalDateString | null
+  summary: AccountValueSummary
+  /** Ascending by date, trading days only. */
+  points: AccountValuePoint[]
+}

@@ -10,6 +10,9 @@ import { apiGetTrade, apiTrade, apiTradeCount, apiTransferInShares, TradeForm } 
  */
 
 const DEP = '2026-11-02T10:00'
+
+/** Fixed today Fri 2026-11-13 10:00 NY for tests that need the 2026-12-18 contracts not to have expired. */
+const NOW = '2026-11-13T15:00:00Z'
 const AAPL_200P = TradeForm.base({ action: 'STO', strike: '200', type: 'PUT', netAmount: '349.35' })
 
 test.describe('FEAT-001 录入开仓', () => {
@@ -302,7 +305,11 @@ test.describe('FEAT-001 录入开仓', () => {
         })
         await trade.open()
         const input: Record<string, string> = { ...c.input }
-        if (input.time === 'FUTURE') input.time = nyLocal(new Date(Date.now() + 3600_000))
+        if (input.time === 'FUTURE') {
+          // fixed today: with the real clock "now + 1 h" would be after the default expiration 2026-12-18 (a second field error)
+          await fixNow(page, NOW)
+          input.time = nyLocal(new Date(Date.parse(NOW) + 3600_000))
+        }
         await trade.fill(TradeForm.base({ action: 'BTO', strike: '210', type: 'CALL', netAmount: '1.00', ...input }))
         await trade.submit.click()
         const err = trade.fieldError(trade[c.field])
@@ -346,9 +353,10 @@ test.describe('FEAT-001 录入开仓', () => {
 
     test('后端字段错误（浏览器时钟偏快）显示在成交时间字段下并保留输入', async ({ page, trade }) => {
       await apiTransfer('DEPOSIT', '100000.00', DEP)
-      await page.clock.setFixedTime(new Date(Date.now() + 2 * 86400_000))
+      await fixNow(page, NOW) // fixed today: the default expiration 2026-12-18 must be after the entered time
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 2 * 86400_000))
       await trade.open()
-      const future = nyLocal(new Date(Date.now() + 86400_000))
+      const future = nyLocal(new Date(Date.parse(NOW) + 86400_000))
       const input = TradeForm.base({ action: 'BTO', strike: '210', type: 'CALL', netAmount: '1.00', time: future })
       await trade.fill(input)
       await trade.submit.click()

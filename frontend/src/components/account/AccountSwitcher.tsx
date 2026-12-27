@@ -67,6 +67,8 @@ export function AccountSwitcher() {
     void message.success(`已切换到账户：${next.name}`)
   }
 
+  const currentName = isAllAccounts ? ALL_ACCOUNTS_CURRENT_TEXT : (account?.name ?? '—')
+
   return (
     <Dropdown
       menu={{ items, onClick, selectedKeys: accountId === null ? [] : [String(accountId)] }}
@@ -81,6 +83,8 @@ export function AccountSwitcher() {
           <span>{isAllAccounts ? '当前：' : '当前账户：'}</span>
           <strong
             data-testid="account-current"
+            // A long name is cut off (BUG-010); hovering or the dropdown shows it in full.
+            title={currentName}
             style={{
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -89,7 +93,7 @@ export function AccountSwitcher() {
               verticalAlign: 'bottom',
             }}
           >
-            {isAllAccounts ? ALL_ACCOUNTS_CURRENT_TEXT : (account?.name ?? '—')}
+            {currentName}
           </strong>
           <span aria-hidden>▾</span>
         </Space>

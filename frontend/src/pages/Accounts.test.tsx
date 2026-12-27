@@ -231,6 +231,8 @@ describe('account switcher (FEAT-033)', () => {
 
     await waitFor(() => {
       expect(byTestId('account-current')).toHaveTextContent('默认账户')
+      // BUG-010: a long name is cut off in the header, the title has it in full.
+      expect(byTestId('account-current')).toHaveAttribute('title', '默认账户')
     })
     expect(byTestId('account-switcher')).toHaveTextContent('当前账户：默认账户')
     await waitFor(() => {

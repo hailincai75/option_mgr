@@ -2,12 +2,16 @@ import type { Locator, Page } from '@playwright/test'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiTrade, TradeForm } from '../support/trade'
 import { BACKEND_URL } from '../support/backend'
+import { fixNow } from '../support/clock'
 
 /**
  * FEAT-006 已平仓 E2E. DB reset per test, ids restart at 1: scenario P trades T1–T5 = #1–#5, C1–C4 = #6–#9.
  */
 
 const BACKEND = BACKEND_URL
+
+/** Fixed today Fri 2026-11-13 10:00 NY for tests that need the 2026-12-18 contracts not to have expired. */
+const NOW = '2026-11-13T15:00:00Z'
 
 async function apiClose(body: Record<string, unknown>): Promise<number> {
   const r = await fetch(`${BACKEND}/api/option-trades/closes`, {
@@ -252,6 +256,7 @@ test.describe('FEAT-006 已平仓', () => {
   // (CLOSE_LOTS_INVALID); Y is entered in the positions dialog choosing L2 (+240.00) and X stays L1 +249.35; the L2 net
   // edit changes Y (+245.00). Totals are unchanged (+489.35, +494.35, +249.35).
   test('AC5（FEAT-051）补录 / 修改 / 删除后 X 保持所选批次 L1，已平仓页无需刷新', async ({ page }) => {
+    await fixNow(page, NOW)
     await apiTransfer('DEPOSIT', '80000.00', '2026-10-26T10:00')
     await apiTrade({ action: 'STO', strike: '200', type: 'PUT', netAmount: '349.35', time: '2026-11-03T10:30' }) // L1 #1
     await apiTrade({ action: 'STO', strike: '200', type: 'PUT', netAmount: '360.00', time: '2026-11-04T11:00' }) // L2 #2

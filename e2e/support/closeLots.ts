@@ -66,7 +66,9 @@ export async function chooseFifoLots(scope: Locator, contracts: number, prefix: 
 
 /** "time action contracts net [FIFO 默认]" of every lot row, top to bottom. */
 export async function lotLines(scope: Locator, prefix: LotPrefix = 'close-trade'): Promise<string[]> {
-  return lotRows(scope, prefix).evaluateAll(
+  const rows = lotRows(scope, prefix)
+  await expect(rows.first()).toBeVisible() // evaluateAll does not wait for the dialog to render
+  return rows.evaluateAll(
     (rs, p) =>
       rs.map((r) => {
         const t = (id: string) => r.querySelector(`[data-testid="${p}-${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
@@ -80,5 +82,7 @@ export async function lotLines(scope: Locator, prefix: LotPrefix = 'close-trade'
 
 /** data-selected of every lot row, top to bottom. */
 export async function lotSelection(scope: Locator, prefix: LotPrefix = 'close-trade'): Promise<boolean[]> {
-  return lotRows(scope, prefix).evaluateAll((rs) => rs.map((r) => r.getAttribute('data-selected') === 'true'))
+  const rows = lotRows(scope, prefix)
+  await expect(rows.first()).toBeVisible() // evaluateAll does not wait for the dialog to render
+  return rows.evaluateAll((rs) => rs.map((r) => r.getAttribute('data-selected') === 'true'))
 }

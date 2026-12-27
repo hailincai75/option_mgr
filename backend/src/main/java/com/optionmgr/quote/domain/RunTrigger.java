@@ -7,5 +7,7 @@ public enum RunTrigger {
     /** 16:20 New York on trading days; also stores the close snapshot (Q142). */
     CLOSE,
     /** "立即刷新". */
-    REFRESH
+    REFRESH,
+    /** FEAT-064 rule 7: fills missing close prices inside the window (startup, every half hour). */
+    CATCH_UP
 }

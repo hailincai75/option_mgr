@@ -173,13 +173,22 @@ public class OptionPositionService {
     /** FEAT-016: contracts with an open position in the account (net contracts != 0, expired-unprocessed included). */
     @Transactional(readOnly = true)
     public Set<ContractKey> openContracts(long accountId) {
+        return openContracts(accountId, null);
+    }
+
+    /** FEAT-064: contracts open after the records before {@code before} only; null = all records. */
+    @Transactional(readOnly = true)
+    public Set<ContractKey> openContracts(long accountId, Instant before) {
         Set<ContractKey> out = new java.util.HashSet<>();
-        replayInput(accountId).forEach((contract, lotTrades) ->
-                PositionBuilder.build(contract, lotTrades).ifPresent(p -> out.add(contract)));
+        replayInput(accountId).forEach((contract, lotTrades) -> PositionBuilder.build(contract, before == null
+                ? lotTrades : lotTrades.stream().filter(t -> t.tradedAt().isBefore(before)).toList())
+                .ifPresent(p -> out.add(contract)));
         return out;
     }
 
-    private Map<ContractKey, List<LotTrade>> replayInput(long accountId) {
+    /** Every record of the account as replay input, by contract. */
+    @Transactional(readOnly = true)
+    public Map<ContractKey, List<LotTrade>> replayInput(long accountId) {
         List<OptionTradeEntity> all = trades.findByAccountIdOrderByTradedAtAscIdAsc(accountId);
         Map<Long, List<Long>> selections = closeLots.byAccount(accountId);
         Map<Long, CashLedgerEntryEntity> entries = ledger.findBySources(accountId, OptionTradeService.TRADE_SOURCE_TYPES,

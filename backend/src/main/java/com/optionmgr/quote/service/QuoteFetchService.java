@@ -20,12 +20,8 @@ import com.optionmgr.quote.domain.UnderlyingState;
 import com.optionmgr.quote.domain.YahooChain;
 import com.optionmgr.quote.repository.MarketDataStatusEntity;
 import com.optionmgr.quote.repository.MarketDataStatusRepository;
-import com.optionmgr.quote.repository.OptionQuoteCloseEntity;
-import com.optionmgr.quote.repository.OptionQuoteCloseRepository;
 import com.optionmgr.quote.repository.OptionQuoteEntity;
 import com.optionmgr.quote.repository.OptionQuoteRepository;
-import com.optionmgr.quote.repository.UnderlyingQuoteCloseEntity;
-import com.optionmgr.quote.repository.UnderlyingQuoteCloseRepository;
 import com.optionmgr.quote.repository.UnderlyingQuoteEntity;
 import com.optionmgr.quote.repository.UnderlyingQuoteRepository;
 import com.optionmgr.trade.domain.ContractKey;
@@ -38,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +54,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * FEAT-016 rules 1, 2, 5, 6 / FEAT-052 rules 1-7: one fetch run over the tracked symbols (held in any account, index
  * symbols excluded) from the configured option source (Yahoo or CBOE, never both in one run), Finnhub for the price
  * when the source gave none. Runs are serialized; the network calls happen outside the database transaction, the
- * results are applied in one transaction. A single symbol's failure never stops the run and never clears stored data.
+ * results are applied in one transaction. FEAT-064: runs inside a trading day's window also fill its missing close
+ * prices ({@link ClosePriceRecorder}), {@link #catchUp()} fetches for that purpose. A single symbol's failure never stops the run and never clears stored data.
  */
 @Service
 public class QuoteFetchService {
@@ -80,6 +78,32 @@ public class QuoteFetchService {
     public record TickOutcome(boolean ran, RunTrigger trigger, String skipReason, List<SymbolOutcome> results) {
     }
 
+    /**
+     * FEAT-064: {@code ran = false} with OUTSIDE_WINDOW ({@code date} null) or NOTHING_MISSING; {@code results} is empty
+     * when only manual values were recorded.
+     */
+    public record CatchUpOutcome(boolean ran, LocalDate date, String skipReason, List<SymbolOutcome> results) {
+    }
+
+    /** One run: what was fetched per symbol, and the outcomes. */
+    private record Run(List<SymbolFetch> fetches, List<SymbolOutcome> outcomes) {
+    }
+
+    /**
+     * FEAT-064: positions of a day whose close price is missing and not tried yet in its window.
+     *
+     * @param prices        symbols whose price is needed (shares, deliverables of adjusted contracts)
+     * @param contracts     contracts whose quote is needed
+     * @param manualPending a missing position has a manual value that can be recorded
+     */
+    private record Missing(Set<String> prices, Set<ContractKey> contracts, boolean manualPending) {
+        Set<String> symbols() {
+            Set<String> out = new HashSet<>(prices);
+            contracts.forEach(c -> out.add(c.symbol()));
+            return out;
+        }
+    }
+
     /** FEAT-052: Yahoo session state of one run (at most one re-handshake; a failed handshake ends Yahoo requests). */
     private static final class YahooRun {
         boolean reHandshaked;
@@ -98,8 +122,7 @@ public class QuoteFetchService {
     private final HeldPositionsService held;
     private final UnderlyingQuoteRepository underlyings;
     private final OptionQuoteRepository options;
-    private final UnderlyingQuoteCloseRepository underlyingCloses;
-    private final OptionQuoteCloseRepository optionCloses;
+    private final ClosePriceRecorder closes;
     private final MarketDataStatusRepository statuses;
     private final TradingCalendarService calendar;
     private final QuoteWriteLock writeLock;
@@ -107,12 +130,14 @@ public class QuoteFetchService {
     private final Clock clock;
     private final QuoteParsers parsers = new QuoteParsers();
     private final ReentrantLock runLock = new ReentrantLock(true);
+    /** FEAT-064, guarded by {@link #runLock}: symbols / contracts the source had no quote of {@link #triedDay} for. */
+    private final Set<Object> tried = new HashSet<>();
+    private LocalDate triedDay;
 
     public QuoteFetchService(QuoteProperties props, QuoteSettings settings, YahooSession session,
                              QuoteTransport transport, HeldPositionsService held,
                              UnderlyingQuoteRepository underlyings, OptionQuoteRepository options,
-                             UnderlyingQuoteCloseRepository underlyingCloses, OptionQuoteCloseRepository optionCloses,
-                             MarketDataStatusRepository statuses, TradingCalendarService calendar,
+                             ClosePriceRecorder closes, MarketDataStatusRepository statuses, TradingCalendarService calendar,
                              QuoteWriteLock writeLock, PlatformTransactionManager txManager, Clock clock) {
         this.props = props;
         this.settings = settings;
@@ -121,8 +146,7 @@ public class QuoteFetchService {
         this.held = held;
         this.underlyings = underlyings;
         this.options = options;
-        this.underlyingCloses = underlyingCloses;
-        this.optionCloses = optionCloses;
+        this.closes = closes;
         this.statuses = statuses;
         this.calendar = calendar;
         this.writeLock = writeLock;
@@ -134,7 +158,7 @@ public class QuoteFetchService {
     public List<SymbolOutcome> run(RunTrigger trigger) {
         runLock.lock();
         try {
-            return runLocked(trigger);
+            return runLocked(trigger, clock.instant()).outcomes();
         } finally {
             runLock.unlock();
         }
@@ -154,7 +178,7 @@ public class QuoteFetchService {
                 row.recordRefresh(now);
                 statuses.save(row);
             });
-            return new RefreshOutcome(true, null, runLocked(RunTrigger.REFRESH));
+            return new RefreshOutcome(true, null, runLocked(RunTrigger.REFRESH, clock.instant()).outcomes());
         } finally {
             runLock.unlock();
         }
@@ -183,16 +207,152 @@ public class QuoteFetchService {
         return true;
     }
 
+    /**
+     * FEAT-064 rule 7: inside the window of a trading day (16:20 to the next trading day's 09:30), fetches the symbols
+     * of the positions held at that day's close whose close price is missing, and records what the source has for that
+     * day (or a manual value in force). A failed symbol is tried again by the next call; a position the source had no
+     * quote of the day for is not tried again in this window (until a restart).
+     */
+    public CatchUpOutcome catchUp() {
+        runLock.lock();
+        try {
+            Instant now = clock.instant();
+            Optional<LocalDate> window = closes.windowDay(now);
+            if (window.isEmpty()) {
+                return new CatchUpOutcome(false, null, "OUTSIDE_WINDOW", List.of());
+            }
+            LocalDate day = window.get();
+            if (!day.equals(triedDay)) {
+                tried.clear();
+                triedDay = day;
+            }
+            HeldPositionsService.Held atClose = held.atEndOf(day);
+            Missing missing = tx.execute(s -> missing(atClose, day));
+            Set<String> symbols = missing.symbols();
+            if (symbols.isEmpty() && !missing.manualPending()) {
+                return new CatchUpOutcome(false, day, "NOTHING_MISSING", List.of());
+            }
+            if (symbols.isEmpty()) {
+                inWriteTransaction(() -> fillManual(closes.day(day), atClose, now, underlyingRows(), optionRows()));
+                return new CatchUpOutcome(true, day, null, List.of());
+            }
+            // the symbols' current contracts too, so their latest quotes are updated as by any other run
+            Set<ContractKey> contracts = new HashSet<>(missing.contracts());
+            held.current().tracked(MarketTime.toLocal(now).toLocalDate(), props::isIndex).contracts().stream()
+                    .filter(c -> symbols.contains(c.symbol())).forEach(contracts::add);
+            Run run = runLocked(RunTrigger.CATCH_UP, now, new HeldPositionsService.Tracked(symbols, contracts));
+            Map<String, SymbolFetch> bySymbol = run.fetches().stream()
+                    .collect(Collectors.toMap(SymbolFetch::symbol, Function.identity()));
+            Missing still = tx.execute(s -> missing(atClose, day));
+            still.prices().stream().filter(p -> bySymbol.containsKey(p) && bySymbol.get(p).priceOk())
+                    .forEach(tried::add);
+            still.contracts().stream().filter(c -> bySymbol.containsKey(c.symbol())
+                    && bySymbol.get(c.symbol()).chainOk()).forEach(tried::add);
+            return new CatchUpOutcome(true, day, null, run.outcomes());
+        } finally {
+            runLock.unlock();
+        }
+    }
+
+    /** Test support: forgets which positions the catch-up already tried (as a restart does). */
+    public void resetCatchUp() {
+        runLock.lock();
+        try {
+            tried.clear();
+            triedDay = null;
+        } finally {
+            runLock.unlock();
+        }
+    }
+
+    private Missing missing(HeldPositionsService.Held atClose, LocalDate day) {
+        ClosePriceRecorder.Day records = closes.day(day);
+        HeldPositionsService.Tracked fetchable = atClose.tracked(day, props::isIndex);
+        Set<String> prices = new HashSet<>(atClose.stockSymbols());
+        atClose.adjustedDeliverables().forEach((contract, deliverable) -> {
+            if (!contract.expirationDate().isBefore(day) && records.missing(contract)) {
+                prices.add(deliverable);
+            }
+        });
+        prices.removeIf(s -> props.isIndex(s) || !records.missing(s) || tried.contains(s));
+        Set<ContractKey> contracts = fetchable.contracts().stream()
+                .filter(c -> records.missing(c) && !tried.contains(c)).collect(Collectors.toSet());
+        Map<String, UnderlyingQuoteEntity> uRows = underlyingRows();
+        Map<ContractKey, OptionQuoteEntity> oRows = optionRows();
+        boolean manual = atClose.symbols().stream().anyMatch(s -> records.missing(s) && uRows.containsKey(s)
+                && uRows.get(s).toDomain().manual())
+                || atClose.contracts().stream().anyMatch(c -> !c.expirationDate().isBefore(day)
+                && records.missing(c) && oRows.containsKey(c) && oRows.get(c).toDomain().manual());
+        return new Missing(prices, contracts, manual);
+    }
+
+    /** FEAT-064: manual values in force of the positions of the day, where the day's price is missing. */
+    private static void fillManual(ClosePriceRecorder.Day records, HeldPositionsService.Held atClose, Instant at,
+                                   Map<String, UnderlyingQuoteEntity> uRows, Map<ContractKey, OptionQuoteEntity> oRows) {
+        for (String s : atClose.symbols()) {
+            records.fillManual(state(uRows.get(s)), at);
+        }
+        for (ContractKey c : notExpired(atClose, records.date())) {
+            records.fillManual(state(oRows.get(c)), at);
+        }
+    }
+
+    /** FEAT-064: at 16:20 the manual values still in force after the run belong to the day's close records. */
+    private static void closeManual(ClosePriceRecorder.Day records, HeldPositionsService.Held atClose, Instant at,
+                                    Map<String, UnderlyingQuoteEntity> uRows,
+                                    Map<ContractKey, OptionQuoteEntity> oRows) {
+        for (String s : atClose.symbols()) {
+            records.closeManual(s, state(uRows.get(s)), at);
+        }
+        for (ContractKey c : notExpired(atClose, records.date())) {
+            records.closeManual(c, state(oRows.get(c)), at);
+        }
+    }
+
+    private static List<ContractKey> notExpired(HeldPositionsService.Held held, LocalDate day) {
+        return held.contracts().stream().filter(c -> !c.expirationDate().isBefore(day)).toList();
+    }
+
+    private static UnderlyingState state(UnderlyingQuoteEntity e) {
+        return e == null ? null : e.toDomain();
+    }
+
+    private static OptionState state(OptionQuoteEntity e) {
+        return e == null ? null : e.toDomain();
+    }
+
+    private Map<String, UnderlyingQuoteEntity> underlyingRows() {
+        return underlyings.findAll().stream()
+                .collect(Collectors.toMap(UnderlyingQuoteEntity::getSymbol, Function.identity()));
+    }
+
+    private Map<ContractKey, OptionQuoteEntity> optionRows() {
+        Map<ContractKey, OptionQuoteEntity> out = new HashMap<>();
+        options.findAll().forEach(e -> out.put(e.contract(), e));
+        return out;
+    }
+
+    private void inWriteTransaction(Runnable work) {
+        writeLock.lock();
+        try {
+            tx.executeWithoutResult(st -> work.run());
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     private MarketDataStatusEntity statusRow() {
         return statuses.findById((short) 1).orElseThrow(() -> new IllegalStateException("market_data_status row missing"));
     }
 
-    private List<SymbolOutcome> runLocked(RunTrigger trigger) {
-        Instant runAt = clock.instant();
+    private Run runLocked(RunTrigger trigger, Instant runAt) {
+        return runLocked(trigger, runAt, held.current()
+                .tracked(MarketTime.toLocal(runAt).toLocalDate(), props::isIndex));
+    }
+
+    private Run runLocked(RunTrigger trigger, Instant runAt, HeldPositionsService.Tracked h) {
         QuoteSettings.Values s = settings.current();
         BigDecimal rate = s.riskFreeRatePercent().movePointLeft(2);
-        HeldPositionsService.Tracked h = held.current()
-                .tracked(MarketTime.toLocal(runAt).toLocalDate(), props::isIndex);
         List<String> symbols = h.symbols().stream().sorted().toList();
         List<SymbolFetch> fetches = new ArrayList<>();
         YahooRun yahooRun = new YahooRun();
@@ -206,12 +366,7 @@ public class QuoteFetchService {
             }
         }
         List<SymbolOutcome> outcomes = new ArrayList<>();
-        writeLock.lock();
-        try {
-            tx.executeWithoutResult(st -> outcomes.addAll(apply(trigger, runAt, h, fetches, rate)));
-        } finally {
-            writeLock.unlock();
-        }
+        inWriteTransaction(() -> outcomes.addAll(apply(trigger, runAt, h, fetches, rate)));
         long ok = outcomes.stream().filter(o -> o.result() == SymbolResult.SUCCESS).count();
         if (ok == outcomes.size()) {
             log.info("Quotes {} run ({}): {} symbols updated", trigger, s.optionSource(), ok);
@@ -221,7 +376,7 @@ public class QuoteFetchService {
                             .filter(o -> o.result() != SymbolResult.SUCCESS)
                             .map(o -> o.symbol() + " " + o.failureDetail()).collect(Collectors.joining(", ")));
         }
-        return outcomes;
+        return new Run(fetches, outcomes);
     }
 
     /** Network part for one symbol: CBOE, then Finnhub when there is no CBOE price. Never throws. */
@@ -389,17 +544,12 @@ public class QuoteFetchService {
 
     private List<SymbolOutcome> apply(RunTrigger trigger, Instant runAt, HeldPositionsService.Tracked h,
                                       List<SymbolFetch> fetches, BigDecimal rate) {
-        Map<String, UnderlyingQuoteEntity> uRows = underlyings.findAll().stream()
-                .collect(Collectors.toMap(UnderlyingQuoteEntity::getSymbol, Function.identity()));
-        Map<ContractKey, OptionQuoteEntity> oRows = new HashMap<>();
-        options.findAll().forEach(e -> oRows.put(e.contract(), e));
-        LocalDate today = MarketTime.toLocal(runAt).toLocalDate();
-        Map<String, UnderlyingQuoteCloseEntity> uClose = new HashMap<>();
-        Map<ContractKey, OptionQuoteCloseEntity> oClose = new HashMap<>();
-        if (trigger == RunTrigger.CLOSE) {
-            underlyingCloses.findBySnapshotDate(today).forEach(e -> uClose.put(e.getSymbol(), e));
-            optionCloses.findBySnapshotDate(today).forEach(e -> oClose.put(e.contract(), e));
-        }
+        Map<String, UnderlyingQuoteEntity> uRows = underlyingRows();
+        Map<ContractKey, OptionQuoteEntity> oRows = optionRows();
+        // Q142: the 16:20 run records its day; FEAT-064: any other run inside a day's window fills what is missing
+        boolean closeRun = trigger == RunTrigger.CLOSE;
+        ClosePriceRecorder.Day close = (closeRun ? Optional.of(MarketTime.toLocal(runAt).toLocalDate())
+                : closes.windowDay(runAt)).map(closes::day).orElse(null);
         List<SymbolOutcome> outcomes = new ArrayList<>();
         boolean anyChain = false;
         for (SymbolFetch f : fetches) {
@@ -427,11 +577,12 @@ public class QuoteFetchService {
                     row.update(after);
                     options.save(row);
                     // Q142 / FEAT-052: the stored values (kept ones included) of contracts in the chain
-                    if (trigger == RunTrigger.CLOSE && m.match().found() && after.quoted()) {
-                        OptionQuoteCloseEntity c = oClose.computeIfAbsent(m.contract(),
-                                k -> new OptionQuoteCloseEntity(today, after));
-                        c.update(after, runAt);
-                        optionCloses.save(c);
+                    if (close != null && m.match().found() && after.quoted()) {
+                        if (closeRun) {
+                            close.close(after, runAt);
+                        } else {
+                            close.fill(after, runAt);
+                        }
                     }
                 }
             }
@@ -440,14 +591,23 @@ public class QuoteFetchService {
             UnderlyingState after = QuoteMerge.underlying(u.toDomain(), f, detail, runAt);
             u.update(after);
             underlyings.save(u);
-            if (trigger == RunTrigger.CLOSE && f.priceOk()) {
-                UnderlyingQuoteCloseEntity c = uClose.computeIfAbsent(f.symbol(),
-                        s -> new UnderlyingQuoteCloseEntity(today, s));
-                c.update(after, runAt);
-                underlyingCloses.save(c);
+            if (close != null && f.priceOk()) {
+                if (closeRun) {
+                    close.close(after, runAt);
+                } else {
+                    close.fill(after, runAt);
+                }
             }
             outcomes.add(new SymbolOutcome(f.symbol(), f.result(), f.optionSource(), f.yahooResult(), f.cboeResult(),
                     f.finnhubResult(), f.priceSource(), detail));
+        }
+        if (close != null) {
+            HeldPositionsService.Held atClose = held.atEndOf(close.date());
+            if (closeRun) {
+                closeManual(close, atClose, runAt, uRows, oRows);
+            } else {
+                fillManual(close, atClose, runAt, uRows, oRows);
+            }
         }
         MarketDataStatusEntity status = statusRow();
         status.recordRun(runAt, fetches.isEmpty() || anyChain);

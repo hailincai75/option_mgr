@@ -9,6 +9,10 @@ import { fixNow } from '../support/clock'
  */
 
 const today = () => nyLocal(new Date()).slice(0, 10)
+
+/** Fixed today Fri 2026-11-13 10:00 NY for tests that need the 2026-12-18 contracts not to have expired. */
+const NOW = '2026-11-13T15:00:00Z'
+const TODAY = NOW.slice(0, 10)
 const days = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
@@ -96,12 +100,13 @@ class Positions {
 
 test.describe('FEAT-003 期权持仓', () => {
   test('AC1+AC5 基准数据：截至今天（美东）、共 5 个持仓、冻结合计 44,500.00 = 资金页；顺序与各列；DTE = 到期日 − 今天', async ({ page }) => {
+    await fixNow(page, NOW)
     await seedBaseline()
     await page.goto('/')
     await page.getByTestId('nav-positions').click()
     await expect(page).toHaveURL(/\/positions$/)
     const pos = new Positions(page)
-    const d = today()
+    const d = TODAY
     await expect(pos.asOf).toHaveText(`截至 ${d}（美东）`)
     await expect(pos.count).toHaveText('共 5 个持仓')
     await expect(pos.frozenTotal).toHaveText('冻结现金合计 44,500.00')
@@ -212,6 +217,7 @@ test.describe('FEAT-003 期权持仓', () => {
   })
 
   test('AC7 录入后自动刷新：AAPL 200 P 变 3 张 +1,049.35 平均 +349.78 冻结 60,000.00；NVDA 出现在 F 后 XYZ 前', async ({ page }) => {
+    await fixNow(page, NOW)
     await seedBaseline()
     const pos = new Positions(page)
     await pos.open()
@@ -235,7 +241,7 @@ test.describe('FEAT-003 期权持仓', () => {
     expect(await pos.order()).toEqual([
       'AAPL 2026-12-18 200 P', 'AAPL 2026-12-18 210 C', 'F 2026-12-18 12.5 P', 'NVDA 2026-12-18 150 C', 'XYZ 2026-12-18 200 P', 'MSFT 2027-01-15 450 C',
     ])
-    expect((await pos.cells())[3]).toMatchObject({ dte: String(days(today(), '2026-12-18')), frozen: '—' })
+    expect((await pos.cells())[3]).toMatchObject({ dte: String(days(TODAY, '2026-12-18')), frozen: '—' })
   })
 
   test('AC8 点击合约跳到交易列表：筛选 AAPL / 2026-12-18 / 200 / Put，显示 T4、T1', async ({ page }) => {

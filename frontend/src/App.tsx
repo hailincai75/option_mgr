@@ -1,4 +1,4 @@
-import { Alert, Button, Layout, Menu, Spin, Typography } from 'antd'
+import { Alert, Button, ConfigProvider, Layout, Menu, Spin, Typography } from 'antd'
 import { lazy, Suspense } from 'react'
 import { Link, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAccount } from './account/AccountContext'
@@ -25,6 +25,14 @@ import { UnderlyingGroupsPage } from './pages/UnderlyingGroupsPage'
 const StatisticsPage = lazy(() =>
   import('./pages/StatisticsPage').then((module) => ({ default: module.StatisticsPage })),
 )
+
+// FEAT-064: lazy for the same reason (chart library).
+const PerformancePage = lazy(() =>
+  import('./pages/PerformancePage').then((module) => ({ default: module.PerformancePage })),
+)
+
+/** BUG-010: tighter than antd's 16 px, so every item fits beside a long account name at 1280 px. */
+const NAV_THEME = { components: { Menu: { itemPaddingInline: 10 } } }
 
 const NAV_ITEMS = [
   {
@@ -85,6 +93,15 @@ const NAV_ITEMS = [
       </Link>
     ),
   },
+  // FEAT-064 (Q348): 账户表现, after 统计.
+  {
+    key: '/performance',
+    label: (
+      <Link to="/performance" data-testid="nav-performance">
+        账户表现
+      </Link>
+    ),
+  },
   {
     key: '/trades/new',
     label: (
@@ -129,19 +146,21 @@ function AppLayout({ status }: { status: AccountsStatus }) {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 32 }}>
+      <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 16, paddingInline: 24 }}>
         <Link to="/" data-testid="nav-home">
           <Typography.Title level={4} style={{ color: '#fff', margin: 0, whiteSpace: 'nowrap' }}>
             Option Manager
           </Typography.Title>
         </Link>
-        <Menu
-          theme="dark"
-          mode="horizontal"
-          items={navItems}
-          selectedKeys={selected}
-          style={{ flex: 1, minWidth: 0 }}
-        />
+        <ConfigProvider theme={NAV_THEME}>
+          <Menu
+            theme="dark"
+            mode="horizontal"
+            items={navItems}
+            selectedKeys={selected}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+        </ConfigProvider>
         <AccountSwitcher />
       </Layout.Header>
       <Layout.Content style={{ padding: 24 }}>
@@ -226,6 +245,20 @@ export function App() {
                   }
                 >
                   <StatisticsPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="performance"
+              element={
+                <Suspense
+                  fallback={
+                    <div data-testid="performance-page-loading" style={{ textAlign: 'center', padding: 48 }}>
+                      <Spin />
+                    </div>
+                  }
+                >
+                  <PerformancePage />
                 </Suspense>
               }
             />

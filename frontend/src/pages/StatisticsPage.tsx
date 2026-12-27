@@ -1,13 +1,14 @@
-import { Alert, Button, Card, Col, Form, Input, Radio, Row, Space, Typography } from 'antd'
+import { Alert, Card, Col, Form, Radio, Row, Space, Typography } from 'antd'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAccount } from '../account/AccountContext'
 import { useAccountQuery } from '../account/useAccountQuery'
-import { ApiError } from '../api/client'
 import { getExpirationWeeks, getStatistics, statisticsQueryKeys } from '../api/statistics'
 import type { StatisticsRange } from '../api/types'
 import { AllAccountsPlaceholder } from '../components/account/AllAccountsPlaceholder'
 import { ChartCard } from '../components/statistics/ChartCard'
+import { CustomRangeForm, FieldError } from '../components/statistics/CustomRangeForm'
+import { rangeFieldErrors } from '../components/statistics/rangeFieldErrors'
 import {
   BySymbolChart,
   EndingsChart,
@@ -25,7 +26,6 @@ import {
   STATISTICS_TITLE,
 } from '../components/statistics/statisticsLabels'
 import {
-  isStatisticsField,
   parseStatisticsSearch,
   STATISTICS_RANGES,
   toStatisticsParams,
@@ -37,66 +37,6 @@ import { EMPTY_VALUE } from '../utils/format'
 
 const CHARTS_ERROR_TITLE = '无法加载统计'
 const WEEKS_ERROR_TITLE = '无法加载当前持仓到期分布'
-
-/** `VALIDATION_ERROR` / `BAD_REQUEST` details of the statistics request, by field. */
-function serverFieldErrors(error: Error | null): StatisticsFieldErrors {
-  const errors: StatisticsFieldErrors = {}
-  if (!(error instanceof ApiError)) return errors
-  if (error.code !== 'VALIDATION_ERROR' && error.code !== 'BAD_REQUEST') return errors
-  for (const detail of error.details) {
-    if (isStatisticsField(detail.field) && errors[detail.field] === undefined) {
-      errors[detail.field] = detail.message
-    }
-  }
-  return errors
-}
-
-function FieldError({ testId, text }: { testId: string; text: string }) {
-  return <span data-testid={testId}>{text}</span>
-}
-
-interface CustomRangeFormProps {
-  initialValues: { startDate: string; endDate: string }
-  errors: StatisticsFieldErrors
-  onApply: (dates: { startDate: string; endDate: string }) => void
-}
-
-/** 自定义: two New York dates (inclusive) and 查询; the URL changes only on 查询. */
-function CustomRangeForm({ initialValues, errors, onApply }: CustomRangeFormProps) {
-  const itemProps = (field: 'startDate' | 'endDate') => {
-    const error = errors[field]
-    return error === undefined
-      ? { name: field }
-      : {
-          name: field,
-          validateStatus: 'error' as const,
-          help: <FieldError testId={`stats-${field === 'startDate' ? 'start' : 'end'}-date-error`} text={error} />,
-        }
-  }
-  return (
-    <Form<{ startDate: string; endDate: string }>
-      layout="inline"
-      initialValues={initialValues}
-      onFinish={(values) => {
-        onApply({ startDate: values.startDate, endDate: values.endDate })
-      }}
-      data-testid="stats-custom-form"
-      style={{ rowGap: 8 }}
-    >
-      <Form.Item label="开始日期（美东）" {...itemProps('startDate')}>
-        <Input type="date" data-testid="stats-start-date" />
-      </Form.Item>
-      <Form.Item label="结束日期（美东）" {...itemProps('endDate')}>
-        <Input type="date" data-testid="stats-end-date" />
-      </Form.Item>
-      <Form.Item>
-        <Button type="primary" htmlType="submit" data-testid="stats-custom-submit">
-          查询
-        </Button>
-      </Form.Item>
-    </Form>
-  )
-}
 
 /**
  * 统计 page (FEAT-031): charts A–E for the range in the URL (`range`, `startDate`, `endDate`, the
@@ -138,7 +78,7 @@ function StatisticsContent() {
     queryFn: ({ signal }) => getExpirationWeeks(signal),
   })
 
-  const fieldErrors: StatisticsFieldErrors = { ...serverFieldErrors(charts.error), ...clientErrors }
+  const fieldErrors: StatisticsFieldErrors = { ...rangeFieldErrors(charts.error), ...clientErrors }
   const hasFieldErrors = Object.keys(fieldErrors).length > 0
   const showCustom = customOpen || search.range === 'CUSTOM'
   const selected: StatisticsRange | null = showCustom ? 'CUSTOM' : search.range
@@ -201,6 +141,7 @@ function StatisticsContent() {
           {showCustom && (
             <CustomRangeForm
               key={JSON.stringify(customInitial)}
+              testIdPrefix="stats"
               initialValues={customInitial}
               errors={fieldErrors}
               onApply={(dates) => {

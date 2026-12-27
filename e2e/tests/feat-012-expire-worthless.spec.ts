@@ -382,6 +382,7 @@ test.describe('FEAT-012 到期作废', () => {
     // otherwise the form re-syncs from the URL after the next clicks and undoes them.
     await expect.poll(() => new URL(page.url()).searchParams.getAll('action').join(',')).toBe('EXP')
     await expect(ui.id('closed-count')).toHaveText('共 4 笔平仓')
+    await expect(page.getByText('当前筛选结果的全部记录')).toBeVisible()
     await expect(ui.id('closed-pnl-total')).toHaveText('+266.69')
     await ui.id('closed-filter-action-exp').uncheck()
     await ui.id('closed-filter-action-btc').check()

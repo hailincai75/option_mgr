@@ -56,7 +56,9 @@ public class StockPositionService {
         return rows;
     }
 
-    private Map<String, List<com.optionmgr.stock.domain.StockRecord>> bySymbol(long accountId) {
+    /** Every replayed record of the account (stored lot selections; no FRACTION_CASH), by symbol. */
+    @Transactional(readOnly = true)
+    public Map<String, List<com.optionmgr.stock.domain.StockRecord>> bySymbol(long accountId) {
         Map<String, List<com.optionmgr.stock.domain.StockRecord>> bySymbol = new LinkedHashMap<>();
         List<StockTradeEntity> all = trades.findByAccountIdOrderByTradedAtAscIdAsc(accountId);
         Map<Long, String> symbols = new java.util.HashMap<>();
@@ -70,16 +72,16 @@ public class StockPositionService {
     /** Symbols with shares &gt; 0, by symbol. */
     @Transactional(readOnly = true)
     public List<StockPosition> currentPositions(long accountId) {
-        Map<String, List<com.optionmgr.stock.domain.StockRecord>> bySymbol = new LinkedHashMap<>();
-        List<StockTradeEntity> all = trades.findByAccountIdOrderByTradedAtAscIdAsc(accountId);
-        Map<Long, String> symbols = new java.util.HashMap<>();
-        all.forEach(t -> symbols.put(t.getId(), t.getSymbol()));
-        for (com.optionmgr.stock.domain.StockRecord r : sellLots.records(all)) { // FEAT-054: stored lots
-            bySymbol.computeIfAbsent(symbols.get(r.id()), s -> new ArrayList<>()).add(r);
-        }
+        return positionsBefore(accountId, null);
+    }
+
+    /** FEAT-064: the positions after the records before {@code before} only; null = all records. */
+    @Transactional(readOnly = true)
+    public List<StockPosition> positionsBefore(long accountId, java.time.Instant before) {
         List<StockPosition> positions = new ArrayList<>();
-        bySymbol.forEach((symbol, records) -> {
-            StockReplay.History history = StockReplay.replay(records);
+        bySymbol(accountId).forEach((symbol, records) -> {
+            StockReplay.History history = StockReplay.replay(before == null ? records
+                    : records.stream().filter(r -> r.tradedAt().isBefore(before)).toList());
             if (!history.openLots().isEmpty()) {
                 positions.add(new StockPosition(symbol, history.openLots()));
             }

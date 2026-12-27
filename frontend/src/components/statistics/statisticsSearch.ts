@@ -29,6 +29,8 @@ export type StatisticsField = 'range' | 'startDate' | 'endDate'
 
 export type StatisticsFieldErrors = Partial<Record<StatisticsField, string>>
 
+export type CustomDateErrors = Partial<Record<'startDate' | 'endDate', string>>
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 /** Same texts as the backend (contract FEAT-031, FEAT-008). */
@@ -75,26 +77,27 @@ export function toStatisticsSearch(
   return search
 }
 
+/** Checks of a custom range's two dates (also used by the 账户表现 page, FEAT-064). */
+export function validateCustomDates(dates: { startDate: string; endDate: string }): CustomDateErrors {
+  const errors: CustomDateErrors = {}
+  if (dates.startDate === '') errors.startDate = STATISTICS_MESSAGES.startRequired
+  else if (!DATE_PATTERN.test(dates.startDate)) errors.startDate = STATISTICS_MESSAGES.badDate
+  if (dates.endDate === '') errors.endDate = STATISTICS_MESSAGES.endRequired
+  else if (!DATE_PATTERN.test(dates.endDate)) errors.endDate = STATISTICS_MESSAGES.badDate
+  if (Object.keys(errors).length === 0 && dates.startDate > dates.endDate) {
+    errors.endDate = STATISTICS_MESSAGES.reversed
+  }
+  return errors
+}
+
 /**
  * Client-side checks before any request (the backend checks again): a known range; with `CUSTOM`
  * both dates present, well-formed and not reversed (reported on `endDate`, as the backend does).
  * Dates in the URL of a preset range are ignored (not sent).
  */
 export function validateStatisticsSearch(search: StatisticsSearch): StatisticsFieldErrors {
-  const errors: StatisticsFieldErrors = {}
-  if (search.range === null) {
-    errors.range = STATISTICS_MESSAGES.badRange
-    return errors
-  }
-  if (search.range !== 'CUSTOM') return errors
-  if (search.startDate === '') errors.startDate = STATISTICS_MESSAGES.startRequired
-  else if (!DATE_PATTERN.test(search.startDate)) errors.startDate = STATISTICS_MESSAGES.badDate
-  if (search.endDate === '') errors.endDate = STATISTICS_MESSAGES.endRequired
-  else if (!DATE_PATTERN.test(search.endDate)) errors.endDate = STATISTICS_MESSAGES.badDate
-  if (Object.keys(errors).length === 0 && search.startDate > search.endDate) {
-    errors.endDate = STATISTICS_MESSAGES.reversed
-  }
-  return errors
+  if (search.range === null) return { range: STATISTICS_MESSAGES.badRange }
+  return search.range === 'CUSTOM' ? validateCustomDates(search) : {}
 }
 
 /** API parameters of a valid search (call only when `validateStatisticsSearch` is empty). */

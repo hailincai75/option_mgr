@@ -225,8 +225,10 @@ class Feat061PremiumMigrationSystemTest {
         List<String> generated = rows(url, GENERATED_SQL);
         assertThat(generated).as("saved by the new version").hasSize(4);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V24 is the latest migration (adapt this test if a later one is added)").containsExactly("24");
+                .as("V25 is the latest migration (adapt this test if a later one is added)").containsExactly("25");
 
+        // FEAT-064's V25 first (manual value columns of the close tables; no quote in this test)
+        exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));
         // back to "saved by the old version": old-rule amounts, V24 not yet applied
         exec(url,
                 "UPDATE stock_trade SET amount = 3850.00 WHERE type = 'ASSIGN_BUY'",
@@ -274,7 +276,7 @@ class Feat061PremiumMigrationSystemTest {
         assertThat(rows(url, "SELECT * FROM audit_record ORDER BY id")).as("no audit written (Q331)").isEqualTo(auditRows);
         assertThat(backups("feat061db")).as("Q60 backup before V24").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .containsExactly("24");
+                .containsExactly("25");
     }
 
     @Test
@@ -287,6 +289,7 @@ class Feat061PremiumMigrationSystemTest {
             postJson(m, "/api/option-trades", open("STO", "ZEXA", "2026-11-20", "42", "CALL", "80.00", "2026-10-20T10:00"), 1);
             postJson(m, "/api/option-trades/assignments", assign("ZEXA", "2026-11-20", "42", "CALL", "2026-11-20"), 1);
         }
+        exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));
         // a fee as large as the sale amount (impossible through the API) and V24 not yet applied
         exec(url,
                 "UPDATE option_trade SET assignment_fee = 4200.00 WHERE action = 'ASG'",

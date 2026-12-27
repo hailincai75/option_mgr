@@ -128,7 +128,9 @@ class Ui {
 
   /** "time action contracts net" of the confirmation's covered lots. */
   async confirmationLots(): Promise<string[]> {
-    return this.m('close-trade-confirmation-covered-lots').getByTestId('covered-lot-row').evaluateAll((rs) =>
+    const rows = this.m('close-trade-confirmation-covered-lots').getByTestId('covered-lot-row')
+    await expect(rows.first()).toBeVisible() // evaluateAll does not wait for the confirmation to render
+    return rows.evaluateAll((rs) =>
       rs.map((r) =>
         ['covered-lot-time', 'covered-lot-action', 'covered-lot-contracts', 'covered-lot-net-amount']
           .map((id) => r.querySelector(`[data-testid="${id}"]`)?.textContent?.trim() ?? '')

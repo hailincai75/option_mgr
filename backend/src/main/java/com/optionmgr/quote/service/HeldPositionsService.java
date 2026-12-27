@@ -2,10 +2,12 @@ package com.optionmgr.quote.service;
 
 import com.optionmgr.account.repository.AccountEntity;
 import com.optionmgr.account.repository.AccountRepository;
+import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.stock.domain.StockPosition;
 import com.optionmgr.stock.service.StockPositionService;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.service.OptionPositionService;
+import java.time.Instant;
 import java.time.LocalDate;
 import com.optionmgr.trade.domain.AdjustedContract;
 import com.optionmgr.trade.service.AdjustedContractService;
@@ -77,12 +79,23 @@ public class HeldPositionsService {
 
     @Transactional(readOnly = true)
     public Held current() {
+        return held(null);
+    }
+
+    /** FEAT-064: what was held in any account at the end of the New York day (replay of the records up to it). */
+    @Transactional(readOnly = true)
+    public Held atEndOf(LocalDate day) {
+        return held(MarketTime.toInstant(day.plusDays(1).atStartOfDay()));
+    }
+
+    /** @param before only records before this instant; null = all */
+    private Held held(Instant before) {
         Set<String> symbols = new HashSet<>();
         Set<ContractKey> contracts = new HashSet<>();
         Set<String> stockSymbols = new HashSet<>();
         Map<ContractKey, String> deliverables = new HashMap<>();
         for (AccountEntity a : accounts.findAllByOrderByIdAsc()) {
-            Set<ContractKey> open = options.openContracts(a.getId());
+            Set<ContractKey> open = options.openContracts(a.getId(), before);
             Map<ContractKey, AdjustedContract> adjustedHere = adjusted.byAccount(a.getId());
             contracts.addAll(open);
             for (ContractKey c : open) {
@@ -95,7 +108,7 @@ public class HeldPositionsService {
                     deliverables.put(c, adj.deliverableSymbol());
                 }
             }
-            for (StockPosition p : stocks.currentPositions(a.getId())) {
+            for (StockPosition p : stocks.positionsBefore(a.getId(), before)) {
                 symbols.add(p.symbol());
                 stockSymbols.add(p.symbol());
             }

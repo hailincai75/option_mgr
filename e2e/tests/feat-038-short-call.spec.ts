@@ -1,15 +1,18 @@
 import type { Page } from '@playwright/test'
-import { apiTransfer, CashPage, expect, MINUS, nyLocal, test } from '../support/fixtures'
+import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiTrade, apiTransferInShares, TradeForm } from '../support/trade'
+import { fixNow } from '../support/clock'
 
 /**
- * FEAT-038 允许 STO call、不冻结现金 E2E (real clock). Scenario IXQZ is entered through the 录入交易 page.
+ * FEAT-038 允许 STO call、不冻结现金 E2E. Scenario IXQZ is entered through the 录入交易 page.
  * DB reset per test: trade ids #1 #2 #3 #4a #4b = 1–5.
  * FEAT-039 (Q77): STO calls need shares, so each test first records a stock 转入 (no cash effect) of enough shares;
  * the 冻结现金 cell of a short call shows "已覆盖 N 股" instead of the old "未冻结" (Q62), the entry hint is the new Q61 text.
  */
 
-const today = () => nyLocal(new Date()).slice(0, 10)
+/** Fixed today Fri 2026-11-13 10:00 NY for tests that need the 2026-12-18 contracts to be open (平仓 button, DTE). */
+const NOW = '2026-11-13T15:00:00Z'
+const TODAY = NOW.slice(0, 10)
 const days = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
@@ -61,6 +64,7 @@ test.describe('FEAT-038 卖出 call 不冻结', () => {
   })
 
   test('AC2 场景 IXQZ 全部经页面录入：15,000/0/15,000；持仓 2 个、已覆盖标签（FEAT-039）、批次；已平仓 −20.67（红）；交易列表、汇总、首页', async ({ page, trade }) => {
+    await fixNow(page, NOW)
     await apiTransfer('DEPOSIT', '10944.65', '2026-11-09T09:00')
     await apiTransferInShares('IXQZ', 300, '2026-11-09') // FEAT-039: at most 3 calls open at once (#4a before #4b)
     await trade.open()
@@ -82,7 +86,7 @@ test.describe('FEAT-038 卖出 call 不冻结', () => {
     await expect
       .poll(() => page.getByTestId('position-row').evaluateAll((rs) => rs.map((r) => r.getAttribute('data-contract'))))
       .toEqual(['IXQZ 2026-12-18 9 C', 'IXQZ 2026-12-18 10 C'])
-    const dte = String(days(today(), '2026-12-18'))
+    const dte = String(days(TODAY, '2026-12-18'))
     const nine = posRow(page, 'IXQZ 2026-12-18 9 C')
     await expect(nine.getByTestId('position-cell-direction')).toHaveText('空头')
     await expect(nine.getByTestId('position-cell-contracts')).toHaveText('2')
@@ -152,12 +156,13 @@ test.describe('FEAT-038 卖出 call 不冻结', () => {
     await cash.expectSummary('11,000.00', '0.00', '11,000.00')
     await expect(page.getByTestId('dashboard-realized-total')).toHaveText(`${MINUS}20.67`)
     await expect(page.getByTestId('dashboard-realized-count')).toHaveText('1')
-    if (today().startsWith('2026-11')) await expect(page.getByTestId('dashboard-month-total')).toHaveText(`${MINUS}20.67`)
+    await expect(page.getByTestId('dashboard-month-total')).toHaveText(`${MINUS}20.67`)
     await expect(page.getByTestId('dashboard-position-count')).toHaveText('2')
     await expect(page.getByTestId('dashboard-frozen-total')).toHaveText('0.00')
   })
 
   test('AC4+AC5 零现金卖 call：25.00；持仓页平仓 BTC 30.00 被拒（无"释放冻结"）、输入保留；20.00 成功 +5.00，5/0/5，持仓清空', async ({ page, trade }) => {
+    await fixNow(page, NOW)
     await apiTransferInShares('XYZ', 100, '2026-11-10') // FEAT-039: shares, but still zero cash
     await trade.open()
     await new CashPage(page).expectSummary('0.00', '0.00', '0.00')

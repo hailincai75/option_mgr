@@ -11,6 +11,7 @@ import com.optionmgr.quote.repository.UnderlyingQuoteRepository;
 import com.optionmgr.trade.domain.ContractKey;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,7 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * FEAT-016 rule 8 / Q140: manual underlying price and contract mark, one for all accounts. Setting requires a
  * current position (any account); clearing is idempotent. The next successful automatic value replaces them
- * ({@link com.optionmgr.quote.domain.QuoteMerge}).
+ * ({@link com.optionmgr.quote.domain.QuoteMerge}). FEAT-064: inside a trading day's window the value is also written
+ * into that day's close record (fills a missing price, corrects a manual one, Q349); clearing never changes it.
  */
 @Service
 public class QuoteOverrideService {
@@ -29,17 +31,20 @@ public class QuoteOverrideService {
     private final HeldPositionsService held;
     private final QuoteQueryService queries;
     private final QuoteWriteLock writeLock;
+    private final ClosePriceRecorder closes;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public QuoteOverrideService(UnderlyingQuoteRepository underlyings, OptionQuoteRepository options,
                                 HeldPositionsService held, QuoteQueryService queries, QuoteWriteLock writeLock,
+                                ClosePriceRecorder closes,
                                 PlatformTransactionManager txManager, Clock clock) {
         this.underlyings = underlyings;
         this.options = options;
         this.held = held;
         this.queries = queries;
         this.writeLock = writeLock;
+        this.closes = closes;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
     }
@@ -50,8 +55,10 @@ public class QuoteOverrideService {
         }
         locked(() -> {
             UnderlyingQuoteEntity row = underlyings.findById(symbol).orElseGet(() -> new UnderlyingQuoteEntity(symbol));
-            row.update(row.toDomain().withManual(price, clock.instant()));
+            Instant now = clock.instant();
+            row.update(row.toDomain().withManual(price, now));
             underlyings.save(row);
+            closes.windowDay(now).ifPresent(d -> closes.day(d).userManual(row.toDomain(), now));
         });
         return queries.book().underlying(symbol);
     }
@@ -73,8 +80,10 @@ public class QuoteOverrideService {
         }
         locked(() -> {
             OptionQuoteEntity row = find(contract).orElseGet(() -> new OptionQuoteEntity(contract));
-            row.update(row.toDomain().withManual(mark, clock.instant()));
+            Instant now = clock.instant();
+            row.update(row.toDomain().withManual(mark, now));
             options.save(row);
+            closes.windowDay(now).ifPresent(d -> closes.day(d).userManual(row.toDomain(), now));
         });
         return queries.book().option(contract);
     }

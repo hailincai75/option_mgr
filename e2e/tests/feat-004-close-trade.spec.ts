@@ -7,11 +7,13 @@ import { fixNow } from '../support/clock'
 
 /**
  * FEAT-004 平仓 E2E: both entries (positions-page 平仓 button → modal, and the 录入交易 page with BTC / STC).
- * Real clock (2026-11-11 at the time of writing); all acceptance times are in the past.
+ * Fixed today Fri 2026-11-13 10:00 NY: the 2026-12-18 contracts must not have expired. All acceptance times are in the past.
  */
 
 const BACKEND = BACKEND_URL
-const today = () => nyLocal(new Date()).slice(0, 10)
+
+/** Fixed today Fri 2026-11-13 10:00 NY for tests that need the 2026-12-18 contracts not to have expired. */
+const NOW = '2026-11-13T15:00:00Z'
 
 async function scenarioA(): Promise<{ l1: number; l2: number }> {
   await apiTransfer('DEPOSIT', '80000.00', '2026-10-26T10:00')
@@ -116,14 +118,19 @@ async function fillClose(form: TradeForm, action: 'BTC' | 'STC', t: { symbol?: s
 }
 
 test.describe('FEAT-004 平仓', () => {
+  test.beforeEach(async ({ page }) => {
+    await fixNow(page, NOW)
+  })
+
   test('AC9+AC1 持仓页平仓：预填、可平 2/3 默认 2；提交后确认含批次与盈亏，持仓/现金/流水/交易列表自动更新', async ({ page }) => {
     const { l1 } = await scenarioA()
     const ui = new CloseUi(page)
     await ui.openPositions()
     await expect(ui.row('AAPL 2026-12-18 200 P').getByTestId('position-close')).toBeVisible()
-    const before = nyLocal(new Date())
+    const browserNow = async () => nyLocal(new Date(await page.evaluate(() => Date.now())))
+    const before = await browserNow()
     await ui.openModal('AAPL 2026-12-18 200 P')
-    const after = nyLocal(new Date())
+    const after = await browserNow()
     await expect(ui.m('close-trade-contract')).toHaveText('AAPL 2026-12-18 200 P')
     await expect(ui.m('close-trade-action')).toHaveText('BTC（买入平仓）')
     await expect(ui.m('close-trade-multiplier')).toHaveText('100')
@@ -463,7 +470,7 @@ test.describe('FEAT-004 平仓', () => {
       await expect(ui.fieldError(net)).not.toHaveText('')
     }
     await expect(ui.fieldError(net)).toHaveText('净额最多 2 位小数')
-    await ui.submit({ net: '241.30', time: nyLocal(new Date(Date.now() + 3600_000)) })
+    await ui.submit({ net: '241.30', time: nyLocal(new Date(Date.parse(NOW) + 3600_000)) })
     await expect(ui.fieldError(time)).toHaveText('成交时间不能晚于当前时间')
     await ui.submit({ time: '2026-11-05T10:00', note: 'x'.repeat(501) })
     await expect(ui.fieldError(note)).toHaveText('备注最多 500 个字符')

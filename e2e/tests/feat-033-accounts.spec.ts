@@ -129,6 +129,7 @@ test.describe('FEAT-033 多账户', () => {
   })
 
   test('AC5–AC7 隔离：小账户从零开始；现金与担保、同合约一多一空、FIFO 平仓都只在本账户；切回默认账户数字不变', async ({ page }) => {
+    await fixNow(page, nyInstant('2026-11-13T10:00')) // AAPL 2026-12-18 must still be open to 平仓
     await seedDefault()
     await apiCreateAccount('小账户', '券商 B')
     await page.goto('/')

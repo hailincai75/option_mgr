@@ -13,10 +13,19 @@ interface QueryErrorProps {
   onRetry: () => void
   /** Prefix for `-error` / `-retry` test ids. */
   testIdPrefix: string
+  /** Button text, default 重试. */
+  retryLabel?: string
 }
 
 /** Error state for a failed query: message + retry button. */
-export function QueryError({ title, error, retrying, onRetry, testIdPrefix }: QueryErrorProps) {
+export function QueryError({
+  title,
+  error,
+  retrying,
+  onRetry,
+  testIdPrefix,
+  retryLabel = '重试',
+}: QueryErrorProps) {
   return (
     <Alert
       type="error"
@@ -25,7 +34,7 @@ export function QueryError({ title, error, retrying, onRetry, testIdPrefix }: Qu
       description={<span data-testid={`${testIdPrefix}-error`}>{describeError(error)}</span>}
       action={
         <Button data-testid={`${testIdPrefix}-retry`} loading={retrying} onClick={onRetry}>
-          重试
+          {retryLabel}
         </Button>
       }
     />

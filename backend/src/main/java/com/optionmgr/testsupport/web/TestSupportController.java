@@ -53,13 +53,16 @@ public class TestSupportController {
     private final org.springframework.beans.factory.ObjectProvider<com.optionmgr.quote.service.InMemoryQuoteTransport> quoteSources;
     private final com.optionmgr.quote.service.QuoteSettings quoteSettings;
     private final com.optionmgr.quote.service.YahooSession yahooSession;
+    private final com.optionmgr.quote.service.QuoteFetchService quoteFetches;
 
     public TestSupportController(DatabaseResetService resetService, OptionTradeService trades,
                                  HolidayFetchService holidayFetches, TradingCalendarService calendar,
                                  SettableClock clock, ObjectMapper mapper,
                                  org.springframework.beans.factory.ObjectProvider<com.optionmgr.quote.service.InMemoryQuoteTransport> quoteSources,
                                  AccountService accounts, com.optionmgr.quote.service.QuoteSettings quoteSettings,
-                                 com.optionmgr.quote.service.YahooSession yahooSession) {
+                                 com.optionmgr.quote.service.YahooSession yahooSession,
+                                 com.optionmgr.quote.service.QuoteFetchService quoteFetches) {
+        this.quoteFetches = quoteFetches;
         this.accounts = accounts;
         this.quoteSettings = quoteSettings;
         this.yahooSession = yahooSession;
@@ -164,5 +167,7 @@ public class TestSupportController {
         // FEAT-052: configured option source and rate, no Yahoo session
         quoteSettings.reset();
         yahooSession.clear();
+        // FEAT-064: positions the catch-up already tried
+        quoteFetches.resetCatchUp();
     }
 }

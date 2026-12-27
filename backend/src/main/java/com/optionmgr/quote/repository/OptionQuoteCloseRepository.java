@@ -8,4 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface OptionQuoteCloseRepository extends JpaRepository<OptionQuoteCloseEntity, Long> {
 
     List<OptionQuoteCloseEntity> findBySnapshotDate(LocalDate snapshotDate);
+
+    /** FEAT-064: both ends included. */
+    List<OptionQuoteCloseEntity> findBySnapshotDateBetween(LocalDate from, LocalDate to);
 }

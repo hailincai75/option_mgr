@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { accountValueHistoryQueryKeys } from '../../api/accountValueHistory'
 import { pnlSummaryQueryKeys } from '../../api/dashboard'
 import { marketDataQueryKeys } from '../../api/marketData'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
@@ -24,5 +25,7 @@ export async function refreshQuotes(queryClient: QueryClient): Promise<void> {
     queryClient.invalidateQueries({ queryKey: marketDataQueryKeys.all }),
     // FEAT-063: the 盈亏汇总 page shows the current unrealized totals too.
     queryClient.invalidateQueries({ queryKey: pnlSummaryQueryKeys.all }),
+    // FEAT-064: a refresh or manual value can fill in the latest close (rule 7).
+    queryClient.invalidateQueries({ queryKey: accountValueHistoryQueryKeys.all }),
   ])
 }

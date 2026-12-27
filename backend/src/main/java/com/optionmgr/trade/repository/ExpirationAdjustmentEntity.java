@@ -73,6 +73,11 @@ public class ExpirationAdjustmentEntity {
         return new ContractKey(symbol, newExpirationDate, strike, optionType);
     }
 
+    /** FEAT-064: the contract before the adjustment (its close records keep the old expiration). */
+    public ContractKey oldContract() {
+        return new ContractKey(symbol, oldExpirationDate, strike, optionType);
+    }
+
     public Long getId() {
         return id;
     }

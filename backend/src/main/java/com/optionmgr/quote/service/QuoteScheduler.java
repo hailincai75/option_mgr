@@ -14,7 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 /**
  * FEAT-052 Q270: wakes at :00 and :20 on weekdays 10:00-16:20 New York and lets {@link QuoteFetchService#tick()}
  * decide (10:00..16:00 on the hour + 16:20, trading days only). Q147: one run right after startup when inside
- * the trading-day window, in the background (startup never waits, failures never stop it - rule 9). Disabled with
+ * the trading-day window (FEAT-064: otherwise one catch-up), in the background (startup never waits, failures never stop it - rule 9). Disabled with
  * {@code optionmgr.quotes.fetch-enabled=false} (test and e2e profiles).
  */
 @Configuration
@@ -34,12 +34,22 @@ public class QuoteScheduler {
 
     @EventListener(ApplicationReadyEvent.class)
     public void fetchAfterStartup() {
-        scheduler.schedule(() -> safely(fetches::runIfInStartupWindow), Instant.now());
+        scheduler.schedule(() -> safely(() -> {
+            if (!fetches.runIfInStartupWindow()) {
+                fetches.catchUp();
+            }
+        }), Instant.now());
     }
 
     @Scheduled(cron = "0 0,20 10-16 * * MON-FRI", zone = "America/New_York")
     public void tick() {
         safely(fetches::tick);
+    }
+
+    /** FEAT-064 rule 7: every day, also after waking from sleep; does nothing outside the window. */
+    @Scheduled(cron = "0 5,35 * * * *", zone = "America/New_York")
+    public void catchUp() {
+        safely(fetches::catchUp);
     }
 
     private void safely(Runnable work) {
