@@ -25,6 +25,7 @@ com.optionmgr
 ├── quote/             FEAT-016 自动行情（FEAT-052 起默认 Yahoo、CBOE 可切回，Finnhub 股价兜底、手动覆盖、Black-Scholes Greeks，见下"自动行情""Yahoo 行情"）
 ├── valuation/         FEAT-017 未实现盈亏与市值（见下"未实现盈亏"）；FEAT-018/019 Greeks；FEAT-023 按标的盈亏
 ├── performance/       FEAT-064 账户总值历史（只读，见下"账户总值历史"）
+├── roll/              FEAT-024 展期链：/api/option-rolls（见下"展期链"）
 ├── statistics/        FEAT-031 统计图表（只读，见下"统计图表"）
 ├── testsupport/       仅 `e2e` profile：POST /api/test-support/reset（见下"E2E 测试支持"）
 └── <feature>/         以后的功能，例如 position/
@@ -251,6 +252,15 @@ com.optionmgr
 - **接入**：`performance/service/AccountValueHistoryService`（一个只读事务，每类记录一次读完再在内存计算）、`GET /api/account-value-history`（`AccountScope`，支持 `ALL`）
 - **测试**：`quote/domain/CloseWindowTest`、`performance/domain/PerformanceDomainTest`、`performance/web/AccountValueHistoryControllerTest`（场景 V、补记、Q349、缺口、拆股、三年数据的耗时）、`account/MigrationV25ClosePricesTest`、`testsupport/CloseCatchUpTestSupportE2eTest`
 
+### 展期链（FEAT-024，后端）
+- **只存用户的决定**：`V26__option_roll_link.sql` 的 `option_roll_link` 一对（平仓，开仓）一行，`MANUAL` 或 `DISMISSED`。自动关联、链和所有数字每次请求由当前记录推导，交易写入不需要同步
+- **`roll/domain`**（纯 Java）：`RollBook`（每个合约用 `ContractReplay` 重放一次；批次身份 = 原始开仓 id，`SPLIT_OPEN` 沿 `carry` 换回）、`RollRules`（一对能否关联及文案，只在这一处判断）、`RollGraph`（手动 + 自动关联、上游 / 成环、提示、手动关联的候选）、`RollChains`（连通块 → 链、编号、净额、当前盈亏）
+- **连通**：只有关联和 BTC / STC 的所选批次连接；作废、指派、行权、拆股只附加到链，只计本链批次。平仓带到的链外批次归入本链，否则"累计净收 = 已实现 + 未平开仓净额"不成立
+- **未实现** 取 `UnrealizedValuationService.optionRow(…).lots()`，不另写公式
+- **接入**：`RollLinkService` 的写操作持账户锁；`OptionTradeEditService` 修改后调用 `removeInvalid`（检查整个账户的手动关联）、删除前调用 `removeOf`（外键），移除的手动关联写入审计连带变化 `rollLink`
+- **加迁移时**：回退迁移的测试要一起改（`MigrationV24PremiumNotInStockCostTest` 的 `UNDO_V26`、`MigrationV18CloseLotsTest` 的新表排除、systemtest 的 `V26OptionRollLinkUndo`），失败夹具现为 `V27__simulated_failure.sql`
+- **测试**：`roll/domain/RollDomainTest`、`roll/web/RollControllerTest`（场景 R，验收 1–10）
+
 ### 统计图表（FEAT-031）
 - **只读、实时计算、不存库**（无迁移、无新错误码）。新包 `statistics/`：`domain/StatisticsRange`（四种范围 → 美东起止日期、月份轴，Q273 / Q274）、`domain/RealizedStatistics`（图 A 月度与累计、图 C 排序、图 D 胜负 / 直方图 1-2-5 组宽、图 E 结束方式，HALF_UP）、`domain/PremiumStatistics`（图 B，Q280）、`domain/ExpirationWeeks`（图 F，周一至周日 + 已过期组，Q282 / Q283），全部纯 Java
 - **复用口径**：`statistics/service/StatisticsService` 的已实现记录 = `ClosedTradeService.all(accountId, 同范围 filter)`（即 `GET /api/closed-trades` 的行），月度和按标的数字由 `PnlSummary.of(...)` 计算（与 `GET /api/pnl-summary` 同一段代码）；图 B 读 `OptionTradeSpecifications.matching`（BTO / STO / BTC / STC + 同日期范围，按成交时间）；图 F 用 `OptionPositionService.currentPositions(accountId)`（持仓页同一重放，`frozenCash` / `asOfDate`）。`ALL` 范围不带日期读取，起点 = 最早记录所在月 1 日
@@ -425,3 +435,19 @@ frontend/
 - 现金流水：已知 `sourceType` 显示中文（`DEPOSIT` 入金、`WITHDRAWAL` 出金、`OPTION_OPEN` 期权开仓、`OPTION_CLOSE` 期权平仓、`OPTION_EXPIRE` 到期作废、`OPTION_ASSIGN` 被指派、`STOCK_BUY` 股票买入、`STOCK_SELL` 股票卖出），未知值原样显示；`frozenChange` 单独一列，0 显示 `—`；只有入金/出金行可修改删除，期权行链接到 `/trades`、股票行链接到 `/stocks`
 - 股票（FEAT-011）：股数用 `formatInteger` 千分位；每股价格 / 平均成本原样显示后端的 4 位小数（经 `formatMoney`，不四舍五入）；金额列买入/卖出显示带符号的 `cashChange`（正绿负红），转入显示 `总成本 X`（不着色）；时间：转入显示 `tradeDate`，其它显示 `tradedAtLocal` 到分钟；被卖出成本、已实现盈亏、批次全部取后端值。录入/修改按类型只发送对应时间字段（买入/卖出 `tradedAtLocal`，转入 `tradeDate`）；修改不发送 `symbol` / `type`（只显示）。审计对象类型 `STOCK_TRADE` 显示"股票交易 #id"
 - 账户表现（FEAT-064）：前端不算任何盈亏，后端字符串只在画图时经 `plotNumber` 转数字，卡片 / 悬停 / 表格都用原字符串格式化。日期轴用后端 `points` 的日期逐日排列，不补周末。`GAP` 的值为 `null`（不是 0），线在此断开；`ESTIMATED` 为空心点。45 天以内每天画点，更长时只画估算点和两侧都是缺口的孤立点。缺口日也能悬停：由每天都有值的净投入线 / 0 线提供日期。悬停内容用 `textContent` 构建（账户名是用户输入）。两图左右留白固定相同，日期对齐。空状态看 `firstValuedDate === null`，单点提示看 `summary.valuedCount === 1`；原因直接显示后端 `message`，全部账户时前面加 `accountName`。`['account-value-history']` 由 `refreshAfterChange`（所有写操作）和 `refreshQuotes`（立即刷新、手动值）失效
+
+### 展期链（FEAT-024）
+- 路由不变：`/strategies` 现在渲染 `StrategiesPage`（两个标签），`按标的` 标签内仍是原来的 `UnderlyingGroupsPage`，未改动。地址参数：`tab=rolls`（没有或其它值 = 按标的）、`status=IN_PROGRESS|ENDED`（只在展期链标签有效，没有 = 全部；不合法时在筛选下报错、不发请求）。切回按标的时两个参数都去掉。非当前标签的内容不在 DOM 中。
+- 代码：`api/optionRolls.ts`、`components/rolls/`（RollChainsTab 总装、RollChainTable + RollChainDetail、RollSuggestions、ManualLinkModal、UnlinkModal、RollOpenChecks 开仓多选、rollLabels、rollSearch）、`pages/StrategiesPage.tsx`。
+- 前端不算任何数字，也不判断能否关联；4 个 GET 共用 key 前缀 `['option-rolls']`，关联 / 取消 / 不是展期后只失效它；`refreshAfterChange`（所有交易写操作）、`refreshQuotes`（立即刷新、手动值）、账户改名、作废 / 批量作废 / 调整到期日被拒绝后的重新加载也都失效它。写操作返回 4xx 时也重新加载，错误提示保留。
+- 全部账户：只请求 `chains`，表格首列加 `账户`；不请求也不显示提示、`手动关联`、`取消关联`。
+- **testid**（金额显示同其它页：`+244.75`、`−90.00`（U+2212）、`0.00`；正绿负红；`null` 为 `—`）
+  - 标签：`strategies-tabs`、`strategies-tab-underlying`、`strategies-tab-rolls`（点文字即可切换；选中状态在外层 `role=tab` 的 `aria-selected`）
+  - 页面：`rolls-page`、`rolls-hint`、`rolls-manual-open`（`手动关联` 按钮）、`rolls-loading`、`rolls-error`、`rolls-retry`、`rolls-empty`（`还没有展期链`；有筛选时 `没有进行中的展期链` / `没有已结束的展期链`）
+  - 筛选：`rolls-status`、`rolls-status-{ALL|IN_PROGRESS|ENDED}`（点文字）、`rolls-status-error`
+  - 链（每条一行 `roll-chain-row`，带 `data-chain-id`、`data-symbol`、`data-status`、`data-account-id`）：`roll-chain-expand`（`aria-expanded`）、`roll-chain-account`（仅全部账户）、`roll-chain-symbol`、`roll-chain-status`（后端 `statusLabel`）、`roll-chain-roll-count`（`展期 2 次`）、`roll-chain-cumulative-net`、`roll-chain-pnl`（只有金额或 `—`）、`roll-chain-pnl-kind`（`当前` / `最终`）、`roll-chain-pnl-reason`（`无报价` / `已到期，待处理`，仅不能计算时）、`roll-chain-realized`、`roll-chain-open-contract`（每个未平合约一个，`ZEXA 2027-01-15 52 C 空头 1 张`；已结束时没有，显示 `—`）、`roll-chain-dates`（`2026-10-20 至今` / `2026-11-02 至 2026-12-18`）
+  - 明细（展开后 `roll-chain-detail`，带 `data-chain-id`；每行 `roll-row`，带 `data-trade-id`、`data-type` = 契约 `rows[].type`）：`roll-row-time`、`roll-row-type`（`开仓 STO`、`平仓 BTC`、`拆股调整`、`作废`、`被指派`、`行权`）、`roll-row-contract`（拆股行为 `旧合约 → 新合约（合股 8 : 1）`）、`roll-row-contracts`、`roll-row-cash`、`roll-row-realized`、`roll-row-roll-number`（`第 1 次`）、`roll-row-roll-net`（该次净额，只在该次的第一行显示一次）
+  - 关联（只在平仓行）：`roll-link`（带 `data-close-trade-id`、`data-open-trade-id`、`data-source`，文字 `→ STO ZEXA 2026-12-18 52 C 1 张（自动）`）、`roll-unlink`（按钮，带同样的两个 id）
+  - 取消关联确认框：`roll-unlink-modal`、`roll-unlink-summary`、`roll-unlink-warning`、`roll-unlink-error`（`data-error-code`）、`roll-unlink-confirm`、`roll-unlink-cancel`
+  - 可能的展期：`rolls-suggestions`（0 笔时不存在）、`rolls-suggestions-title`（`可能的展期（4）`）、`rolls-suggestions-error` / `rolls-suggestions-retry`、`rolls-action-error`（关联 / 不是展期失败，`data-error-code`）；每笔平仓一行 `rolls-suggestion-row`（`data-close-trade-id`）：`rolls-suggestion-close`、`rolls-suggestion-open`（候选文字，`data-open-trade-id`）、`rolls-suggestion-check`（该候选的 checkbox input，`data-open-trade-id`）、`rolls-suggestion-link`（`关联所选`，未勾选时禁用）、`rolls-suggestion-dismiss`（`不是展期`）。候选默认不勾选
+  - 手动关联对话框：`roll-manual-modal`、`roll-manual-closes-{loading|error|retry|empty}`、`roll-manual-close-row`（`data-trade-id`，点整行选中）、`roll-manual-close-links`（该平仓已有的关联）、`roll-manual-opens`、`roll-manual-opens-{loading|error|retry|empty}`、`roll-manual-open`（开仓文字，`data-open-trade-id`）、`roll-manual-check`（checkbox input，`data-open-trade-id`；已关联的为勾选且禁用）、`roll-manual-open-note`（`已关联（自动）` / `已关联（手动）` / `以前取消过`）、`roll-manual-error`（`data-error-code`）、`roll-manual-submit`、`roll-manual-cancel`

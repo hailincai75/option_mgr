@@ -17,6 +17,7 @@ import com.optionmgr.common.error.ErrorCode;
 import com.optionmgr.common.error.ErrorResponse;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
+import com.optionmgr.roll.service.RollLinkService;
 import com.optionmgr.stock.domain.StockRecord;
 import com.optionmgr.stock.repository.StockTradeEntity;
 import com.optionmgr.stock.repository.StockTradeRepository;
@@ -81,13 +82,16 @@ public class OptionTradeEditService {
     private final CloseLotStore closeLots;
     private final com.optionmgr.stock.service.StockSellLotStore sellLots;
     private final com.optionmgr.stock.service.StockSplitGuard splitGuard;
+    private final RollLinkService rollLinks;
     private final Clock clock;
 
     public OptionTradeEditService(OptionTradeRepository trades, OptionTradeService tradeService,
                                   CashLedgerService ledger, AuditService audit, StockTradeService stocks,
                                   StockTradeRepository stockTrades, CoverageService coverage, CloseLotStore closeLots,
                                   com.optionmgr.stock.service.StockSellLotStore sellLots,
-                                  com.optionmgr.stock.service.StockSplitGuard splitGuard, Clock clock) {
+                                  com.optionmgr.stock.service.StockSplitGuard splitGuard,
+                                  RollLinkService rollLinks, Clock clock) {
+        this.rollLinks = rollLinks;
         this.splitGuard = splitGuard;
         this.closeLots = closeLots;
         this.sellLots = sellLots;
@@ -261,6 +265,7 @@ public class OptionTradeEditService {
             effects.add(CoverageService.inclusionEffect(trade));
         }
         effects.addAll(coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)));
+        effects.addAll(rollLinks.removeInvalid(accountId)); // FEAT-024 rule 10
         Map<String, Object> after = snapshot(trade, cashChange, frozenChange);
         if (!opening) {
             after.put("selectedLots", selectedLots(lotsOf(existing, newLots)));
@@ -377,6 +382,7 @@ public class OptionTradeEditService {
         List<SideEffect> effects = sideEffects(existing, corrections, costs);
         effects.addAll(soldCostEffects(accountId, contract.symbol(), costs, lot == null ? null : lot.getId()));
         String summary = summary(trade);
+        List<SideEffect> removedLinks = rollLinks.removeOf(accountId, id); // FEAT-024 rule 10
         if (entry != null) {
             ledger.deleteEntry(accountId, entry.getId());
         }
@@ -392,6 +398,7 @@ public class OptionTradeEditService {
         ledger.correctFrozenChanges(accountId, corrections);
         OptionTradeService.applyCostCorrections(costs);
         effects.addAll(coverage.includeLegacy(accountId, coverage.deliverableSymbol(accountId, contract)));
+        effects.addAll(removedLinks);
         audit.record(new AuditService.NewAuditRecord(accountId, AuditOperation.DELETE, AuditObjectType.OPTION_TRADE, id,
                 summary, before, null, List.of(), effects));
     }

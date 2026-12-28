@@ -21,6 +21,8 @@ public record SideEffect(long tradeId, String action, String contractLabel, Stri
     public static final String SOLD_COST = "soldCost";
     /** FEAT-039: {@link #field()} of a legacy STO call lot included in the coverage check ("STO #5 纳入覆盖检查"). */
     public static final String COVERAGE = "coverage";
+    /** FEAT-024: {@link #field()} of a removed manual roll link; the trade is the close, {@code before} the open. */
+    public static final String ROLL_LINK = "rollLink";
 
     /**
      * "交易 #3 BTC 冻结变动 −24.70 → −24.69"; an expiry (FEAT-012): "到期作废 #17 冻结变动 −24.70 → −24.69"; an
@@ -29,6 +31,9 @@ public record SideEffect(long tradeId, String action, String contractLabel, Stri
     public String text() {
         if (COVERAGE.equals(field)) {
             return action + " #" + tradeId + " 纳入覆盖检查";
+        }
+        if (ROLL_LINK.equals(field)) {
+            return "移除展期关联 " + action + " #" + tradeId + " → " + before;
         }
         String subject = switch (action) {
             case "EXP" -> "到期作废 #" + tradeId;

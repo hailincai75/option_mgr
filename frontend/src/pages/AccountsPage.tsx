@@ -5,6 +5,7 @@ import { useState, type HTMLAttributes } from 'react'
 import { useAccount } from '../account/AccountContext'
 import { accountQueryKeys, createAccount, updateAccount } from '../api/accounts'
 import { auditLogQueryKeys } from '../api/auditLog'
+import { optionRollQueryKeys } from '../api/optionRolls'
 import type { Account } from '../api/types'
 import { applySubmitError, toRule, type SubmitError } from '../components/trade/tradeFormSupport'
 import { EMPTY_VALUE, formatDateTimeNY } from '../utils/format'
@@ -61,6 +62,8 @@ function AccountFormModal({ editing, onDone }: AccountFormModalProps) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: accountQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: auditLogQueryKeys.all }),
+        // FEAT-024: chains carry the account's current name.
+        queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
       ])
       onDone()
     },

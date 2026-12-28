@@ -2403,3 +2403,161 @@ export interface AccountValueHistoryResponse {
   /** Ascending by date, trading days only. */
   points: AccountValuePoint[]
 }
+
+// --- FEAT-024 展期链 (docs/api/FEAT-024.md) ---
+
+export type RollChainStatus = 'IN_PROGRESS' | 'ENDED'
+export type RollChainStatusFilter = 'ALL' | RollChainStatus
+export type RollLinkSource = 'AUTO' | 'MANUAL'
+export type RollRowType =
+  | 'OPEN'
+  | 'CLOSE'
+  | 'SPLIT_ADJUSTMENT'
+  | 'EXPIRED'
+  | 'ASSIGNED'
+  | 'EXERCISED'
+
+/** The other end of a link: an open on a close row, a close on an open row. */
+export interface RollLink {
+  tradeId: number
+  action: TradeAction
+  contractLabel: string
+  contracts: number
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  source: RollLinkSource
+}
+
+/** One detail row; `tradeId` is unique within the chain. */
+export interface RollChainRow {
+  tradeId: number
+  type: RollRowType
+  typeLabel: string
+  action: TradeAction
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  symbol: string
+  expirationDate: LocalDateString
+  strike: PriceString
+  optionType: OptionType
+  contractLabel: string
+  /** Only on `SPLIT_ADJUSTMENT`, like `splitRatio`. */
+  adjustedContractLabel: string | null
+  splitRatio: string | null
+  contracts: number
+  cashChange: MoneyString
+  /** Null on `OPEN` rows. */
+  realizedPnl: MoneyString | null
+  /** Same number and net amount on every row of a roll; null on rows without a link. */
+  rollNumber: number | null
+  rollNetAmount: MoneyString | null
+  links: RollLink[]
+}
+
+/** A contract still open in the chain (only this chain's lots). */
+export interface RollOpenContract {
+  symbol: string
+  expirationDate: LocalDateString
+  strike: PriceString
+  optionType: OptionType
+  contractLabel: string
+  adjustmentLabel: string | null
+  direction: PositionDirection
+  contracts: number
+  unrealizedPnl: MoneyString | null
+  unrealizedStatus: UnrealizedStatus
+  unrealizedLabel: string | null
+}
+
+export interface RollChain {
+  /** `R` + smallest opening trade id; unique across accounts, for keys only. */
+  chainId: string
+  accountId: number
+  accountName: string
+  symbol: string
+  optionType: OptionType
+  direction: PositionDirection
+  status: RollChainStatus
+  endReason: 'CLOSED' | 'EXPIRED' | 'ASSIGNED' | 'EXERCISED' | null
+  statusLabel: string
+  rollCount: number
+  cumulativeNet: MoneyString
+  realizedPnl: MoneyString
+  /** Only while `IN_PROGRESS` and when it can be computed. */
+  currentPnl: MoneyString | null
+  currentPnlStatus: UnrealizedStatus | null
+  currentPnlLabel: string | null
+  /** Only when `ENDED`. */
+  finalPnl: MoneyString | null
+  openContracts: RollOpenContract[]
+  startedAt: InstantString
+  startDate: LocalDateString
+  endedAt: InstantString | null
+  endDate: LocalDateString | null
+  rows: RollChainRow[]
+}
+
+/** Contract: `GET /api/option-rolls/chains` → 200. */
+export interface RollChainsResponse {
+  asOfDate: LocalDateString
+  chains: RollChain[]
+}
+
+export interface RollTradeSummary {
+  tradeId: number
+  action: TradeAction
+  tradedAt: InstantString
+  tradedAtLocal: LocalDateTimeString
+  symbol: string
+  expirationDate: LocalDateString
+  strike: PriceString
+  optionType: OptionType
+  contractLabel: string
+  contracts: number
+  cashChange: MoneyString
+}
+
+export interface RollSuggestion {
+  close: RollTradeSummary
+  candidates: RollTradeSummary[]
+}
+
+/** Contract: `GET /api/option-rolls/suggestions` → 200. */
+export interface RollSuggestionsResponse {
+  count: number
+  items: RollSuggestion[]
+}
+
+export interface RollCloseChoice extends RollTradeSummary {
+  links: RollLink[]
+}
+
+/** Contract: `GET /api/option-rolls/closes` → 200. */
+export interface RollClosesResponse {
+  closes: RollCloseChoice[]
+}
+
+export interface RollOpenChoice extends RollTradeSummary {
+  /** Existing link with this close; null = none. */
+  link: RollLinkSource | null
+  /** The pair was cancelled before; it can still be linked again. */
+  dismissed: boolean
+}
+
+/** Contract: `GET /api/option-rolls/closes/{closeTradeId}/opens` → 200. */
+export interface RollOpensResponse {
+  closeTradeId: number
+  opens: RollOpenChoice[]
+}
+
+/** Body of `POST /api/option-rolls/links` and `POST /api/option-rolls/dismissals`. */
+export interface RollPairsRequest {
+  closeTradeId: number
+  openTradeIds: number[]
+}
+
+/** Contract: `POST /api/option-rolls/links` → 200, every link of the close after saving. */
+export interface RollLinksResponse {
+  closeTradeId: number
+  links: RollLink[]
+}

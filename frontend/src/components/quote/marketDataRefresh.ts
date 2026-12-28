@@ -3,6 +3,7 @@ import { accountValueHistoryQueryKeys } from '../../api/accountValueHistory'
 import { pnlSummaryQueryKeys } from '../../api/dashboard'
 import { marketDataQueryKeys } from '../../api/marketData'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
+import { optionRollQueryKeys } from '../../api/optionRolls'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
@@ -27,5 +28,7 @@ export async function refreshQuotes(queryClient: QueryClient): Promise<void> {
     queryClient.invalidateQueries({ queryKey: pnlSummaryQueryKeys.all }),
     // FEAT-064: a refresh or manual value can fill in the latest close (rule 7).
     queryClient.invalidateQueries({ queryKey: accountValueHistoryQueryKeys.all }),
+    // FEAT-024: a chain's 当前盈亏 uses the unrealized P&L of its open lots.
+    queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
   ])
 }

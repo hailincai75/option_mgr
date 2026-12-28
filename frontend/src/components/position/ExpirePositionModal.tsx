@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { adhocClosureAlertQueryKeys } from '../../api/adhocClosureAlerts'
 import { ApiError } from '../../api/client'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
+import { optionRollQueryKeys } from '../../api/optionRolls'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
@@ -79,6 +80,8 @@ export function ExpirePositionModal({ position, onDone }: ExpirePositionModalPro
         // FEAT-019: the per-symbol Greeks summary follows the positions too.
         queryClient.invalidateQueries({ queryKey: greeksSummaryQueryKeys.all }),
         queryClient.invalidateQueries({ queryKey: adhocClosureAlertQueryKeys.all }),
+        // FEAT-024: roll chains follow the positions.
+        queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
       ])
     },
   })

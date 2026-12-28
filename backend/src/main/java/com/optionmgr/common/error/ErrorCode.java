@@ -145,6 +145,12 @@ public enum ErrorCode {
     OPTION_ADJUSTED_CONTRACT_OPEN(HttpStatus.UNPROCESSABLE_ENTITY),
     /** FEAT-062: the account has no adjusted contract with this key. */
     ADJUSTED_CONTRACT_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-024 rule 2: the closing and opening trade cannot be linked as a roll. */
+    ROLL_LINK_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-024: the roll link to cancel is not in force (stale page). */
+    ROLL_LINK_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** FEAT-024: a pair marked "not a roll" is no longer suggested (stale page). */
+    ROLL_SUGGESTION_CHANGED(HttpStatus.UNPROCESSABLE_ENTITY),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus status;

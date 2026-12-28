@@ -19,7 +19,7 @@ import { PositionsPage } from './pages/PositionsPage'
 import { StockTradeEntryPage } from './pages/StockTradeEntryPage'
 import { StockTradesPage } from './pages/StockTradesPage'
 import { TradeListPage } from './pages/TradeListPage'
-import { UnderlyingGroupsPage } from './pages/UnderlyingGroupsPage'
+import { StrategiesPage } from './pages/StrategiesPage'
 
 // FEAT-031: the 统计 page (and the chart library) is loaded only when opened.
 const StatisticsPage = lazy(() =>
@@ -59,7 +59,7 @@ const NAV_ITEMS = [
       </Link>
     ),
   },
-  // FEAT-021 (Q184): 策略 page, titled 按标的.
+  // FEAT-021 (Q184): 策略 page; tabs 按标的 and 展期链 (FEAT-024).
   {
     key: '/strategies',
     label: (
@@ -218,7 +218,7 @@ export function App() {
             <Route index element={<HomePage />} />
             {/* FEAT-035 rule 7 (Q225): placeholder in 全部账户 mode for the audit page; rule 5 for
                 entry pages. FEAT-046: trades, stocks and closed show merged lists; FEAT-047: the
-                strategy page shows one card per account + symbol. */}
+                strategy page shows one card per account + symbol (and every account's chains, FEAT-024). */}
             <Route path="trades" element={<TradeListPage />} />
             <Route path="positions" element={<PositionsPage />} />
             <Route path="stocks" element={<StockTradesPage />} />
@@ -230,7 +230,7 @@ export function App() {
                 </SingleAccountOnly>
               }
             />
-            <Route path="strategies" element={<UnderlyingGroupsPage />} />
+            <Route path="strategies" element={<StrategiesPage />} />
             <Route path="closed" element={<ClosedTradesPage />} />
             <Route path="pnl-summary" element={<PnlSummaryPage />} />
             {/* FEAT-031 (Q272): the page itself shows the account buttons in 全部账户 mode. */}

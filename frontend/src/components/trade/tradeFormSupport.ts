@@ -10,6 +10,7 @@ import { optionPositionQueryKeys } from '../../api/optionPositions'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
+import { optionRollQueryKeys } from '../../api/optionRolls'
 import { optionTradeQueryKeys } from '../../api/optionTrades'
 import { accountValueHistoryQueryKeys } from '../../api/accountValueHistory'
 import { statisticsQueryKeys } from '../../api/statistics'
@@ -96,6 +97,8 @@ export async function refreshAfterChange(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: statisticsQueryKeys.all }),
     // FEAT-064: past days are recalculated from the current records (rule 5).
     queryClient.invalidateQueries({ queryKey: accountValueHistoryQueryKeys.all }),
+    // FEAT-024: roll chains and suggestions are derived from the current option records.
+    queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
   ])
 }
 

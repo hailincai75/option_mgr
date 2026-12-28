@@ -47,7 +47,7 @@ import org.springframework.web.context.WebApplicationContext;
  * stored {@code stock_sell_lot} rows, then removes what V20 / V21 created (drops {@code stock_sell_lot}, forgets the
  * two {@code flyway_schema_history} rows; before that FEAT-061's V24 is undone by setting the 4 generated assignment /
  * exercise amounts back to the old formula, and V23 / V22 by their undo SQL) so the database is a V19 database with the same
- * business rows. The next start re-runs V20 + V21 … V25 (with the Q60 backup); every read must be identical and the backfilled rows must equal what the
+ * business rows. The next start re-runs V20 + V21 … V26 (with the Q60 backup); every read must be identical and the backfilled rows must equal what the
  * application stored. Then AC 9 And: moving S1's date to 2026-11-04 succeeds and S4 keeps S1 100 + S2 50, +74.84
  * (Q296; the old FEAT-011 AC 8 result +74.51 no longer applies). Complements backend-dev's migration test
  * (target=19 with handcrafted old data).
@@ -302,12 +302,13 @@ class Feat054StockLotsMigrationSystemTest {
                 "13 2 1 10 FIFO",
                 "15 14 2 60 FIFO",
                 "17 14 2 40 FIFO", "17 16 2 60 FIFO");
-        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 25"))
-                .as("V25 is the latest migration (adapt the undo below if a later one is added)").containsExactly("0");
+        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 26"))
+                .as("V26 is the latest migration (adapt the undo below if a later one is added)").containsExactly("0");
         assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE version IN ('20', '21') AND success"))
                 .as("V20 + V21 applied").containsExactly("2");
 
-        // FEAT-064's V25 first (manual value columns of the close tables; no quote in this test)
+        // FEAT-024's V26 first (new table only), then FEAT-064's V25 (manual value columns of the close tables; no quote in this test)
+        exec(url, V26OptionRollLinkUndo.SQL.toArray(new String[0]));
         exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));
         // then FEAT-061's V24: the 4 generated records are stored under the new rule (no premium in the stock amount);
         // set them back to the old formula (buy = strike × shares − premium + fee, sell = strike × shares + premium − fee,
@@ -365,6 +366,6 @@ class Feat054StockLotsMigrationSystemTest {
         }
         assertThat(backups("feat054db")).as("Q60 backup before the pending migrations").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V20 to V25 re-applied").containsExactly("25");
+                .as("V20 to V26 re-applied").containsExactly("26");
     }
 }

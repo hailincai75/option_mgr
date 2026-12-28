@@ -46,7 +46,16 @@ export function javaExecutable(): string {
   return exe
 }
 
+/**
+ * Boot jar to run: E2E_BACKEND_JAR if set (a jar built into another build directory, e.g. while backend/build is in use),
+ * otherwise the one in backend/build/libs.
+ */
 export function bootJar(): string {
+  const override = process.env.E2E_BACKEND_JAR
+  if (override) {
+    if (!existsSync(override)) throw new Error(`E2E_BACKEND_JAR not found: ${override}`)
+    return override
+  }
   const libs = path.join(BACKEND_DIR, 'build', 'libs')
   const jar = existsSync(libs)
     ? readdirSync(libs).find((f) => f.endsWith('.jar') && !f.endsWith('-plain.jar'))

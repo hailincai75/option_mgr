@@ -232,13 +232,14 @@ class Feat051CloseLotsMigrationSystemTest {
                 "6 4 1", "6 5 1",
                 "9 7 2", "9 8 2",
                 "11 10 2");
-        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 25"))
-                .as("V25 is the latest migration (adapt the V25/V24/V23/V22/V20/V21/V19 undo below if a later one is added)")
+        assertThat(rows(url, "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE CAST(version AS INT) > 26"))
+                .as("V26 is the latest migration (adapt the V26/V25/V24/V23/V22/V20/V21/V19 undo below if a later one is added)")
                 .containsExactly("0");
         List<String> latestBefore = rows(url,
                 "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success");
 
-        // FEAT-064's V25 first (manual value columns of the close tables; no quote in this test)
+        // FEAT-024's V26 first (new table only), then FEAT-064's V25 (manual value columns of the close tables; no quote in this test)
+        exec(url, V26OptionRollLinkUndo.SQL.toArray(new String[0]));
         exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));
         // then FEAT-061's V24: it only recomputes ASSIGN_* / EXERCISE_* stock_trade.amount and this test has no stock
         // records, so undoing it is just forgetting it
@@ -290,6 +291,6 @@ class Feat051CloseLotsMigrationSystemTest {
                 .isEqualTo(lotsBefore);
         assertThat(backups("feat051db")).as("Q60 backup before the pending migrations").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V17, V18, V19 (and FEAT-054's V20, V21, FEAT-028's V22, FEAT-062's V23, FEAT-061's V24, FEAT-064's V25) re-applied").isEqualTo(latestBefore);
+                .as("V17, V18, V19 (and FEAT-054's V20, V21, FEAT-028's V22, FEAT-062's V23, FEAT-061's V24, FEAT-064's V25, FEAT-024's V26) re-applied").isEqualTo(latestBefore);
     }
 }
