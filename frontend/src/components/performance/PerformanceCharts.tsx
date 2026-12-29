@@ -7,7 +7,7 @@ import { ChartErrorBoundary } from '../statistics/ChartErrorBoundary'
 import { markerData, toPerformanceData, type PerformanceDatum } from './performanceChartData'
 import { buildPerformanceTooltip } from './performanceTooltip'
 
-/** Same colours as the 统计 charts (FEAT-031). */
+/** Same colours as the 交易分析 charts (FEAT-031). */
 const LINE_COLOR = '#1677ff'
 const NET_INVESTED_COLOR = '#fa8c16'
 

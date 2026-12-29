@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis, pickCustomRange } from '../support/analysis'
 import { apiTransfer, expect, MINUS, nyLocal, test } from '../support/fixtures'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { apiTrade } from '../support/trade'
@@ -576,13 +577,13 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
   test('AC9 盈亏汇总：共 5 笔 +141.51，期权 2 笔 +20.00 · 股票 3 笔 +121.51；按标的/按月 5 列，— 与颜色，合计行；说明', async ({ page }) => {
     await scenarioM()
     await page.goto('/')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '5', '+141.51', '期权 2 笔 +20.00 · 股票 3 笔 +121.51')
     await expect(page.getByTestId('pnl-total-line')).toHaveText('共 5 笔，已实现盈亏合计 +141.51')
     await expect.poll(() => sumRows(page, 'symbol')).toEqual([
       'IXQZ 2 +35.00 +74.84 +109.84',
+      `XYZ 2 ${MINUS}15.00 +66.67 +51.67`, // FEAT-069 (Q365): highest P&L first
       `QRTV 1 — ${MINUS}20.00 ${MINUS}20.00`,
-      `XYZ 2 ${MINUS}15.00 +66.67 +51.67`,
     ])
     expect(await sumTotalRow(page, 'symbol')).toBe('5 +20.00 +121.51 +141.51')
     await expect.poll(() => sumRows(page, 'month')).toEqual([
@@ -594,12 +595,12 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
       const headers = (await page.getByTestId(card).locator('thead th').allTextContents()).map((h) => h.trim())
       expect(headers.slice(1)).toEqual(['笔数', '期权', '股票', '合计'])
     }
-    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（单独列出）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
+    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（见总览）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
     // colors: QRTV stock red, XYZ option red / stock green, '—' neutral; split columns are not links
-    const qrtv = page.getByTestId('pnl-symbol-row').nth(1)
+    const qrtv = page.getByTestId('pnl-symbol-row').nth(2)
     expect(await colorOf(qrtv.getByTestId('pnl-symbol-stock'))).toBe('red')
     expect(await colorOf(qrtv.getByTestId('pnl-symbol-option'))).toBe('other')
-    const xyz = page.getByTestId('pnl-symbol-row').nth(2)
+    const xyz = page.getByTestId('pnl-symbol-row').nth(1)
     expect(await colorOf(xyz.getByTestId('pnl-symbol-option'))).toBe('red')
     expect(await colorOf(xyz.getByTestId('pnl-symbol-stock'))).toBe('green')
     expect(await colorOf(xyz.getByTestId('pnl-symbol-pnl'))).toBe('green')
@@ -617,8 +618,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     expect(await sumTotalRow(page, 'symbol')).toBe(`1 — ${MINUS}20.00 ${MINUS}20.00`)
 
     await page.goto('/pnl-summary')
-    await page.getByTestId('pnl-filter-start-date').fill('2026-11-01')
-    await page.getByTestId('pnl-filter-submit').click()
+    await pickCustomRange(page, '2026-11-01', '')
     await expectSumTotals(page, '3', '+126.51', `期权 1 笔 ${MINUS}15.00 · 股票 2 笔 +141.51`)
     await expect.poll(() => sumRows(page, 'symbol')).toEqual(['IXQZ 1 — +74.84 +74.84', `XYZ 2 ${MINUS}15.00 +66.67 +51.67`])
     await page.goto('/closed?startDate=2026-11-01')
@@ -691,7 +691,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(c.row('S6').getByTestId('closed-cell-opening-net-per')).toHaveText('每股 7.8344')
     await expect(c.row('S6').getByTestId('closed-cell-pnl')).toHaveText('+24.84')
     await expect(c.row('S6').getByTestId('closed-history')).toHaveCount(0)
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '5', '+91.51', '期权 2 笔 +20.00 · 股票 3 笔 +71.51')
     await expect.poll(async () => (await sumRows(page, 'symbol'))[0]).toBe('IXQZ 2 +35.00 +24.84 +59.84')
     await expect.poll(async () => (await sumRows(page, 'month'))[0]).toBe(`2026-11 3 ${MINUS}15.00 +91.51 +76.51`)
@@ -714,7 +714,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(c.row('S7').getByTestId('closed-cell-close-net-per')).toHaveText('每股 3.0000')
     await expect(c.row('S7').getByTestId('closed-history')).toBeVisible()
     await expect(c.total).toHaveText('+41.51')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect.poll(async () => (await sumRows(page, 'symbol'))[2]).toBe(`XYZ 2 ${MINUS}15.00 ${MINUS}33.33 ${MINUS}48.33`)
     await expectNoReload(page)
   })
@@ -727,8 +727,8 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await new StockPage(page).remove(7)
     await page.getByTestId('nav-closed').click()
     await c.expect(['O4', 'S6', 'S3', 'O2'], 4, '+74.84')
-    await page.getByTestId('nav-pnl-summary').click()
-    await expect.poll(async () => (await sumRows(page, 'symbol'))[2]).toBe(`XYZ 1 ${MINUS}15.00 — ${MINUS}15.00`)
+    await navAnalysis(page, 'realized')
+    await expect.poll(async () => (await sumRows(page, 'symbol'))[1]).toBe(`XYZ 1 ${MINUS}15.00 — ${MINUS}15.00`)
     await expect.poll(async () => (await sumRows(page, 'month'))[0]).toBe(`2026-11 2 ${MINUS}15.00 +74.84 +59.84`)
     await page.getByTestId('nav-home').click()
     await expectHome(page, '+74.84', '4', '+59.84', '2', '0', '2')
@@ -745,7 +745,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await c.expect(['S8', 'O4', 'S7', 'S6', 'S3', 'O2'], 6, '+228.17')
     const s8 = (await c.cells())[0]!
     expect([s8.openingNet, s8.openingPer, s8.closeNet, s8.closePer, s8.pnl]).toEqual([`${MINUS}333.34`, '每股 3.3334', '+420.00', '每股 4.2000', '+86.66'])
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect.poll(async () => (await sumRows(page, 'month'))[0]).toBe(`2026-11 4 ${MINUS}15.00 +228.17 +213.17`)
     await expectNoReload(page)
   })
@@ -787,7 +787,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expectHome(page, '+141.51', '5', '+126.51', '3', '0', '3')
     await page.getByTestId('nav-closed').click()
     await c.expect(['O4', 'S7', 'S6', 'S3', 'O2'], 5, '+141.51')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '5', '+141.51', '期权 2 笔 +20.00 · 股票 3 笔 +121.51')
     await expect(page.getByTestId('pnl-symbol-link').filter({ hasText: 'QFZ' })).toHaveCount(0)
     await expectNoReload(page)
@@ -809,7 +809,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(c.total).toHaveText('+60.00')
     await expect.poll(() => c.rows.evaluateAll((rs) => rs.map((r) => `${r.getAttribute('data-record-type')}-${r.getAttribute('data-trade-id')}`))).toEqual([`STOCK-${x2}`])
     expect((await c.cells())[0]).toMatchObject({ type: '股票', contract: 'IXQZ', contracts: '100 股', pnl: '+60.00' })
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '1', '+60.00', '期权 0 笔 0.00 · 股票 1 笔 +60.00')
     await expect.poll(() => sumRows(page, 'symbol')).toEqual(['IXQZ 1 — +60.00 +60.00'])
     await page.getByTestId('nav-home').click()
@@ -817,7 +817,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await switchTo(page, 1, '默认账户')
     await page.getByTestId('nav-closed').click()
     await c.expect(['O4', 'S7', 'S6', 'S3', 'O2'], 5, '+141.51')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect.poll(async () => (await sumRows(page, 'symbol'))[0]).toBe('IXQZ 2 +35.00 +74.84 +109.84')
   })
 
@@ -841,11 +841,11 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(c.count).toHaveText('共 6 笔平仓')
     await expect(c.total).toHaveText('+703.05')
     expect((await c.cells()).map((x) => x.type)).toEqual(['期权', '期权', '期权', '期权', '期权', '期权'])
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '6', '+703.05', '期权 6 笔 +703.05 · 股票 0 笔 0.00')
     await expect.poll(() => sumRows(page, 'symbol')).toEqual([
-      'AAPL 3 +248.70 — +248.70',
       'MSFT 1 +350.00 — +350.00',
+      'AAPL 3 +248.70 — +248.70',
       'TSLA 1 +120.00 — +120.00',
       `XYZ 1 ${MINUS}15.65 — ${MINUS}15.65`,
     ])
@@ -855,7 +855,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expectHome(page, '+703.05', '6', '+633.05', '4', '0', '0')
   })
 
-  test('AC16 空状态：只有入金、买入、转入 → 已平仓"暂无平仓记录" 0 笔 0.00；汇总"暂无平仓记录"；首页 0.00（0 笔）、股票持仓 2 个标的', async ({ page }) => {
+  test('AC16 空状态：只有入金、买入、转入 → 已平仓"暂无平仓记录" 0 笔 0.00；汇总"所选范围内没有平仓记录"；首页 0.00（0 笔）、股票持仓 2 个标的', async ({ page }) => {
     await apiTransfer('DEPOSIT', '1000.00', '2026-11-02T10:00')
     await apiStock('BUY', 'IXQZ', 10, '80.00', '2026-11-03T10:00')
     await apiStock('TRANSFER_IN', 'QRTV', 10, '70.00', '2026-10-01')
@@ -864,8 +864,8 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(page.getByTestId('closed-empty')).toHaveText('暂无平仓记录')
     await expect(c.count).toHaveText('共 0 笔平仓')
     await expect(c.total).toHaveText('0.00')
-    await page.getByTestId('nav-pnl-summary').click()
-    await expect(page.getByTestId('pnl-empty')).toHaveText('暂无平仓记录')
+    await navAnalysis(page, 'realized')
+    await expect(page.getByTestId('pnl-empty')).toHaveText('所选范围内没有平仓记录')
     await expectSumTotals(page, '0', '0.00', '期权 0 笔 0.00 · 股票 0 笔 0.00')
     await page.getByTestId('nav-home').click()
     await expectHome(page, '0.00', '0', '0.00', '0', '0', '2')
@@ -874,7 +874,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
 
   test('AC17 股票页说明', async ({ page }) => {
     await page.goto('/stocks')
-    await expect(page.getByTestId('stock-list-note')).toHaveText('金额均已含手续费；每股价格 = 金额 ÷ 股数，仅供参考；股票已实现盈亏同时计入已平仓页、盈亏汇总和首页')
+    await expect(page.getByTestId('stock-list-note')).toHaveText('金额均已含手续费；每股价格 = 金额 ÷ 股数，仅供参考；股票已实现盈亏同时计入已平仓页、盈亏分析和首页')
   })
 
   test('边界：盈亏 0.00 的卖出显示 0.00 不着色、计 1 笔；首页股票持仓 0 个标的也显示', async ({ page }) => {
@@ -886,7 +886,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
     await expect(c.total).toHaveText('0.00')
     await expect(c.row('S2').getByTestId('closed-cell-pnl')).toHaveText('0.00')
     expect(await colorOf(c.row('S2').getByTestId('closed-cell-pnl'))).toBe('other')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSumTotals(page, '1', '0.00', '期权 0 笔 0.00 · 股票 1 笔 0.00')
     await expect.poll(() => sumRows(page, 'symbol')).toEqual(['QFZ 1 — 0.00 0.00'])
     await page.getByTestId('nav-home').click()

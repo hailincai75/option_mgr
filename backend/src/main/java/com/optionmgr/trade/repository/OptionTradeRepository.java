@@ -1,12 +1,17 @@
 package com.optionmgr.trade.repository;
 
 import com.optionmgr.trade.domain.OptionType;
+import com.optionmgr.trade.domain.TradeAction;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface OptionTradeRepository extends JpaRepository<OptionTradeEntity, Long>,
         JpaSpecificationExecutor<OptionTradeEntity> {
@@ -43,4 +48,9 @@ public interface OptionTradeRepository extends JpaRepository<OptionTradeEntity, 
     /** FEAT-062: records of several symbols (adjusted contracts delivering a symbol), replay order. */
     List<OptionTradeEntity> findByAccountIdAndSymbolInAndOptionTypeOrderByTradedAtAscIdAsc(
             Long accountId, java.util.Collection<String> symbols, OptionType optionType);
+
+    /** FEAT-069: the time of the first record of the accounts with one of the actions; null = none. */
+    @Query("select min(t.tradedAt) from OptionTradeEntity t where t.accountId in :accountIds and t.action in :actions")
+    Instant earliestTradedAt(@Param("accountIds") Collection<Long> accountIds,
+                             @Param("actions") Collection<TradeAction> actions);
 }

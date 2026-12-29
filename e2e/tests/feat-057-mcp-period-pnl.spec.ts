@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { pickCustomRange } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, test } from '../support/fixtures'
@@ -246,7 +247,7 @@ const STARTS_2026 = { month: '2026-12-01', quarter: '2026-10-01', year: '2026-01
 const STARTS_2027 = { month: '2027-01-01', quarter: '2027-01-01', year: '2027-01-01' }
 
 /**
- * "数字与网页盈亏汇总页选同一账户、同一日期范围时相同": every period equals GET /api/pnl-summary (the page's endpoint) for
+ * "数字与网页盈亏分析页的"已实现"选同一账户、同一日期范围时相同": every period equals GET /api/pnl-summary (the page's endpoint) for
  * `starts` – `end`, and the closed-trades totals of the same range; the snapshot equals the unrealized summary.
  * The ranges come from the test, not from the tool.
  */
@@ -598,14 +599,12 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     })
     await expectSameAsRest(done, MON, STARTS_2026)
 
-    // the 盈亏汇总 page shows the same for the same account and range
+    // the tab 已实现 of 盈亏分析 shows the same for the same account and range
     await page.goto('/pnl-summary')
     await expect(page.getByTestId('account-current')).toHaveText(SMALL)
     const shown = [['2026-12-01', '4', '+218.95'], ['2026-10-01', '7', '+386.80'], ['2026-01-01', '9', '+421.80']] as const
     for (const [start, count, total] of shown) {
-      await page.getByTestId('pnl-filter-start-date').fill(start)
-      await page.getByTestId('pnl-filter-end-date').fill(MON)
-      await page.getByTestId('pnl-filter-submit').click()
+      await pickCustomRange(page, start, MON)
       await expect(page.getByTestId('pnl-total-count')).toHaveText(count)
       await expect(page.getByTestId('pnl-total')).toHaveText(total)
     }

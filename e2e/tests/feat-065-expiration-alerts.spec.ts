@@ -312,7 +312,7 @@ test.describe('FEAT-065 到期 / 指派提醒', () => {
     await pull(D_PRICES)
     await page.setViewportSize({ width: 1280, height: 720 })
     await fixNow(page, nyInstant(NOW))
-    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-summary', 'statistics', 'performance', 'open-trade', 'cash', 'audit']
+    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-analysis', 'open-trade', 'cash', 'audit']
     const expectAllVisible = async (text: string, items = navs): Promise<void> => {
       await expect(badge(page)).toHaveText(text)
       await expect(badge(page)).toBeInViewport({ ratio: 1 })

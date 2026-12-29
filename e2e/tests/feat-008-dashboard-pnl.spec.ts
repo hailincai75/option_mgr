@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { navAnalysis, pickCustomRange } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, nyLocal, test } from '../support/fixtures'
 import { apiTrade } from '../support/trade'
 import { BACKEND_URL } from '../support/backend'
@@ -110,8 +111,9 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect(page).toHaveURL(/\/closed\?/)
     await expect(page.getByTestId('closed-count')).toHaveText(`共 ${m.count} 笔平仓`)
     await page.goBack()
+    await expect(page.getByTestId('dashboard-pnl-link')).toHaveText('盈亏分析') // FEAT-069
     await page.getByTestId('dashboard-pnl-link').click()
-    await expect(page).toHaveURL(/\/pnl-summary$/)
+    await expect(page).toHaveURL(/\/pnl-analysis\?tab=realized&range=ALL$/)
     await page.goBack()
     await page.getByTestId('dashboard-positions-link').click()
     await expect(page).toHaveURL(/\/positions$/)
@@ -123,16 +125,15 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect(page).toHaveURL(/\/trades\/new$/)
   })
 
-  test('AC3 盈亏汇总全部时间：按标的 AAPL/MSFT/TSLA/XYZ、按月 11/10、合计行 6 +703.05；导航与说明', async ({ page }) => {
+  test('AC3 盈亏汇总全部时间：按标的 MSFT/AAPL/TSLA/XYZ、按月 11/10、合计行 6 +703.05；导航与说明', async ({ page }) => {
     await scenarioQ()
     await page.goto('/')
-    await page.getByTestId('nav-pnl-summary').click()
-    await expect(page).toHaveURL(/\/pnl-summary$/)
+    await navAnalysis(page, 'realized')
     await expectSummary(page, '6', '+703.05')
     await expect(page.getByTestId('pnl-total-line')).toContainText('共 6 笔，已实现盈亏合计') // FEAT-040 (AC9) wording
     await expect.poll(() => rows(page, 'pnl-symbol-row', 'pnl-symbol')).toEqual([
+      'MSFT 1 +350.00', // FEAT-069 (Q365): highest P&L first
       'AAPL 3 +248.70',
-      'MSFT 1 +350.00',
       'TSLA 1 +120.00',
       `XYZ 1 ${MINUS}15.65`,
     ])
@@ -140,10 +141,10 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect.poll(() => rows(page, 'pnl-month-row', 'pnl-month')).toEqual(['2026-11 4 +633.05', '2026-10 2 +70.00'])
     expect(await totalRow(page, 'pnl-month')).toBe('6 +703.05')
     // FEAT-040 replaced the note
-    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（单独列出）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
-    await expect(page.getByText('美东日期').first()).toBeVisible()
+    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（见总览）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
+    await expect(page.getByTestId('perf-header')).toContainText('（美东）')
     await expect(page.locator('.ant-menu-item-selected')).toHaveCount(1)
-    await expect(page.locator('.ant-menu-item-selected')).toContainText('盈亏汇总')
+    await expect(page.locator('.ant-menu-item-selected')).toContainText('盈亏分析')
     // negative in red
     const xyz = page.getByTestId('pnl-symbol-row').nth(3).getByTestId('pnl-symbol-pnl')
     const c = await xyz.evaluate((e) => [e, ...Array.from(e.querySelectorAll('*'))].map((x) => getComputedStyle(x).color))
@@ -157,13 +158,8 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await scenarioQ()
     await page.goto('/pnl-summary')
     await expectSummary(page, '6', '+703.05')
-    const start = page.getByTestId('pnl-filter-start-date')
-    const end = page.getByTestId('pnl-filter-end-date')
-    const go = async (s: string, e: string) => {
-      await start.fill(s)
-      await end.fill(e)
-      await page.getByTestId('pnl-filter-submit').click()
-    }
+    const start = page.getByTestId('perf-start-date')
+    const go = (s: string, e: string) => pickCustomRange(page, s, e)
     await go('2026-11-01', '2026-11-06')
     await expectSummary(page, '3', '+993.05')
     await expect.poll(() => rows(page, 'pnl-symbol-row', 'pnl-symbol')).toEqual(['AAPL 1 +658.70', 'MSFT 1 +350.00', `XYZ 1 ${MINUS}15.65`])
@@ -192,16 +188,14 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
       if (r.url().includes('/api/pnl-summary')) reqs.push(r.url())
     })
     await go('2026-11-07', '2026-11-06')
-    await expect(
-      page.locator('.ant-form-item').filter({ has: page.getByTestId('pnl-filter-end-date') }).locator('.ant-form-item-explain-error:not(.ant-form-show-help-item-leave)'),
-    ).toHaveText('开始日期不能晚于结束日期')
+    await expect(page.getByTestId('perf-end-date-error')).toHaveText('开始日期不能晚于结束日期')
     await page.waitForTimeout(300)
     expect(reqs).toHaveLength(0)
 
     await go('2027-01-01', '')
     await expect(page.getByTestId('pnl-empty')).toHaveText('所选范围内没有平仓记录')
     await expectSummary(page, '0', '0.00')
-    await page.getByTestId('pnl-filter-clear').click()
+    await page.getByTestId('perf-range-ALL').click()
     await expectSummary(page, '6', '+703.05')
 
     // same range on the closed-trades page gives the same total
@@ -240,7 +234,7 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await scenarioQ()
     await page.goto('/')
     await expect(page.getByTestId('dashboard-realized-total')).toHaveText('+703.05')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSummary(page, '6', '+703.05')
     await page.evaluate(() => {
       ;(window as unknown as { __noReload: boolean }).__noReload = true
@@ -258,9 +252,9 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect(page.getByTestId('dashboard-realized-count')).toHaveText('6')
     const m = monthExpect('+693.05', '4')
     await expect(page.getByTestId('dashboard-month-total')).toHaveText(m.total)
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSummary(page, '6', '+763.05')
-    await expect.poll(async () => (await rows(page, 'pnl-symbol-row', 'pnl-symbol'))[0]).toBe('AAPL 3 +308.70')
+    await expect.poll(async () => (await rows(page, 'pnl-symbol-row', 'pnl-symbol'))[1]).toBe('AAPL 3 +308.70')
     await expect.poll(async () => (await rows(page, 'pnl-month-row', 'pnl-month'))[0]).toBe('2026-11 4 +693.05')
 
     await page.getByTestId('nav-trades').click()
@@ -271,7 +265,7 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await page.getByTestId('nav-home').click()
     await expect(page.getByTestId('dashboard-realized-total')).toHaveText('+813.05')
     await expect(page.getByTestId('dashboard-realized-count')).toHaveText('5')
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectSummary(page, '5', '+813.05')
     await expect.poll(async () => (await rows(page, 'pnl-symbol-row', 'pnl-symbol'))[0]).toBe('AAPL 2 +358.70')
     await expect.poll(() => rows(page, 'pnl-month-row', 'pnl-month')).toEqual(['2026-11 4 +693.05', '2026-10 1 +120.00'])
@@ -287,7 +281,7 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true)
   })
 
-  test('AC7 空：首页 0.00（0 笔）、持仓 0；汇总"暂无平仓记录"合计 0.00', async ({ page }) => {
+  test('AC7 空：首页 0.00（0 笔）、持仓 0；汇总"所选范围内没有平仓记录"合计 0.00', async ({ page }) => {
     await apiTransfer('DEPOSIT', '100.00', '2026-10-26T10:00')
     await page.goto('/')
     await expect(page.getByTestId('dashboard-realized-total')).toHaveText('0.00')
@@ -301,8 +295,8 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect(page.getByTestId('dashboard-expiring-count')).toHaveAttribute('data-highlight', 'none')
     await expect(page.getByTestId('dashboard-expired-count')).toHaveText('0')
     await expect(page.getByTestId('dashboard-expired-count')).toHaveAttribute('data-highlight', 'none')
-    await page.getByTestId('nav-pnl-summary').click()
-    await expect(page.getByTestId('pnl-empty')).toHaveText('暂无平仓记录')
+    await navAnalysis(page, 'realized')
+    await expect(page.getByTestId('pnl-empty')).toHaveText('所选范围内没有平仓记录')
     await expectSummary(page, '0', '0.00')
   })
 

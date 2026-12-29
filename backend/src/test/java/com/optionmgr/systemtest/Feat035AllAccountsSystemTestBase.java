@@ -460,13 +460,15 @@ abstract class Feat035AllAccountsSystemTestBase extends Feat016QuoteSystemTestBa
     // ============================================================================================== FEAT-063
 
     /**
-     * pnl-summary without the FEAT-063 snapshot and the FEAT-067 fee fields (the realized part, unchanged since
-     * FEAT-008 / 040); the fee fields must be there (checked by {@link #assertPnlFeesConsistent}).
+     * pnl-summary without the FEAT-063 snapshot, the FEAT-067 fee fields and the four FEAT-069 fields (the realized
+     * part, unchanged since FEAT-008 / 040); all of them must be there (FEAT-069 content: Feat069*SystemTest).
      */
     static JsonNode realizedPart(JsonNode pnl) {
         ObjectNode c = pnl.deepCopy();
         assertPnlFeesConsistent(pnl);
-        c.remove(List.of("unrealized", "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees"));
+        assertThat(fieldNames(pnl)).contains("period", "allTime", "monthSeries", "symbolRanking");
+        c.remove(List.of("unrealized", "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees",
+                "period", "allTime", "monthSeries", "symbolRanking"));
         return c;
     }
 

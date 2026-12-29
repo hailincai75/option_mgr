@@ -1,5 +1,7 @@
 # FEAT-067 账户费用计入盈亏，不改净投入
 
+> **FEAT-068 修订**：资金记录另有 `DIVIDEND`、`INTEREST`，五种类型可互改；`realizedPlusUnrealizedAfterFees` 改为包含股息和利息；下文 `breakdown` 的等式以 FEAT-068 为准。费用的规则不变。见 [FEAT-068.md](FEAT-068.md)。
+
 需求：`docs/requirements/FEAT-067-account-fees-as-loss.md`；Q360 = A（只做费用）、Q361 = A（费用单独一行，不进已实现）、Q362 = A（不加标的）。标的和账户名均为虚构，数字与需求场景 F 一致。
 
 **兼容性一览**

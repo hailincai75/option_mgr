@@ -21,8 +21,8 @@ interface ChartCardProps<T> {
 }
 
 /**
- * FEAT-031: one chart's card with its own loading / error + 重试 states. Charts A–E share one
- * request, so they fail and retry together; chart F has its own.
+ * FEAT-031: one chart's card with its own loading / error + 重试 states. The charts of the
+ * 交易分析 tab share one request, so they fail and retry together.
  */
 export function ChartCard<T>({ testId, title, note, errorTitle, query, children }: ChartCardProps<T>) {
   const { data, error, isFetching, refetch } = query
@@ -60,7 +60,7 @@ export function ChartCard<T>({ testId, title, note, errorTitle, query, children 
   )
 }
 
-/** Empty state of a chart ("所选范围内没有记录" / "当前没有期权持仓"). */
+/** Empty state of a chart ("所选范围内没有记录"). */
 export function ChartEmpty({ testId, text }: { testId: string; text: string }) {
   return (
     <Typography.Text type="secondary" data-testid={testId}>

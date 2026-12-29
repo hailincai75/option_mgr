@@ -637,15 +637,15 @@ class Feat064ValueHistoryBoundarySystemTest extends Feat064ValueHistorySystemTes
     }
 
     @Test
-    @DisplayName("非法参数：日期格式、range 值 → BAD_REQUEST；开始晚于结束、自定义缺日期、非自定义带日期 → VALIDATION_ERROR；消息同契约")
+    @DisplayName("非法参数：日期格式、range 值 → BAD_REQUEST；开始晚于结束、自定义两端都没填、非自定义带日期 → VALIDATION_ERROR；消息同契约；近 12 个月和只填一端可以（FEAT-069）")
     void invalidParameters() {
         String fmt = "日期格式不正确（YYYY-MM-DD）";
-        String rng = "range=范围只能是 LAST_1_MONTH、LAST_3_MONTHS、THIS_YEAR、ALL、CUSTOM";
+        String rng = "range=范围只能是 LAST_1_MONTH、LAST_3_MONTHS、THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM";
         Map<String, List<String>> bad = new LinkedHashMap<>();
         bad.put(custom("2026-13-01", "2026-12-16"), List.of("startDate=" + fmt));
         bad.put(custom("2026-12-01", "2026-02-30"), List.of("endDate=" + fmt));
         bad.put("?range=all", List.of(rng));
-        bad.put("?range=LAST_12_MONTHS", List.of(rng));
+        bad.put("?range=last_12_months", List.of(rng));
         bad.put("?range=X&startDate=1/2/2026", List.of(rng, "startDate=" + fmt));
         bad.forEach((q, details) -> {
             Resp r = get(HISTORY + q);
@@ -655,9 +655,7 @@ class Feat064ValueHistoryBoundarySystemTest extends Feat064ValueHistorySystemTes
         String only = "range=只有自定义范围可以指定开始 / 结束日期";
         Map<String, List<String>> invalid = new LinkedHashMap<>();
         invalid.put(custom("2026-12-16", "2026-12-15"), List.of("endDate=开始日期不能晚于结束日期"));
-        invalid.put("?range=CUSTOM", List.of("startDate=自定义范围需要开始日期", "endDate=自定义范围需要结束日期"));
-        invalid.put("?range=CUSTOM&startDate=2026-12-01", List.of("endDate=自定义范围需要结束日期"));
-        invalid.put("?range=CUSTOM&endDate=2026-12-01", List.of("startDate=自定义范围需要开始日期"));
+        invalid.put("?range=CUSTOM", List.of("startDate=自定义范围至少要填开始日期或结束日期"));
         invalid.put("?startDate=2026-12-01&endDate=2026-12-02", List.of(only));
         invalid.put("?range=THIS_YEAR&endDate=2026-12-02", List.of(only));
         invalid.forEach((q, details) -> {
@@ -665,6 +663,11 @@ class Feat064ValueHistoryBoundarySystemTest extends Feat064ValueHistorySystemTes
             assertErrorShape(r, 400, "VALIDATION_ERROR", HISTORY);
             assertThat(details(r)).as(q).containsExactlyInAnyOrderElementsOf(details);
         });
+        // FEAT-069: these were 400 before; the dates are asserted in Feat069PnlAnalysisBoundarySystemTest
+        for (String q : List.of("?range=LAST_12_MONTHS", "?range=CUSTOM&startDate=2026-12-01",
+                "?range=CUSTOM&endDate=2026-12-01")) {
+            assertThat(get(HISTORY + q).status()).as(q).isEqualTo(200);
+        }
     }
 
     @Test

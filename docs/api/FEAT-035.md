@@ -1,5 +1,7 @@
 # FEAT-035 全部账户合并查看（一）：`X-Account-Id: ALL` 只读范围
 
+> **FEAT-068 修订**：`ALL` 时 `pnl-summary`、`dashboard` 新增的股息、利息字段为全部账户之和，不按账户分列。见 [FEAT-068.md](FEAT-068.md)。
+
 > **FEAT-067 修订**：`ALL` 时 `pnl-summary`、`dashboard` 新增的费用字段为全部账户之和，不按账户分列。见 [FEAT-067.md](FEAT-067.md)。
 
 > **FEAT-063 修订**：`GET /api/pnl-summary`（`ALL`）新增的 `unrealized` / `realizedPlusUnrealized` 为全部账户之和，不按账户分列（Q340 A）。见 [FEAT-063.md](FEAT-063.md)。

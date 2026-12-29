@@ -3,12 +3,13 @@ import { ACCOUNT_STORAGE_KEY } from '../account/accountStorage'
 import type { Account, AccountValueHistoryResponse, AccountValueSummary, RangePnlBreakdown } from '../api/types'
 import { App } from '../App'
 import { rangePnlHelpLines } from '../components/performance/performanceLabels'
+import { SUMMARY_ALL } from '../test/pnlFixtures'
 import { jsonResponse, mockFetch, renderWithProviders } from '../test/render'
 import userEvent from '../test/userEvent'
-import { PerformancePage } from './PerformancePage'
+import { PnlAnalysisPage } from './PnlAnalysisPage'
 
 // The chart library draws on canvas, which jsdom lacks.
-vi.mock('@ant-design/plots', () => ({ DualAxes: () => <div data-testid="plot-DualAxes" /> }))
+vi.mock('@ant-design/plots', () => import('../test/plotsMock'))
 
 // FEAT-066 scenario W (fictional tickers and accounts), contract examples.
 const AC1: RangePnlBreakdown = {
@@ -48,10 +49,6 @@ const AC7: RangePnlBreakdown = {
 function response(breakdown: RangePnlBreakdown): AccountValueHistoryResponse {
   const { from, to, total } = breakdown
   return {
-    asOfDate: '2026-12-18',
-    range: 'CUSTOM',
-    startDate: from.date,
-    endDate: to.date,
     firstValuedDate: from.date,
     lastValuedDate: to.date,
     summary: {
@@ -80,6 +77,7 @@ function startServer(respond: (query: URLSearchParams, account: string | undefin
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const parsed = new URL(url, 'http://localhost')
     if (parsed.pathname === '/api/accounts') return Promise.resolve(jsonResponse(accounts ?? []))
+    if (parsed.pathname === '/api/pnl-summary') return Promise.resolve(jsonResponse(SUMMARY_ALL))
     if (parsed.pathname !== '/api/account-value-history') return Promise.resolve(jsonResponse({}, 404))
     const headers = (init?.headers ?? {}) as Record<string, string>
     return Promise.resolve(jsonResponse(respond(parsed.searchParams, headers['X-Account-Id'])))
@@ -96,8 +94,8 @@ const valueRow = (key: string) => rowTexts(`perf-breakdown-value-row-${key}`, ['
 const sourceRow = (key: string) => rowTexts(`perf-breakdown-source-row-${key}`, ['realized', 'unrealized', 'pnl'])
 const unrealizedRange = (key: string) => rowTexts(`perf-breakdown-source-row-${key}`, ['unrealized-range'])[0]
 
-async function renderPage(route = '/performance') {
-  renderWithProviders(<PerformancePage />, { route })
+async function renderPage(route = '/pnl-analysis') {
+  renderWithProviders(<PnlAnalysisPage />, { route })
   await screen.findByTestId('perf-range-pnl')
 }
 
@@ -202,8 +200,10 @@ describe('区间盈亏 breakdown (FEAT-066)', () => {
   it('stays open when the account changes', async () => {
     window.localStorage.setItem(ACCOUNT_STORAGE_KEY, '1')
     startServer((_query, account) => response(account === '1' ? AC1 : AC7), TWO_ACCOUNTS)
-    renderWithProviders(<App />, { route: '/performance' })
-    await userEvent.click(await screen.findByTestId('perf-range-pnl-card'))
+    renderWithProviders(<App />, { route: '/pnl-analysis' })
+    // The card is there while loading; it opens the breakdown once loaded.
+    await screen.findByTestId('perf-breakdown-toggle')
+    await userEvent.click(byTestId('perf-range-pnl-card'))
     expect(sourceRow('total')[2]).toBe('−120.65')
 
     await userEvent.click(byTestId('account-switcher'))
@@ -215,7 +215,7 @@ describe('区间盈亏 breakdown (FEAT-066)', () => {
 
   it('shows 待入账零股 with its note, only in the last column (AC 7)', async () => {
     startServer(() => response(AC7))
-    await renderPage('/performance?breakdown=1')
+    await renderPage('/pnl-analysis?breakdown=1')
     expect(sourceRow('pending-fraction')).toEqual(['—', '—', '−40.00'])
     expect(sourceRow('total')).toEqual(['0.00', '+4.00', '−36.00'])
     expect(byTestId('perf-breakdown-pending-fraction-note')).toHaveTextContent(
@@ -225,7 +225,7 @@ describe('区间盈亏 breakdown (FEAT-066)', () => {
 
   it('shows 未归类差额 on its own row, right before 合计', async () => {
     startServer(() => response({ ...AC1, unclassified: '0.01' }))
-    await renderPage('/performance?breakdown=1')
+    await renderPage('/pnl-analysis?breakdown=1')
     expect(sourceRow('unclassified')).toEqual(['—', '—', '+0.01'])
     expect(byTestId('perf-breakdown-source-row-unclassified').nextElementSibling).toBe(
       byTestId('perf-breakdown-source-row-total'),
@@ -234,7 +234,7 @@ describe('区间盈亏 breakdown (FEAT-066)', () => {
 
   it('marks an estimated start in the column title (AC 8)', async () => {
     startServer(() => response({ ...AC2, from: { ...AC2.from, status: 'ESTIMATED', totalValue: '28128.05' } }))
-    await renderPage('/performance?breakdown=1')
+    await renderPage('/pnl-analysis?breakdown=1')
     expect(byTestId('perf-breakdown-from-title-estimated')).toHaveTextContent('估算')
     expect(screen.queryByTestId('perf-breakdown-to-title-estimated')).not.toBeInTheDocument()
   })

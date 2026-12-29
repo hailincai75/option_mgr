@@ -47,8 +47,8 @@ abstract class Feat064ValueHistorySystemTestBase extends Feat062SplitOptionSyste
     static final String V15 = "2026-12-15 OK 25069.35 20149.35 5100.00 -180.00 24800.00 269.35";
     static final String V16 = "2026-12-16 OK 29949.35 25149.35 4900.00 -100.00 29800.00 149.35";
 
-    static final List<String> BODY_FIELDS = List.of("asOfDate", "range", "startDate", "endDate", "firstValuedDate",
-            "lastValuedDate", "summary", "points");
+    static final List<String> BODY_FIELDS = List.of("asOfDate", "range", "startDate", "endDate", "period",
+            "firstValuedDate", "lastValuedDate", "summary", "points");
     static final List<String> SUMMARY_FIELDS = List.of("valuedCount", "estimatedCount", "gapCount", "latest",
             "rangePnl", "rangePnlFromDate", "rangePnlToDate", "breakdown");
     static final List<String> LATEST_FIELDS = List.of("date", "status", "totalValue", "netInvested", "cumulativePnl");
@@ -235,6 +235,9 @@ abstract class Feat064ValueHistorySystemTestBase extends Feat062SplitOptionSyste
     /** Field sets, money format, status ↔ null rules, order, and the sums the contract defines. */
     void assertHistoryShape(JsonNode h, String account) {
         assertThat(fieldNames(h)).containsExactlyInAnyOrderElementsOf(BODY_FIELDS);
+        for (String f : List.of("asOfDate", "range", "startDate", "endDate")) { // FEAT-069: the same dates again
+            assertThat(h.get("period").get(f)).as("period.%s", f).isEqualTo(h.get(f));
+        }
         JsonNode s = h.get("summary");
         assertThat(fieldNames(s)).containsExactlyInAnyOrderElementsOf(SUMMARY_FIELDS);
         assertThat(dates(h)).as("dates ascending, unique").isSorted().doesNotHaveDuplicates();

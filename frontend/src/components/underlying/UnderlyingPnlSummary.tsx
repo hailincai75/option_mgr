@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAccount } from '../../account/AccountContext'
 import type { PnlBreakdown, UnderlyingSummaryGroup } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatMoney } from '../../utils/format'
-import { closedUrlForSymbol, EMPTY_PNL_RANGE } from '../pnl/pnlSummarySearch'
+import { ALL_DATES, closedUrlForSymbol } from '../pnl/closedLinks'
 import { SIGNED_MONEY_COLORS } from '../trade/tradeLabels'
 
 const NUMERIC = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const
@@ -69,7 +69,7 @@ function RealizedLink({
 }) {
   const { isAllAccounts, selectAccount } = useAccount()
   const navigate = useNavigate()
-  const to = closedUrlForSymbol(symbol, EMPTY_PNL_RANGE)
+  const to = closedUrlForSymbol(symbol, ALL_DATES)
   const style = { ...NUMERIC, color }
   if (!isAllAccounts || accountId === undefined) {
     return (

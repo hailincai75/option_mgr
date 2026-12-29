@@ -165,12 +165,12 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 
 **`get_period_pnl`** 只读，不触发刷新。返回 `asOfDate`（后端的美东今天）和 `accounts[]`（顺序同 `list_accounts`，含没有记录的账户），每项：
 - `accountId`、`accountName`
-- `month`（当月 1 日起）、`quarter`（自然季度首日起）、`year`（1 月 1 日起），都到 `asOfDate` 为止，两端包含：`startDate`、`endDate`、`closedCount`、`realizedPnlTotal`、`option` 和 `stock`（各有 `closedCount`、`realizedPnl`）。与网页盈亏汇总页选同一账户、同一日期范围时相同
+- `month`（当月 1 日起）、`quarter`（自然季度首日起）、`year`（1 月 1 日起），都到 `asOfDate` 为止，两端包含：`startDate`、`endDate`、`closedCount`、`realizedPnlTotal`、`option` 和 `stock`（各有 `closedCount`、`realizedPnl`）。与网页盈亏分析页的"已实现"选同一账户、同一日期范围时相同
 - `unrealized`：当前未实现盈亏快照，内容同 `get_unrealized_pnl` 的 `summary`，另有自己的 `asOfDate`
 
 读数字时注意：
 - 周期数字**只是已实现盈亏**，不含仍持有的持仓；`unrealized` 是现在的快照，不是周期内的变化，两者不要相加
-- 不含账户费用（FEAT-067，券商收取的、不属于某笔交易的费用），费用在网页的盈亏汇总和账户表现里看
+- 不含账户费用（FEAT-067，券商收取的、不属于某笔交易的费用），费用在网页的盈亏分析页（总览）里看
 - 三个周期互相包含，不能相加；没有跨账户合计，需要时由调用方自己加
 - 被指派 / 行权的期权记 1 笔，盈亏 = 被覆盖开仓批次的开仓净额（含手续费），计入 `option`；权利金不计入股票成本或卖出实收（FEAT-061）
 - `closedCount` 是记录数：一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1）

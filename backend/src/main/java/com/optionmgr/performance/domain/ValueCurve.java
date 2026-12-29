@@ -1,5 +1,6 @@
 package com.optionmgr.performance.domain;
 
+import com.optionmgr.period.domain.AnalysisPeriod;
 import com.optionmgr.quote.domain.FetchSchedule;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -52,8 +53,8 @@ public record ValueCurve(List<DayValue> points) {
                 .min(LocalDate::compareTo).orElse(null);
     }
 
-    public ValueCurve within(PerformanceRange range) {
-        return new ValueCurve(points.stream().filter(p -> range.contains(p.date())).toList());
+    public ValueCurve within(AnalysisPeriod period) {
+        return new ValueCurve(points.stream().filter(p -> period.contains(p.date())).toList());
     }
 
     /** The first point with a total value; null = none. */

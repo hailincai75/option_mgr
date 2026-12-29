@@ -501,7 +501,7 @@ test.describe('FEAT-024 展期链', () => {
       await test.info().attach(name, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
     }
     await page.setViewportSize({ width: 1280, height: 720 })
-    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-summary', 'statistics', 'performance', 'cash', 'audit']
+    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-analysis', 'cash', 'audit']
     const expectFits = async (): Promise<void> => {
       const overflow = await page.evaluate(() => {
         const root = document.documentElement

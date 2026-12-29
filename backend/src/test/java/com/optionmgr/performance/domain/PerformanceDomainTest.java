@@ -199,18 +199,6 @@ class PerformanceDomainTest {
                 .map(DayValue::status).toList();
     }
 
-    @Test
-    void ranges_monthEnd() {
-        LocalDate may31 = LocalDate.parse("2027-05-31");
-        assertThat(PerformanceRange.resolve(PerformanceRange.Type.LAST_1_MONTH, may31, null, null, null).startDate())
-                .isEqualTo(LocalDate.parse("2027-04-30"));
-        assertThat(PerformanceRange.resolve(PerformanceRange.Type.LAST_3_MONTHS, may31, null, null, null).startDate())
-                .isEqualTo(LocalDate.parse("2027-02-28"));
-        assertThat(PerformanceRange.resolve(PerformanceRange.Type.THIS_YEAR, may31, null, null, null).startDate())
-                .isEqualTo(LocalDate.parse("2027-01-01"));
-        assertThat(PerformanceRange.resolve(PerformanceRange.Type.ALL, may31, null, null, null).startDate()).isNull();
-    }
-
     /** Contract target: 3 years, 10 positions held at the same time (monthly rolled) well under 1 second. */
     @Test
     void threeYearsTenPositions_isFast() {

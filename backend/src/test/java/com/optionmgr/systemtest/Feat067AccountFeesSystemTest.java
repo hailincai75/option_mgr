@@ -155,7 +155,20 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                     "total": { "marketValue": "5100.00", "unrealizedPnl": "100.00", "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0 },
                     "excludedLabel": null, "quotesLastSuccessAt": "2026-12-16T21:20:00Z", "quotesLastSuccessAtLocal": "2026-12-16T16:20:00" },
                   "realizedPlusUnrealized": { "option": "68.70", "stock": "100.00", "total": "168.70" },
-                  "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "143.70" }"""));
+                  "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "143.70",
+                  "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16" },
+                  "allTime": {
+                    "option": { "realizedPnl": "68.70", "unrealizedPnl": "0.00", "pnl": "68.70" },
+                    "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
+                    "beforeFees": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "168.70" },
+                    "accountFees": "-25.00",
+                    "total": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "143.70" } },
+                  "monthSeries": [
+                    { "month": "2026-12", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
+                  "symbolRanking": [
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ] }"""));
         assertPnlPageEqualsHistory(JIA);
 
         JsonNode day15 = pnl(JIA, days("2026-12-15", "2026-12-15"));

@@ -17,42 +17,6 @@ class StatisticsDomainTest {
 
     static final LocalDate TODAY = LocalDate.of(2026, 11, 24);
 
-    // ------------------------------------------------------------------ range / month axis
-
-    @Test
-    void rangesResolveAgainstToday() {
-        StatisticsRange last12 = StatisticsRange.resolve(StatisticsRange.Type.LAST_12_MONTHS, TODAY, null, null, null);
-        assertThat(last12.startDate()).isEqualTo("2025-12-01");
-        assertThat(last12.endDate()).isEqualTo(TODAY);
-        assertThat(last12.months()).hasSize(12).startsWith(YearMonth.of(2025, 12)).endsWith(YearMonth.of(2026, 11));
-
-        StatisticsRange year = StatisticsRange.resolve(StatisticsRange.Type.THIS_YEAR, TODAY, null, null, null);
-        assertThat(year.startDate()).isEqualTo("2026-01-01");
-        assertThat(year.months()).hasSize(11);
-
-        StatisticsRange all = StatisticsRange.resolve(StatisticsRange.Type.ALL, TODAY, null, null,
-                LocalDate.of(2026, 9, 2));
-        assertThat(all.startDate()).isEqualTo("2026-09-01");
-        assertThat(all.months()).containsExactly(YearMonth.of(2026, 9), YearMonth.of(2026, 10),
-                YearMonth.of(2026, 11));
-
-        StatisticsRange empty = StatisticsRange.resolve(StatisticsRange.Type.ALL, TODAY, null, null, null);
-        assertThat(empty.startDate()).isNull();
-        assertThat(empty.months()).isEmpty();
-
-        StatisticsRange custom = StatisticsRange.resolve(StatisticsRange.Type.CUSTOM, TODAY,
-                LocalDate.of(2026, 10, 1), LocalDate.of(2027, 1, 31), null);
-        assertThat(custom.months()).hasSize(4);
-    }
-
-    @Test
-    void lastTwelveMonthsInJanuary() {
-        StatisticsRange r = StatisticsRange.resolve(StatisticsRange.Type.LAST_12_MONTHS, LocalDate.of(2027, 1, 3),
-                null, null, null);
-        assertThat(r.startDate()).isEqualTo("2026-02-01");
-        assertThat(r.months()).hasSize(12);
-    }
-
     // ------------------------------------------------------------------ scenario S records
 
     static Instant ny(String local) {

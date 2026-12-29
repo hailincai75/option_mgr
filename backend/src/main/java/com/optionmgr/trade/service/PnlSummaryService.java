@@ -80,6 +80,12 @@ public class PnlSummaryService {
      */
     @Transactional(readOnly = true)
     public PnlSummary summary(List<Long> accountIds, LocalDate startDate, LocalDate endDate) {
+        return PnlSummary.of(entries(accountIds, startDate, endDate));
+    }
+
+    /** The closed records behind {@link #summary(List, LocalDate, LocalDate)}. */
+    @Transactional(readOnly = true)
+    public List<PnlSummary.Entry> entries(List<Long> accountIds, LocalDate startDate, LocalDate endDate) {
         ClosedRecordFilter filter = new ClosedRecordFilter(
                 new TradeFilter(null, null, null, null, Set.of(), startDate, endDate), null);
         List<PnlSummary.Entry> entries = new ArrayList<>();
@@ -88,7 +94,7 @@ public class PnlSummaryService {
                     .map(v -> new PnlSummary.Entry(v.key().type(), v.symbol(), v.key().closedAt(), v.realizedPnl()))
                     .forEach(entries::add);
         }
-        return PnlSummary.of(entries);
+        return entries;
     }
 
     @Transactional(readOnly = true)

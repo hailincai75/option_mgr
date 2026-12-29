@@ -1,5 +1,6 @@
 import { chooseFifoLots } from '../support/closeLots'
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
@@ -500,7 +501,7 @@ test.describe('FEAT-047 全部账户合并查看（三）：策略页、组合 G
     await expect(id(page, 'unrealized-summary-total-unrealized-pnl')).toHaveText('+245.35')
     await expect(id(page, 'unrealized-summary-excluded')).toHaveText(EXPIRED_1)
 
-    await id(page, 'nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expectAllMode(page)
     const zza = page.getByTestId('pnl-symbol-row').filter({ has: page.getByTestId('pnl-symbol-link').getByText('ZZA', { exact: true }) })
     await expect(zza).toHaveCount(1)
@@ -792,7 +793,7 @@ test.describe('FEAT-047 全部账户合并查看（三）：策略页、组合 G
     await expectPortfolio(page, '+6,700.00', '+12.00', m('-20.50'), EXPIRED_1)
     await expect(id(page, TID.greeks).getByTestId('greeks-summary-portfolio-no-underlying-price')).toHaveText('2 个标的无标的价，美元敞口未计入')
 
-    await id(page, 'nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     const zzd = page.getByTestId('pnl-symbol-row').filter({ has: page.getByTestId('pnl-symbol-link').getByText('ZZD', { exact: true }) })
     await expect(zzd.getByTestId('pnl-symbol-pnl')).toHaveText('+40.00')
   })

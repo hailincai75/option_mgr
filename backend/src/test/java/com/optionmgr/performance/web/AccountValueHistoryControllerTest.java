@@ -521,7 +521,7 @@ class AccountValueHistoryControllerTest {
         assertError("?range=all", "BAD_REQUEST", "range");
         assertError("?range=CUSTOM&startDate=2026-02-30&endDate=2026-12-16", "BAD_REQUEST", "startDate");
         assertError("?range=CUSTOM&startDate=2026-12-17&endDate=2026-12-16", "VALIDATION_ERROR", "endDate");
-        assertError("?range=CUSTOM&startDate=2026-12-17", "VALIDATION_ERROR", "endDate");
+        assertError("?range=CUSTOM", "VALIDATION_ERROR", "startDate");
         assertError("?startDate=2026-12-17", "VALIDATION_ERROR", "range");
         assertThat(mvc.perform(get(URL)).andReturn().getResponse().getStatus()).isEqualTo(400);
         assertThat(send("999", get(URL), null, 404).get("code").asText()).isEqualTo("ACCOUNT_NOT_FOUND");

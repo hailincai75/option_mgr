@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { gotoTab, navAnalysis, pickCustomRange } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { expect, MINUS, test } from '../support/fixtures'
@@ -6,8 +7,9 @@ import { expect, MINUS, test } from '../support/fixtures'
 /**
  * FEAT-063 盈亏汇总页显示当前未实现盈亏 (docs/requirements/FEAT-063-unrealized-on-pnl-page.md, Q339–Q342 all A;
  * contract docs/api/FEAT-063.md). The REST side (exact JSON, Q339 null rule, consistency with unrealized-summary,
- * boundaries) is in backend/.../systemtest/Feat063UnrealizedOnPnlSystemTest; here what the user sees on the 盈亏汇总
- * page (block "当前未实现（按当前行情）") and that it matches the positions page.
+ * boundaries) is in backend/.../systemtest/Feat063UnrealizedOnPnlSystemTest; here what the user sees and
+ * that it matches the positions page. Since FEAT-069 the block is the table "累计盈亏的组成" of the tab 总览 (columns
+ * 已实现 / 未实现 / 合计), shown for every range (Q367); the realized totals are on the tab 已实现 of the same page.
  *
  * Scenario U (fictional tickers; today Friday 2026-12-11, the 10:00 pull succeeds; multiplier 100):
  *   Account A (默认账户, id 1): R1 转入 100 IXQZ 5,850.00 → 卖出 6,000.00 (11-05) stock +150.00; R2 STO ZEXA 12-18 50C
@@ -21,8 +23,6 @@ import { expect, MINUS, test } from '../support/fixtures'
 const ny = (local: string): string => nyInstant(local)
 const A_NAME = '默认账户'
 const B_NAME = '账户B'
-const TITLE = '当前未实现（按当前行情）'
-const RANGE_HINT = '合计只在不选日期范围时显示'
 const NOTE =
   '卖出期权在平仓、作废、被指派 / 行权之前，收到的权利金不计入已实现，而是体现在未实现（权利金 − 当前买回成本）；未实现已含开仓手续费、未扣平仓手续费，按行情计算，仅供参考。'
 const NO_QUOTE_1 = '1 个持仓无报价，未计入'
@@ -132,37 +132,37 @@ async function colorOf(l: Locator): Promise<'green' | 'red' | 'other'> {
   return 'other'
 }
 
-async function openPnl(page: Page, search = ''): Promise<void> {
-  await page.goto(`/pnl-summary${search}`)
+async function openPnl(page: Page): Promise<void> {
+  await page.goto('/pnl-analysis')
   await expect(id(page, 'pnl-unrealized')).toBeVisible()
 }
 
 async function navPnl(page: Page): Promise<void> {
-  await id(page, 'nav-pnl-summary').click()
-  await expect(page).toHaveURL(/\/pnl-summary/)
+  await navAnalysis(page, 'overview')
   await expect(id(page, 'pnl-unrealized')).toBeVisible()
 }
 
-/** 未实现一行: option / stock / total. */
+/** Column 未实现: option / stock / total. */
 async function expectUnrealized(page: Page, option: string, stock: string, total: string): Promise<void> {
   await expect(id(page, 'pnl-unrealized-option')).toHaveText(option)
   await expect(id(page, 'pnl-unrealized-stock')).toHaveText(stock)
   await expect(id(page, 'pnl-unrealized-total')).toHaveText(total)
 }
 
-/** 已实现 + 当前未实现: option / stock / total. */
+/** Column 合计: option / stock / total (no fees in scenario U). */
 async function expectCombined(page: Page, option: string, stock: string, total: string): Promise<void> {
-  await expect(id(page, 'pnl-combined')).toBeVisible()
-  await expect(id(page, 'pnl-combined')).toContainText('已实现 + 当前未实现：')
+  await expect(page.locator('[data-testid^="pnl-composition-row-"] td:first-child')).toHaveText(['期权', '股票', '合计'])
   await expect(id(page, 'pnl-combined-option')).toHaveText(option)
   await expect(id(page, 'pnl-combined-stock')).toHaveText(stock)
   await expect(id(page, 'pnl-combined-total')).toHaveText(total)
-  await expect(id(page, 'pnl-combined-range-hint')).toHaveCount(0)
 }
 
+/** On the tab 已实现; back to 总览 afterwards. */
 async function expectRealized(page: Page, line: string, breakdown?: string): Promise<void> {
+  await gotoTab(page, 'realized')
   await expect(id(page, 'pnl-total-line')).toHaveText(line)
   if (breakdown !== undefined) await expect(id(page, 'pnl-total-breakdown')).toHaveText(breakdown)
+  await gotoTab(page, 'overview')
 }
 
 async function switchTo(page: Page, accountId: number, name: string): Promise<void> {
@@ -205,11 +205,9 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     await scenarioU(page)
     await openPnl(page)
     await expectRealized(page, `共 2 笔，已实现盈亏合计 ${MINUS}30.00`, `期权 1 笔 ${MINUS}180.00 · 股票 1 笔 +150.00`)
-    await expect(id(page, 'pnl-unrealized-title-link')).toHaveText(TITLE)
+    await expect(id(page, 'pnl-unrealized')).toContainText('累计盈亏的组成')
+    await expect(id(page, 'pnl-unrealized-title-link')).toHaveText('未实现')
     await expectUnrealized(page, '+90.00', '+200.00', '+290.00')
-    await expect(id(page, 'pnl-unrealized-line')).toContainText('期权 未实现')
-    await expect(id(page, 'pnl-unrealized-line')).toContainText('股票 未实现')
-    await expect(id(page, 'pnl-unrealized-line')).toContainText('合计 未实现')
     await expect(id(page, 'pnl-unrealized-quote-time')).toHaveText('2026-12-11 10:00')
     await expect(id(page, 'pnl-unrealized-excluded')).toHaveText(NO_QUOTE_1)
     await expectCombined(page, `${MINUS}90.00`, '+350.00', '+260.00')
@@ -221,6 +219,7 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     expect(await colorOf(id(page, 'pnl-combined-option'))).toBe('red')
     expect(await colorOf(id(page, 'pnl-combined-total'))).toBe('green')
     // the tables stay realized only (no unrealized column)
+    await gotoTab(page, 'realized')
     for (const card of ['pnl-by-symbol', 'pnl-by-month']) {
       const headers = (await id(page, card).locator('thead th').allTextContents()).map((h) => h.trim())
       expect(headers.slice(1)).toEqual(['笔数', '期权', '股票', '合计'])
@@ -236,29 +235,25 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     await expectPositionsTotals(page, '+90.00', '+200.00', '+290.00')
   })
 
-  test('AC4: range 2026-12-01 ~ 2026-12-11: realized 1 / −180.00, unrealized unchanged, combined replaced by the hint; only a start date → hint too; clear → AC2 again', async ({ page }) => {
+  test('AC4: range 2026-12-01 ~ 2026-12-11: realized 1 / −180.00, unrealized and combined unchanged (FEAT-069, Q367); only a start date → the same; 全部 → AC2 again', async ({ page }) => {
     await scenarioU(page)
     await openPnl(page)
     await expectCombined(page, `${MINUS}90.00`, '+350.00', '+260.00')
-    await id(page, 'pnl-filter-start-date').fill('2026-12-01')
-    await id(page, 'pnl-filter-end-date').fill('2026-12-11')
-    await id(page, 'pnl-filter-submit').click()
+    await pickCustomRange(page, '2026-12-01', '2026-12-11')
     await expectRealized(page, `共 1 笔，已实现盈亏合计 ${MINUS}180.00`)
     await expectUnrealized(page, '+90.00', '+200.00', '+290.00')
     await expect(id(page, 'pnl-unrealized-excluded')).toHaveText(NO_QUOTE_1)
-    await expect(id(page, 'pnl-combined')).toHaveCount(0)
-    await expect(id(page, 'pnl-combined-range-hint')).toHaveText(RANGE_HINT)
+    await expectCombined(page, `${MINUS}90.00`, '+350.00', '+260.00')
 
-    await id(page, 'pnl-filter-clear').click()
+    await id(page, 'perf-range-ALL').click()
     await expectRealized(page, `共 2 笔，已实现盈亏合计 ${MINUS}30.00`)
     await expectCombined(page, `${MINUS}90.00`, '+350.00', '+260.00')
 
-    // only a start date is a range too (Q339)
-    await id(page, 'pnl-filter-start-date').fill('2026-11-01')
-    await id(page, 'pnl-filter-end-date').fill('')
-    await id(page, 'pnl-filter-submit').click()
-    await expect(id(page, 'pnl-combined-range-hint')).toHaveText(RANGE_HINT)
+    // only a start date
+    await pickCustomRange(page, '2026-11-01', '')
+    await expectRealized(page, `共 2 笔，已实现盈亏合计 ${MINUS}30.00`)
     await expectUnrealized(page, '+90.00', '+200.00', '+290.00')
+    await expectCombined(page, `${MINUS}90.00`, '+350.00', '+260.00')
   })
 
   test('AC5: quotes refreshed (P1 mark 2.50) without reloading the page: option +160.00, total +360.00; combined −20.00 | +350.00 | +330.00; realized unchanged; quote 10:05', async ({ page }) => {
@@ -317,7 +312,7 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     const b = await scenarioU(page)
     await openPnl(page)
     await switchTo(page, b, B_NAME)
-    await expect(id(page, 'pnl-total')).toHaveText('0.00')
+    await expect(id(page, 'pnl-realized-total')).toHaveText('0.00')
     await expectUnrealized(page, '+50.00', '0.00', '+50.00')
     await expect(id(page, 'pnl-unrealized-excluded')).toHaveCount(0)
     await expectCombined(page, '+50.00', '0.00', '+50.00')
@@ -366,7 +361,7 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     await fixNow(page, ny('2026-12-11T10:00'))
     setApiAccount(1)
     await openPnl(page)
-    await expect(id(page, 'pnl-total')).toHaveText('0.00')
+    await expect(id(page, 'pnl-realized-total')).toHaveText('0.00')
     await expectUnrealized(page, '0.00', '0.00', '0.00')
     await expect(id(page, 'pnl-unrealized-quote-time')).toHaveText('—')
     await expect(id(page, 'pnl-unrealized-excluded')).toHaveCount(0)
@@ -379,7 +374,7 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     await page.route((u) => u.pathname.startsWith('/api/pnl-summary'), (r) =>
       r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'INTERNAL_ERROR', message: '服务器内部错误', status: 500, path: '/api/pnl-summary', timestamp: '2026-12-11T15:01:00Z', details: [] }) }),
     )
-    await page.goto('/pnl-summary')
+    await page.goto('/pnl-analysis')
     await expect(id(page, 'pnl-error')).toBeVisible()
     await expect(id(page, 'pnl-unrealized-option')).toHaveCount(0)
   })

@@ -19,8 +19,12 @@ import type {
   StockTradePage,
 } from '../api/types'
 import { App } from '../App'
+import { SUMMARY_ALL } from '../test/pnlFixtures'
 import { jsonResponse, mockFetch, renderWithProviders } from '../test/render'
 import userEvent from '../test/userEvent'
+
+// The chart library draws on canvas, which jsdom lacks.
+vi.mock('@ant-design/plots', () => import('../test/plotsMock'))
 
 // ---------------------------------------------------------------------------
 // FEAT-046 scene L (fictional accounts 甲账户 id 1 / 乙账户 id 2, tickers QRTV / IXQZ), served per
@@ -423,8 +427,7 @@ const CASH: Record<Scope, CashSummary> = {
 }
 
 const PNL_ALL: PnlSummary = {
-  startDate: null,
-  endDate: null,
+  ...SUMMARY_ALL,
   closedCount: 3,
   realizedPnlTotal: '140.00',
   option: { closedCount: 2, realizedPnl: '90.00' },
@@ -787,7 +790,7 @@ describe('FEAT-046 closed records in 全部账户 mode (acceptance 4, 5, 6)', ()
   it('a pnl-summary month deep link lands on the merged closed list', async () => {
     rememberAll()
     const requests = startServer()
-    renderApp('/pnl-summary')
+    renderApp('/pnl-analysis?tab=realized')
     const monthLinks = await screen.findAllByTestId('pnl-month-link')
     await userEvent.click(nth(monthLinks, 0))
     await waitFor(() => {

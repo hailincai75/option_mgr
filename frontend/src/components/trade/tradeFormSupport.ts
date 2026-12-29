@@ -93,7 +93,7 @@ export async function refreshAfterChange(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: stockPositionQueryKeys.all }),
     // FEAT-042: ad-hoc closure alerts count option positions, so they refresh with them.
     queryClient.invalidateQueries({ queryKey: adhocClosureAlertQueryKeys.all }),
-    // FEAT-031: both 统计 queries follow every trade, close, expiration / assignment / exercise,
+    // FEAT-031: 交易分析 and the expiration weeks follow every trade, close, expiration / assignment / exercise,
     // expiration adjustment, edit, delete and stock trade.
     queryClient.invalidateQueries({ queryKey: statisticsQueryKeys.all }),
     // FEAT-064: past days are recalculated from the current records (rule 5).

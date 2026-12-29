@@ -4,7 +4,6 @@ import {
   percentText,
   plotNumber,
   ratioText,
-  weekLabel,
 } from './statisticsLabels'
 
 describe('statisticsLabels', () => {
@@ -15,8 +14,7 @@ describe('statisticsLabels', () => {
     expect(ratioText(null)).toBe('—')
   })
 
-  it('formats week labels (Q282) and histogram bins', () => {
-    expect(weekLabel('2026-12-14', '2026-12-20')).toBe('12-14 ~ 12-20')
+  it('formats histogram bins', () => {
     expect(binLabel('-150', '-100')).toBe('[−150, −100)')
     expect(binLabel('0', '50')).toBe('[0, 50)')
     expect(binLabel('1000', '2000')).toBe('[1,000, 2,000)')

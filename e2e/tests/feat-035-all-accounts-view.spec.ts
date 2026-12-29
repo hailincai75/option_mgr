@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { pickCustomRange } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
@@ -473,13 +474,11 @@ test.describe('FEAT-035 全部账户合并查看（一）', () => {
       expect(headers, `${card}: no 账户 column (Q222)`).not.toContain('账户')
     }
 
-    await id(page, 'pnl-filter-start-date').fill('2026-11-01')
-    await id(page, 'pnl-filter-end-date').fill('2026-11-30')
-    await id(page, 'pnl-filter-submit').click()
+    await pickCustomRange(page, '2026-11-01', '2026-11-30')
     await expect.poll(() => pnlRows(page, 'symbol')).toEqual(['QRTV 1 +60.00 — +60.00'])
     await expect(id(page, 'pnl-total')).toHaveText('+60.00')
 
-    await id(page, 'pnl-filter-clear').click()
+    await id(page, 'perf-range-ALL').click()
     // let the clear-driven refetch settle (back to the full range) before opening the account switcher
     await expect(id(page, 'pnl-total')).toHaveText('+90.00')
     await switchTo(page, 2, B_NAME)

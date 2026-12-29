@@ -14,6 +14,7 @@ import {
 } from '../components/position/batchExpire'
 import { ClosePositionModal } from '../components/position/ClosePositionModal'
 import { ExercisePositionModal } from '../components/position/ExercisePositionModal'
+import { ExpirationWeeksSection } from '../components/position/ExpirationWeeksSection'
 import { ExpirePositionModal } from '../components/position/ExpirePositionModal'
 import {
   EXPIRY_FILTER_OPTIONS,
@@ -323,6 +324,7 @@ export function PositionsPage() {
           />
         )}
       </Card>
+      <ExpirationWeeksSection />
       {/* FEAT-011: stock positions below the option positions; FEAT-010 (Q109): hidden while filtering. */}
       {filtering ? (
         <Card title="股票持仓" data-testid="positions-stock-hidden-card">

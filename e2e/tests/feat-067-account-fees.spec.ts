@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { gotoTab, navAnalysis, pickCustomRange } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
@@ -16,7 +17,9 @@ import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
  *   测试丁  12-14 deposit 5,000.00, STO QRTV 2027-01-15 40P 119.35.
  *
  * Test ids (contract): cash-transfer-type-fee, transfer-edit-type-fee, perf-breakdown-source-row-account-fees,
- * pnl-account-fees, pnl-combined-after-fees, dashboard-account-fees-total, dashboard-account-fees-month.
+ * pnl-account-fees, dashboard-account-fees-total, dashboard-account-fees-month. FEAT-069: 账户表现 and 盈亏汇总 are the
+ * tabs 总览 and 已实现 of 盈亏分析; the fee is a row of the table "累计盈亏的组成" (pnl-combined-before-fees /
+ * -account-fees / -total), and with another range than 全部 also the line pnl-account-fees-line.
  */
 
 const JIA = '测试甲'
@@ -182,28 +185,40 @@ async function expectPerformance(
 const AS_FEE = { net: '9,000.00', cumulative: '+143.70', range: '+94.35', stock: '+50.00', option: '+69.35', fee: m('25.00') }
 const AS_WITHDRAWAL = { net: '8,975.00', cumulative: '+168.70', range: '+119.35', stock: '+50.00', option: '+69.35', fee: null }
 
-const PNL_FEE_LINE = (fees: string): string => `账户费用 ${fees}（不计入笔数，也不在下面的表格里）`
+const ALL_FEE_ROWS = ['期权', '股票', '扣除费用前', '费用', '合计']
 
-/** 盈亏汇总: totals, fee line and 扣除费用后合计 (null = not shown). */
-async function expectPnl(page: Page, e: { count: string; total: string; fees: string | null; combined: string | null; after: string | null }): Promise<void> {
+/**
+ * 盈亏分析: 已实现 has the totals and no fee; 总览 has the composition since the first record (`before` / `fees` / `total`,
+ * `fees` null = no fee rows) and `rangeFees`, the line of a range other than 全部 (null = no line). Ends on 总览.
+ */
+async function expectPnl(
+  page: Page,
+  e: { count: string; realized: string; before: string; fees: string | null; total: string; rangeFees?: string | null },
+): Promise<void> {
+  await gotoTab(page, 'realized')
   await expect(id(page, 'pnl-total-count')).toHaveText(e.count)
-  await expect(id(page, 'pnl-total')).toHaveText(e.total)
-  const body = id(page, 'pnl-page')
+  await expect(id(page, 'pnl-total')).toHaveText(e.realized)
+  await expect(id(page, 'pnl-account-fees')).toHaveCount(0)
+  await expect(id(page, 'pnl-composition-table')).toHaveCount(0)
+
+  await gotoTab(page, 'overview')
+  await expect(id(page, 'pnl-combined-total')).toHaveText(e.total)
+  await expect(id(page, 'perf-cumulative-pnl')).toHaveText(e.total)
+  const rowLabels = page.locator('[data-testid^="pnl-composition-row-"] td:first-child')
   if (e.fees === null) {
-    await expect(id(page, 'pnl-account-fees')).toHaveCount(0)
-    await expect(body).not.toContainText('不计入笔数')
+    expect(e.before, 'without fees the total is the only sum').toBe(e.total)
+    await expect(rowLabels).toHaveText(['期权', '股票', '合计'])
   } else {
-    await expect(id(page, 'pnl-account-fees')).toContainText(e.fees)
-    await expect(body).toContainText(PNL_FEE_LINE(e.fees))
+    await expect(rowLabels).toHaveText(ALL_FEE_ROWS)
+    await expect(id(page, 'pnl-combined-before-fees')).toHaveText(e.before)
+    await expect(id(page, 'pnl-composition-row-account-fees').locator('td')).toHaveText(['费用', DASH, DASH, e.fees])
   }
-  if (e.combined === null) await expect(id(page, 'pnl-combined')).toHaveCount(0)
-  else await expect(id(page, 'pnl-combined-total')).toHaveText(e.combined)
-  if (e.after === null) {
-    await expect(id(page, 'pnl-combined-after-fees')).toHaveCount(0)
-    await expect(body).not.toContainText('扣除费用后合计')
+  const rangeFees = e.rangeFees ?? null
+  if (rangeFees === null) {
+    await expect(id(page, 'pnl-account-fees-line')).toHaveCount(0)
   } else {
-    await expect(id(page, 'pnl-combined-after-fees')).toContainText(e.after)
-    await expect(body).toContainText(`扣除费用后合计 ${e.after}`)
+    await expect(id(page, 'pnl-account-fees-line')).toHaveText(`所选范围内的账户费用 ${rangeFees}`)
+    await expect(id(page, 'pnl-account-fees')).toHaveText(rangeFees)
   }
 }
 
@@ -420,32 +435,28 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     })
   })
 
-  test('AC5: 盈亏汇总：费用行和扣除费用后合计 +143.70 = 累计盈亏；选日期后只有费用行 / 都没有；首页一行小字', async ({ page }) => {
+  test('AC5: 盈亏分析：组成表的费用行和合计 +143.70 = 累计盈亏；选日期后组成不变（FEAT-069），范围内有费用时另有一行；首页一行小字', async ({ page }) => {
     await seedJia('FEE')
     await go(page, '/pnl-summary')
-    await expectPnl(page, { count: '1', total: '+68.70', fees: m('25.00'), combined: '+168.70', after: '+143.70' })
-    expect(await colorOf(id(page, 'pnl-account-fees'))).toBe('red')
+    const all = { count: '1', realized: '+68.70', before: '+168.70', fees: m('25.00'), total: '+143.70' }
+    await expectPnl(page, all)
+    expect(await colorOf(id(page, 'pnl-combined-account-fees'))).toBe('red')
     // the tables stay trades only
+    await gotoTab(page, 'realized')
     await expect(id(page, 'pnl-symbol-row')).toHaveCount(1)
     await expect(id(page, 'pnl-symbol-total-pnl')).toHaveText('+68.70')
     await expect(id(page, 'pnl-month-total-pnl')).toHaveText('+68.70')
     await expect(id(page, 'pnl-by-symbol')).not.toContainText('25.00')
 
-    const pick = async (from: string, to: string): Promise<void> => {
-      await id(page, 'pnl-filter-start-date').fill(from)
-      await id(page, 'pnl-filter-end-date').fill(to)
-      await id(page, 'pnl-filter-submit').click()
-    }
-    await pick('2026-12-15', '2026-12-15')
-    await expectPnl(page, { count: '0', total: '0.00', fees: m('25.00'), combined: null, after: null })
+    await pickCustomRange(page, '2026-12-15', '2026-12-15')
     await expect(id(page, 'pnl-empty')).toHaveText('所选范围内没有平仓记录')
-    await pick('2026-12-16', '2026-12-16')
-    await expectPnl(page, { count: '1', total: '+68.70', fees: null, combined: null, after: null })
-    await id(page, 'pnl-filter-clear').click()
-    await expectPnl(page, { count: '1', total: '+68.70', fees: m('25.00'), combined: '+168.70', after: '+143.70' })
+    await expectPnl(page, { ...all, count: '0', realized: '0.00', rangeFees: m('25.00') })
+    expect(await colorOf(id(page, 'pnl-account-fees'))).toBe('red')
+    await pickCustomRange(page, '2026-12-16', '2026-12-16')
+    await expectPnl(page, all)
+    await id(page, 'perf-range-ALL').click()
+    await expectPnl(page, all)
 
-    await id(page, 'nav-performance').click()
-    await expect(id(page, 'perf-cumulative-pnl')).toHaveText('+143.70')
     await id(page, 'nav-home').click()
     await expectHome(page, [m('25.00'), m('25.00')])
     expect(await colorOf(id(page, 'dashboard-account-fees-total'))).toBe('red')
@@ -466,8 +477,8 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     await go(page, `/performance${custom('2026-12-14', '2026-12-16')}`)
     await id(page, 'perf-range-pnl').click()
     await expectPerformance(page, AS_WITHDRAWAL)
-    await id(page, 'nav-pnl-summary').click()
-    await expectPnl(page, { count: '1', total: '+68.70', fees: null, combined: '+168.70', after: null })
+    await navAnalysis(page, 'realized')
+    await expectPnl(page, { count: '1', realized: '+68.70', before: '+168.70', fees: null, total: '+168.70' })
     await id(page, 'nav-home').click()
     await expectHome(page, null)
     await id(page, 'nav-cash').click()
@@ -479,11 +490,11 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     await go(page, '/')
     await markDocument(page)
     await expectHome(page, null)
-    const visit = async (e: { performance: Parameters<typeof expectPerformance>[1]; combined: string; after: string | null }): Promise<void> => {
+    const visit = async (e: { performance: Parameters<typeof expectPerformance>[1]; before: string; total: string }): Promise<void> => {
       const fee = e.performance.fee
-      await id(page, 'nav-pnl-summary').click()
-      await expectPnl(page, { count: '1', total: '+68.70', fees: fee, combined: e.combined, after: e.after })
-      await id(page, 'nav-performance').click() // default range 全部 = 12-14 ~ 12-16
+      await navAnalysis(page, 'realized')
+      await expectPnl(page, { count: '1', realized: '+68.70', before: e.before, fees: fee, total: e.total })
+      await id(page, 'nav-pnl-analysis').click() // default range 全部 = 12-14 ~ 12-16
       await expect(id(page, 'perf-cards')).toBeVisible()
       await id(page, 'perf-range-pnl').click()
       await expectPerformance(page, e.performance)
@@ -492,19 +503,19 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
       await id(page, 'nav-cash').click()
       await expect(id(page, 'cash-ledger-row').first()).toBeVisible()
     }
-    await visit({ performance: AS_WITHDRAWAL, combined: '+168.70', after: null })
+    await visit({ performance: AS_WITHDRAWAL, before: '+168.70', total: '+168.70' })
 
     let d = await openEditX(page)
     await id(d, 'transfer-edit-type-fee').check()
     await submitEdit(d)
-    await visit({ performance: AS_FEE, combined: '+168.70', after: '+143.70' })
+    await visit({ performance: AS_FEE, before: '+168.70', total: '+143.70' })
 
     d = await openEditX(page)
     await id(d, 'transfer-edit-amount').fill('30.00')
     await submitEdit(d)
     await cash.expectSummary('4,038.70', '0.00', '4,038.70')
     await visit({
-      performance: { ...AS_FEE, cumulative: '+138.70', range: '+89.35', fee: m('30.00') }, combined: '+168.70', after: '+138.70',
+      performance: { ...AS_FEE, cumulative: '+138.70', range: '+89.35', fee: m('30.00') }, before: '+168.70', total: '+138.70',
     })
 
     d = await openEditX(page)
@@ -512,14 +523,14 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     await id(d, 'transfer-edit-time').fill('2026-12-16T12:00')
     await submitEdit(d)
     await expect(id(ledgerRow(page, REMARK), 'cash-ledger-time')).toHaveText('2026-12-16 12:00')
-    await visit({ performance: AS_FEE, combined: '+168.70', after: '+143.70' })
+    await visit({ performance: AS_FEE, before: '+168.70', total: '+143.70' })
 
     await id(ledgerRow(page, REMARK), 'cash-ledger-delete').click()
     const del = dialog(page, 'transfer-delete-modal')
     await id(del, 'transfer-delete-confirm').click()
     await expect(del).toBeHidden()
     await cash.expectSummary('4,068.70', '0.00', '4,068.70')
-    await visit({ performance: { ...AS_WITHDRAWAL, net: '9,000.00' }, combined: '+168.70', after: null })
+    await visit({ performance: { ...AS_WITHDRAWAL, net: '9,000.00' }, before: '+168.70', total: '+168.70' })
     await expectNoReload(page)
   })
 
@@ -534,8 +545,8 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     await expectPerformance(page, {
       net: '11,000.00', cumulative: '+133.70', range: '+84.35', stock: '+50.00', option: '+69.35', fee: m('35.00'),
     })
-    await id(page, 'nav-pnl-summary').click()
-    await expectPnl(page, { count: '1', total: '+68.70', fees: m('35.00'), combined: '+168.70', after: '+133.70' })
+    await navAnalysis(page, 'realized')
+    await expectPnl(page, { count: '1', realized: '+68.70', before: '+168.70', fees: m('35.00'), total: '+133.70' })
     await id(page, 'nav-home').click()
     await expectHome(page, [m('35.00'), m('35.00')])
     await id(page, 'nav-cash').click()

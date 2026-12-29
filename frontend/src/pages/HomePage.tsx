@@ -9,6 +9,7 @@ import { dashboardQueryKeys, getDashboard } from '../api/dashboard'
 import { getHealth, healthQueryKey } from '../api/health'
 import type { Dashboard } from '../api/types'
 import { ExpirationAlertsCard } from '../components/alerts/ExpirationAlertsCard'
+import { ANALYSIS_PATH } from '../components/analysis/analysisSearch'
 import { AdhocClosureAlerts } from '../components/calendar/AdhocClosureAlerts'
 import { CashSummaryCard } from '../components/cash/CashSummaryCard'
 import { positionsUrlForExpiry } from '../components/position/expiryFilter'
@@ -240,8 +241,8 @@ export function HomePage() {
             title="已实现盈亏"
             size="small"
             extra={
-              <Link to="/pnl-summary" data-testid="dashboard-pnl-link">
-                盈亏汇总
+              <Link to={`${ANALYSIS_PATH}?tab=realized&range=ALL`} data-testid="dashboard-pnl-link">
+                盈亏分析
               </Link>
             }
             data-testid="dashboard-pnl-card"

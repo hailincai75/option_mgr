@@ -26,6 +26,7 @@ class Feat064ValueHistorySystemTest extends Feat064ValueHistorySystemTestBase {
         assertThat(h).isEqualTo(parse("""
                 {
                   "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16",
+                  "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16" },
                   "firstValuedDate": "2026-12-14", "lastValuedDate": "2026-12-16",
                   "summary": {
                     "valuedCount": 3, "estimatedCount": 0, "gapCount": 0,
@@ -242,6 +243,7 @@ class Feat064ValueHistorySystemTest extends Feat064ValueHistorySystemTestBase {
         for (String scope : List.of(JIA, ALL)) {
             assertThat(history(scope)).as(scope).isEqualTo(parse("""
                     { "asOfDate": "2026-12-16", "range": "ALL", "startDate": null, "endDate": "2026-12-16",
+                      "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": null, "endDate": "2026-12-16" },
                       "firstValuedDate": null, "lastValuedDate": null,
                       "summary": { "valuedCount": 0, "estimatedCount": 0, "gapCount": 0, "latest": null,
                         "rangePnl": null, "rangePnlFromDate": null, "rangePnlToDate": null, "breakdown": null },

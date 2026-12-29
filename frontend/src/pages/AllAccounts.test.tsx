@@ -15,8 +15,12 @@ import type {
   UnrealizedSummaryResponse,
 } from '../api/types'
 import { App } from '../App'
+import { SUMMARY_ALL } from '../test/pnlFixtures'
 import { jsonResponse, mockFetch, renderWithProviders } from '../test/render'
 import userEvent from '../test/userEvent'
+
+// The chart library draws on canvas, which jsdom lacks.
+vi.mock('@ant-design/plots', () => import('../test/plotsMock'))
 
 // ---------------------------------------------------------------------------
 // FEAT-035 scene S (fictional accounts 甲账户 / 乙账户 and tickers QRTV / IXQZ), served per
@@ -241,13 +245,12 @@ function pnl(closedCount: number, total: string, months: [string, number, string
   const part = (count: number, value: string) => ({ closedCount: count, realizedPnl: value })
   const none = part(0, '0.00')
   return {
-    startDate: null,
-    endDate: null,
+    ...SUMMARY_ALL,
     closedCount,
     realizedPnlTotal: total,
     option: part(closedCount, total),
     stock: none,
-    bySymbol: [
+    symbolRanking: [
       { symbol: 'QRTV', closedCount, realizedPnl: total, option: part(closedCount, total), stock: none },
     ],
     byMonth: months.map(([month, count, value]) => ({
@@ -716,7 +719,7 @@ describe('FEAT-035 pnl summary (acceptance 7)', () => {
   it('shows the backend all-account rows without an 账户 column', async () => {
     rememberAll()
     const requests = startServer()
-    renderApp('/pnl-summary')
+    renderApp('/pnl-analysis?tab=realized')
     expect(await screen.findByTestId('pnl-total-line')).toHaveTextContent('+90.00')
     expect(byTestId('pnl-by-symbol')).toHaveTextContent('QRTV')
     expect(byTestId('pnl-by-month')).toHaveTextContent('2026-10')

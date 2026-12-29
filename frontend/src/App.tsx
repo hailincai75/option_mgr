@@ -1,11 +1,12 @@
 import { Alert, Button, ConfigProvider, Layout, Menu, Spin, Typography } from 'antd'
-import { lazy, Suspense } from 'react'
-import { Link, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense, type ReactNode } from 'react'
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAccount } from './account/AccountContext'
 import { ALL_ACCOUNTS_READ_ONLY_HINT } from './account/allAccountsLabels'
 import { AccountProvider, type AccountsStatus } from './account/AccountProvider'
 import { ApiError } from './api/client'
 import { ExpirationAlertsBadge } from './components/alerts/ExpirationAlertsBadge'
+import { ANALYSIS_PATH, legacySearch, type LegacyPage } from './components/analysis/analysisSearch'
 import { AccountSwitcher } from './components/account/AccountSwitcher'
 import { SingleAccountOnly } from './components/account/AllAccountsPlaceholder'
 import { AccountsPage } from './pages/AccountsPage'
@@ -15,22 +16,23 @@ import { ClosedTradesPage } from './pages/ClosedTradesPage'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { TradeEntryPage } from './pages/TradeEntryPage'
-import { PnlSummaryPage } from './pages/PnlSummaryPage'
 import { PositionsPage } from './pages/PositionsPage'
 import { StockTradeEntryPage } from './pages/StockTradeEntryPage'
 import { StockTradesPage } from './pages/StockTradesPage'
 import { TradeListPage } from './pages/TradeListPage'
 import { StrategiesPage } from './pages/StrategiesPage'
 
-// FEAT-031: the 统计 page (and the chart library) is loaded only when opened.
-const StatisticsPage = lazy(() =>
-  import('./pages/StatisticsPage').then((module) => ({ default: module.StatisticsPage })),
+// FEAT-069: the 盈亏分析 page (and the chart library, FEAT-031) is loaded only when opened.
+const PnlAnalysisPage = lazy(() =>
+  import('./pages/PnlAnalysisPage').then((module) => ({ default: module.PnlAnalysisPage })),
 )
 
-// FEAT-064: lazy for the same reason (chart library).
-const PerformancePage = lazy(() =>
-  import('./pages/PerformancePage').then((module) => ({ default: module.PerformancePage })),
-)
+/** FEAT-069 rule 8: an old page's URL opens the matching tab, with its parameters. */
+function LegacyRedirect({ page }: { page: LegacyPage }): ReactNode {
+  const { search } = useLocation()
+  const next = legacySearch(page, new URLSearchParams(search))
+  return <Navigate replace to={`${ANALYSIS_PATH}?${next.toString()}`} />
+}
 
 /** BUG-010: tighter than antd's 16 px, so every item fits beside a long account name at 1280 px. */
 const NAV_THEME = { components: { Menu: { itemPaddingInline: 10 } } }
@@ -77,29 +79,12 @@ const NAV_ITEMS = [
       </Link>
     ),
   },
+  // FEAT-069: replaces 盈亏汇总, 统计 and 账户表现.
   {
-    key: '/pnl-summary',
+    key: ANALYSIS_PATH,
     label: (
-      <Link to="/pnl-summary" data-testid="nav-pnl-summary">
-        盈亏汇总
-      </Link>
-    ),
-  },
-  // FEAT-031: 统计 charts, after 盈亏汇总.
-  {
-    key: '/statistics',
-    label: (
-      <Link to="/statistics" data-testid="nav-statistics">
-        统计
-      </Link>
-    ),
-  },
-  // FEAT-064 (Q348): 账户表现, after 统计.
-  {
-    key: '/performance',
-    label: (
-      <Link to="/performance" data-testid="nav-performance">
-        账户表现
+      <Link to={ANALYSIS_PATH} data-testid="nav-pnl-analysis">
+        盈亏分析
       </Link>
     ),
   },
@@ -236,36 +221,24 @@ export function App() {
             />
             <Route path="strategies" element={<StrategiesPage />} />
             <Route path="closed" element={<ClosedTradesPage />} />
-            <Route path="pnl-summary" element={<PnlSummaryPage />} />
-            {/* FEAT-031 (Q272): the page itself shows the account buttons in 全部账户 mode. */}
+            {/* Q272: 交易分析 itself shows the account buttons in 全部账户 mode. */}
             <Route
-              path="statistics"
+              path={ANALYSIS_PATH}
               element={
                 <Suspense
                   fallback={
-                    <div data-testid="statistics-page-loading" style={{ textAlign: 'center', padding: 48 }}>
+                    <div data-testid="pnl-analysis-page-loading" style={{ textAlign: 'center', padding: 48 }}>
                       <Spin />
                     </div>
                   }
                 >
-                  <StatisticsPage />
+                  <PnlAnalysisPage />
                 </Suspense>
               }
             />
-            <Route
-              path="performance"
-              element={
-                <Suspense
-                  fallback={
-                    <div data-testid="performance-page-loading" style={{ textAlign: 'center', padding: 48 }}>
-                      <Spin />
-                    </div>
-                  }
-                >
-                  <PerformancePage />
-                </Suspense>
-              }
-            />
+            <Route path="pnl-summary" element={<LegacyRedirect page="pnl-summary" />} />
+            <Route path="statistics" element={<LegacyRedirect page="statistics" />} />
+            <Route path="performance" element={<LegacyRedirect page="performance" />} />
             <Route
               path="trades/new"
               element={

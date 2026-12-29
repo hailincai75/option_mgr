@@ -313,7 +313,7 @@ test.describe('FEAT-061 premium not in stock cost', () => {
     await assign('2026-10-16', '40', 'PUT')
     await page.goto('/statistics')
     await expect(id(page, 'statistics-page')).toBeVisible()
-    await id(page, 'stats-range-ALL').click()
+    await id(page, 'perf-range-ALL').click()
     await expect(id(page, 'stats-win-loss-included')).toHaveText('1')
     await expect(id(page, 'stats-win-loss-wins')).toHaveText('1')
     await expect(id(page, 'stats-win-loss-losses')).toHaveText('0')

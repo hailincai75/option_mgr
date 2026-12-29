@@ -297,18 +297,21 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
     // ================================================================== contract shape checks
 
     void assertStatsShape(JsonNode s) {
-        for (String f : List.of("range", "startDate", "endDate", "asOfDate", "monthlyRealized", "monthlyPremium",
+        for (String f : List.of("range", "startDate", "endDate", "asOfDate", "period", "monthlyRealized",
+                "monthlyPremium",
                 "bySymbol", "winLoss", "endings")) {
             assertThat(s.has(f)).as("field %s present in %s", f, s).isTrue();
         }
-        assertThat(s.get("range").asText()).isIn("THIS_YEAR", "LAST_12_MONTHS", "ALL", "CUSTOM");
+        assertThat(s.get("range").asText()).isIn("LAST_1_MONTH", "LAST_3_MONTHS", "THIS_YEAR", "LAST_12_MONTHS", "ALL",
+                "CUSTOM");
         assertThat(s.get("asOfDate").asText()).isEqualTo(LocalDate.parse(s.get("asOfDate").asText()).toString());
         assertThat(s.get("endDate").isTextual()).as("endDate never null").isTrue();
         if (!s.get("startDate").isNull()) {
             assertThat(LocalDate.parse(s.get("startDate").asText()))
                     .isBeforeOrEqualTo(LocalDate.parse(s.get("endDate").asText()));
         } else {
-            assertThat(s.get("range").asText()).as("startDate null only for ALL").isEqualTo("ALL");
+            assertThat(s.get("range").asText()).as("startDate null only without a start: ALL, or CUSTOM with an end only")
+                    .isIn("ALL", "CUSTOM");
         }
 
         // A
@@ -831,7 +834,7 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
             for (String q : List.of("range=FOO", "range=all", "range=custom")) {
                 Resp r = get(STATS + "?" + q);
                 assertErrorShape(r, 400, "BAD_REQUEST", STATS);
-                assertThat(details(r)).as(q).containsExactly("range=范围只能是 THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
+                assertThat(details(r)).as(q).containsExactly("range=范围只能是 LAST_1_MONTH、LAST_3_MONTHS、THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
             }
             Resp r1 = get(STATS + "?range=CUSTOM&startDate=2026-02-30&endDate=2026-03-01");
             assertErrorShape(r1, 400, "BAD_REQUEST", STATS);
@@ -849,18 +852,17 @@ class Feat031StatisticsSystemTest extends OptionTradeSystemTestBase {
         }
 
         @Test
-        @DisplayName("自定义缺日期 / 非自定义带日期 → VALIDATION_ERROR")
+        @DisplayName("自定义两端都没填 / 非自定义带日期 → VALIDATION_ERROR；只填一端可以（FEAT-069）")
         void validationErrors() {
-            Resp r1 = get(STATS + "?range=CUSTOM&endDate=2026-10-31");
-            assertErrorShape(r1, 400, "VALIDATION_ERROR", STATS);
-            assertThat(details(r1)).containsExactly("startDate=自定义范围需要开始日期");
-            Resp r2 = get(STATS + "?range=CUSTOM&startDate=2026-10-01");
-            assertErrorShape(r2, 400, "VALIDATION_ERROR", STATS);
-            assertThat(details(r2)).containsExactly("endDate=自定义范围需要结束日期");
+            JsonNode until = stats("range=CUSTOM&endDate=2026-10-31");
+            assertThat(until.get("startDate").isNull()).as("no record yet").isTrue();
+            assertThat(until.get("endDate").asText()).isEqualTo("2026-10-31");
+            JsonNode since = stats("range=CUSTOM&startDate=2026-10-01");
+            assertThat(since.get("startDate").asText()).isEqualTo("2026-10-01");
+            assertThat(since.get("endDate")).isEqualTo(since.get("asOfDate"));
             Resp r3 = get(STATS + "?range=CUSTOM");
             assertErrorShape(r3, 400, "VALIDATION_ERROR", STATS);
-            assertThat(details(r3)).containsExactlyInAnyOrder("startDate=自定义范围需要开始日期",
-                    "endDate=自定义范围需要结束日期");
+            assertThat(details(r3)).containsExactly("startDate=自定义范围至少要填开始日期或结束日期");
             for (String q : List.of("range=ALL&startDate=2026-10-01", "startDate=2026-10-01&endDate=2026-10-31",
                     "range=THIS_YEAR&endDate=2026-10-31", "range=LAST_12_MONTHS&startDate=2026-10-01&endDate=2026-10-31")) {
                 Resp r = get(STATS + "?" + q);

@@ -1,5 +1,6 @@
 import { chooseFifoLots } from '../support/closeLots'
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
@@ -482,7 +483,7 @@ test.describe('FEAT-023 按标的盈亏', () => {
     expect(await colorOf(ui.optionRow('QRTV', QRTV_55C).getByTestId(N.optUnrealized))).toBe('green')
   })
 
-  test('AC3 持仓页合计 +4,610.00 / +175.05、1 无报价 + 1 已到期 = 三张卡片之和；策略页没有全部标的合计；盈亏汇总 IXQZ / QFZ / QRTV / ZWLK', async ({ page }) => {
+  test('AC3 持仓页合计 +4,610.00 / +175.05、1 无报价 + 1 已到期 = 三张卡片之和；策略页没有全部标的合计；已实现 ZWLK / IXQZ / QRTV / QFZ', async ({ page }) => {
     await scenario()
     await fixNow(page, ny('2026-11-23T10:05'))
     const ui = new Ui(page)
@@ -499,16 +500,16 @@ test.describe('FEAT-023 按标的盈亏', () => {
     await expect(ui.id('unrealized-summary-total-unrealized-pnl')).toHaveText('+175.05')
     await expect(ui.id('unrealized-summary-excluded')).toHaveText('1 个持仓无报价、1 个持仓已到期待处理，未计入')
 
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect.poll(() =>
       page.getByTestId('pnl-symbol-row').evaluateAll((rs) =>
         rs.map((r) => ['pnl-symbol-link', 'pnl-symbol-count', 'pnl-symbol-option', 'pnl-symbol-stock', 'pnl-symbol-pnl']
           .map((id) => r.querySelector(`[data-testid="${id}"]`)?.textContent?.trim() ?? '').join(' '))),
     ).toEqual([
+      'ZWLK 1 — +100.00 +100.00', // FEAT-069 (Q365): highest P&L first
       'IXQZ 1 +80.00 — +80.00',
-      'QFZ 1 +39.35 — +39.35',
       'QRTV 1 +39.70 — +39.70',
-      'ZWLK 1 — +100.00 +100.00',
+      'QFZ 1 +39.35 — +39.35',
     ])
   })
 

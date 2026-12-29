@@ -1,5 +1,11 @@
 # FEAT-008 盈亏汇总与首页概览
 
+> **FEAT-070 修订**：`GET /api/pnl-summary` 新增 `symbolTable`（按标的，含股息）。见 [FEAT-070.md](FEAT-070.md)。
+
+> **FEAT-068 修订**：`GET /api/pnl-summary`、`GET /api/dashboard` 新增 `dividends`、`interest`；已实现的数字和笔数不含它们，不变。见 [FEAT-068.md](FEAT-068.md)。
+
+> **FEAT-069 修订**：`GET /api/pnl-summary` 新增参数 `range` 和字段 `period`、`allTime`、`monthSeries`、`symbolRanking`；不带 `range` 的请求，原有字段不变。见 [FEAT-069.md](FEAT-069.md)。
+
 > **FEAT-067 修订**：`GET /api/pnl-summary` 新增 `accountFees`、`realizedPlusUnrealizedAfterFees`，`GET /api/dashboard` 新增 `accountFees`；已实现的数字和笔数不含费用，不变。见 [FEAT-067.md](FEAT-067.md)。
 
 > **FEAT-063 修订**：`GET /api/pnl-summary` 新增顶层 `unrealized`（当前未实现快照，不受日期范围影响，= `unrealized-summary` + 行情时间）与 `realizedPlusUnrealized`（只在不带日期时有值，否则 `null`）；已有字段不变。见 [FEAT-063.md](FEAT-063.md)。

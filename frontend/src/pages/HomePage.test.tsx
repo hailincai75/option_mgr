@@ -163,7 +163,8 @@ describe('HomePage: dashboard (FEAT-008)', () => {
     await screen.findByTestId('dashboard-month-link')
 
     expect(byTestId('dashboard-cash-link')).toHaveAttribute('href', '/cash')
-    expect(byTestId('dashboard-pnl-link')).toHaveAttribute('href', '/pnl-summary')
+    expect(byTestId('dashboard-pnl-link')).toHaveAttribute('href', '/pnl-analysis?tab=realized&range=ALL')
+    expect(byTestId('dashboard-pnl-link')).toHaveTextContent('盈亏分析')
     expect(byTestId('dashboard-positions-link')).toHaveAttribute('href', '/positions')
     expect(byTestId('dashboard-month-link')).toHaveAttribute(
       'href',

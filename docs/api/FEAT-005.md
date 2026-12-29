@@ -1,5 +1,7 @@
 # FEAT-005 修改 / 删除交易与入金出金（含审计）
 
+> **FEAT-068 修订**：资金记录的 `type` 新取值 `DIVIDEND`、`INTEREST`，五种类型可互相修改；`PUT` 新增可选 `symbol`（只用于股息；缺省 = 不变，`null` = 清空）；审计快照新增 `symbol`，旧记录没有这个键。见 [FEAT-068.md](FEAT-068.md)。
+
 > **FEAT-067 修订**：资金记录的 `type` 新取值 `FEE`（账户费用），三种类型可互相修改；审计 `objectType` 仍为 `CASH_TRANSFER`，文案为"费用"。见 [FEAT-067.md](FEAT-067.md)。
 
 > **FEAT-062 修订**：对 `SPLIT_REMOVE` / `SPLIT_OPEN` 的 `PUT` / `DELETE` → 422 `OPTION_TRADE_FROM_SPLIT`；拆股时点及之前（原时间或新时间）→ 422 `STOCK_SPLIT_LOCKED`；审计 `objectType` 新取值 `ADJUSTED_CONTRACT`（交割现金修改）。见 [FEAT-062.md](FEAT-062.md)。

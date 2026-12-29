@@ -415,9 +415,9 @@ class StatisticsControllerTest {
         assertThat(details(err)).containsExactly("endDate: 开始日期不能晚于结束日期");
 
         assertThat(details(error(STATS + "?range=WEEK", 400, "BAD_REQUEST")))
-                .containsExactly("range: 范围只能是 THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
+                .containsExactly("range: 范围只能是 LAST_1_MONTH、LAST_3_MONTHS、THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
         assertThat(details(error(STATS + "?range=all", 400, "BAD_REQUEST")))
-                .containsExactly("range: 范围只能是 THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
+                .containsExactly("range: 范围只能是 LAST_1_MONTH、LAST_3_MONTHS、THIS_YEAR、LAST_12_MONTHS、ALL、CUSTOM");
         assertThat(details(error(STATS + "?range=CUSTOM&startDate=2026-02-30&endDate=2026/03/01", 400,
                 "BAD_REQUEST"))).containsExactly("endDate: 日期格式不正确（YYYY-MM-DD）",
                 "startDate: 日期格式不正确（YYYY-MM-DD）");
@@ -425,9 +425,9 @@ class StatisticsControllerTest {
         assertThat(details(error(STATS + "?range=CUSTOM&startDate=x", 400, "BAD_REQUEST")))
                 .containsExactly("startDate: 日期格式不正确（YYYY-MM-DD）");
         assertThat(details(error(STATS + "?range=CUSTOM", 400, "VALIDATION_ERROR")))
-                .containsExactly("endDate: 自定义范围需要结束日期", "startDate: 自定义范围需要开始日期");
-        assertThat(details(error(STATS + "?range=CUSTOM&startDate=2026-10-01", 400, "VALIDATION_ERROR")))
-                .containsExactly("endDate: 自定义范围需要结束日期");
+                .containsExactly("startDate: 自定义范围至少要填开始日期或结束日期");
+        // FEAT-069: one date is enough
+        assertThat(stats("range=CUSTOM&startDate=2026-10-01").get("endDate").asText()).isEqualTo("2026-11-24");
         assertThat(details(error(STATS + "?range=ALL&startDate=2026-10-01", 400, "VALIDATION_ERROR")))
                 .containsExactly("range: 只有自定义范围可以指定开始 / 结束日期");
         assertThat(details(error(STATS + "?endDate=2026-10-01", 400, "VALIDATION_ERROR")))

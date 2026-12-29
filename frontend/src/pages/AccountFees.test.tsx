@@ -7,17 +7,17 @@ import type {
   CashLedgerEntry,
   CashTransferType,
   Dashboard,
-  PnlSummary,
   RangePnlBreakdown,
 } from '../api/types'
 import { App } from '../App'
 import { FEE_TYPE_HINT, LEDGER_FEE_HINT } from '../components/cash/transferTypes'
 import { EMPTY_DASHBOARD } from '../test/homeFixtures'
+import { SUMMARY_ALL } from '../test/pnlFixtures'
 import { jsonResponse, mockFetch, renderWithProviders } from '../test/render'
 import userEvent from '../test/userEvent'
 
 // The chart library draws on canvas, which jsdom lacks.
-vi.mock('@ant-design/plots', () => ({ DualAxes: () => <div data-testid="plot-DualAxes" /> }))
+vi.mock('@ant-design/plots', () => import('../test/plotsMock'))
 
 // FEAT-067 scenario F (fictional ticker and accounts), contract examples.
 const RED = { color: '#cf1322' }
@@ -53,33 +53,6 @@ const AUDIT: AuditRecord = {
   sideEffects: [],
 }
 
-const NONE = { closedCount: 0, realizedPnl: '0.00' }
-const ONE = { closedCount: 1, realizedPnl: '68.70' }
-const zeroGroup = { marketValue: '0.00', unrealizedPnl: '0.00', includedCount: 0, noQuoteCount: 0, expiredPendingCount: 0 }
-const stockGroup = { ...zeroGroup, marketValue: '5100.00', unrealizedPnl: '100.00', includedCount: 1 }
-/** As an older backend sends it: without the FEAT-067 fields. */
-const PNL_OLD: PnlSummary = {
-  startDate: null,
-  endDate: null,
-  closedCount: 1,
-  realizedPnlTotal: '68.70',
-  option: ONE,
-  stock: NONE,
-  bySymbol: [{ symbol: 'ZEXA', ...ONE, option: ONE, stock: NONE }],
-  byMonth: [{ month: '2026-12', ...ONE, option: ONE, stock: NONE }],
-  unrealized: {
-    asOfDate: '2026-12-16',
-    option: zeroGroup,
-    stock: stockGroup,
-    total: stockGroup,
-    excludedLabel: null,
-    quotesLastSuccessAt: '2026-12-16T21:20:00Z',
-    quotesLastSuccessAtLocal: '2026-12-16T16:20:00',
-  },
-  realizedPlusUnrealized: { option: '68.70', stock: '100.00', total: '168.70' },
-}
-const PNL_FEES: PnlSummary = { ...PNL_OLD, accountFees: '-25.00', realizedPlusUnrealizedAfterFees: '143.70' }
-
 const BREAKDOWN_OLD: RangePnlBreakdown = {
   from: { date: '2026-12-14', status: 'OK', totalValue: '10049.35', netInvested: '10000.00', cumulativePnl: '49.35' },
   to: { date: '2026-12-16', status: 'OK', totalValue: '9143.70', netInvested: '9000.00', cumulativePnl: '143.70' },
@@ -94,10 +67,6 @@ const BREAKDOWN_OLD: RangePnlBreakdown = {
 function history(breakdown: RangePnlBreakdown): AccountValueHistoryResponse {
   const { from, to, total } = breakdown
   return {
-    asOfDate: to.date,
-    range: 'ALL',
-    startDate: from.date,
-    endDate: to.date,
     firstValuedDate: from.date,
     lastValuedDate: to.date,
     summary: {
@@ -111,7 +80,6 @@ function history(breakdown: RangePnlBreakdown): AccountValueHistoryResponse {
 interface Server {
   ledger?: CashLedgerEntry[]
   audit?: AuditRecord[]
-  pnl?: PnlSummary
   dashboard?: Dashboard
   breakdown?: RangePnlBreakdown
   accounts?: Account[]
@@ -137,7 +105,7 @@ function startServer(server: Server) {
     }
     if (path === '/api/cash/ledger') return answer(page(server.ledger ?? []))
     if (path === '/api/audit-log') return answer(page(server.audit ?? []))
-    if (path === '/api/pnl-summary') return answer(server.pnl)
+    if (path === '/api/pnl-summary') return answer(SUMMARY_ALL)
     if (path === '/api/dashboard') return answer(server.dashboard)
     if (path === '/api/account-value-history') return answer(history(server.breakdown ?? BREAKDOWN_OLD))
     return Promise.resolve(jsonResponse({}, 404))
@@ -298,13 +266,13 @@ describe('审计页的费用（FEAT-067）', () => {
   })
 })
 
-describe('账户表现的费用（FEAT-067）', () => {
+describe('区间盈亏拆分的费用（FEAT-067）', () => {
   const sourceRows = () =>
     [...byTestId('perf-breakdown-source-table').querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-testid'))
 
   it('shows 费用 after 期权 and before 待入账零股, only in the last column (AC 2, 8)', async () => {
     startServer({ breakdown: { ...BREAKDOWN_OLD, accountFees: '-25.00', pendingFraction: '-40.00' } })
-    open('/performance?breakdown=1')
+    open('/pnl-analysis?breakdown=1')
     const row = within(await screen.findByTestId('perf-breakdown-source-row-account-fees'))
     expect(row.getByText('费用')).toBeInTheDocument()
     expect(row.getByTestId('perf-breakdown-realized')).toHaveTextContent('—')
@@ -326,49 +294,9 @@ describe('账户表现的费用（FEAT-067）', () => {
     ['missing (older backend)', BREAKDOWN_OLD],
   ])('has no 费用 row when the field is %s', async (_name, breakdown) => {
     startServer({ breakdown })
-    open('/performance?breakdown=1')
+    open('/pnl-analysis?breakdown=1')
     await screen.findByTestId('perf-breakdown-source-table')
     expect(sourceRows()).toEqual(['stock', 'option', 'total'].map((key) => `perf-breakdown-source-row-${key}`))
-  })
-})
-
-describe('盈亏汇总页的费用（FEAT-067）', () => {
-  it('lists the fees and 扣除费用后合计 without changing the realized figures (AC 5)', async () => {
-    startServer({ pnl: PNL_FEES })
-    open('/pnl-summary')
-    expect(await screen.findByTestId('pnl-total-line')).toHaveTextContent('共 1 笔，已实现盈亏合计 +68.70')
-    expect(byTestId('pnl-account-fees-line')).toHaveTextContent(/^账户费用 −25\.00（不计入笔数，也不在下面的表格里）$/)
-    expect(byTestId('pnl-account-fees')).toHaveStyle(RED)
-    expect(byTestId('pnl-combined-total')).toHaveTextContent('+168.70')
-    expect(byTestId('pnl-combined-after-fees-line')).toHaveTextContent(/^扣除费用后合计 \+143\.70$/)
-    expect(byTestId('pnl-combined').compareDocumentPosition(byTestId('pnl-combined-after-fees'))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    )
-    expect(byTestId('pnl-symbol-total-pnl')).toHaveTextContent('+68.70')
-  })
-
-  it('with a date range keeps the fees, also without closed trades, but not the sum (AC 5)', async () => {
-    startServer({
-      pnl: {
-        ...PNL_FEES, startDate: '2026-12-15', endDate: '2026-12-15', closedCount: 0, realizedPnlTotal: '0.00',
-        option: NONE, bySymbol: [], byMonth: [], realizedPlusUnrealized: null, realizedPlusUnrealizedAfterFees: null,
-      },
-    })
-    open('/pnl-summary?startDate=2026-12-15&endDate=2026-12-15')
-    expect(await screen.findByTestId('pnl-account-fees')).toHaveTextContent('−25.00')
-    expect(byTestId('pnl-empty')).toBeInTheDocument()
-    expect(screen.queryByTestId('pnl-combined-after-fees-line')).not.toBeInTheDocument()
-  })
-
-  it.each([
-    ['null', { ...PNL_OLD, accountFees: null, realizedPlusUnrealizedAfterFees: null }],
-    ['missing (older backend)', PNL_OLD],
-  ])('shows neither when the fields are %s', async (_name, pnl) => {
-    startServer({ pnl })
-    open('/pnl-summary')
-    expect(await screen.findByTestId('pnl-combined-total')).toHaveTextContent('+168.70')
-    expect(screen.queryByTestId('pnl-account-fees-line')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('pnl-combined-after-fees-line')).not.toBeInTheDocument()
   })
 })
 

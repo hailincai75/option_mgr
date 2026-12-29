@@ -1,5 +1,7 @@
 # FEAT-060 MCP 记录拆股 / 合股、零股入账、设置交割现金（MCP 工具定义）
 
+> **FEAT-070 修订**：MCP 新增工具 `record_cash_income`，共 19 个；拆股和零股工具的说明改为“不要用入金或股息记零股现金”。见 [FEAT-070.md](FEAT-070.md)。
+
 口径：需求 [FEAT-060](../requirements/FEAT-060-mcp-stock-split.md) 规则 1–7，Q325–Q327；沿用 Q285–Q288、Q290–Q295、Q302，以及 FEAT-053 / 055 / 058 的 MCP 写法（`mcp/README.md`）。
 
 本功能**不改后端**，只在 `mcp/` 里包装已有 REST：

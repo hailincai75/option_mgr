@@ -1,4 +1,4 @@
-import { App, Button, Dropdown, Space, Typography } from 'antd'
+import { App, Button, Dropdown, Grid, Space, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { useAccount } from '../../account/AccountContext'
@@ -67,6 +67,7 @@ export function AccountSwitcher() {
     void message.success(`已切换到账户：${next.name}`)
   }
 
+  const narrow = Grid.useBreakpoint().xs === true
   const currentName = isAllAccounts ? ALL_ACCOUNTS_CURRENT_TEXT : (account?.name ?? '—')
 
   return (
@@ -80,7 +81,10 @@ export function AccountSwitcher() {
         style={{ maxWidth: 300 }}
       >
         <Space size={4}>
-          <span>{isAllAccounts ? '当前：' : '当前账户：'}</span>
+          {/* On a phone the label would make every page scroll sideways (FEAT-069). */}
+          <span style={narrow ? { display: 'none' } : undefined}>
+            {isAllAccounts ? '当前：' : '当前账户：'}
+          </span>
           <strong
             data-testid="account-current"
             // A long name is cut off (BUG-010); hovering or the dropdown shows it in full.
@@ -88,7 +92,7 @@ export function AccountSwitcher() {
             style={{
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              maxWidth: 160,
+              maxWidth: narrow ? 'clamp(45px, 100vw - 330px, 160px)' : 160,
               display: 'inline-block',
               verticalAlign: 'bottom',
             }}

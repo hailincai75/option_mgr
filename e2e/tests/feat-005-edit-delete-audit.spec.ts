@@ -410,6 +410,9 @@ test.describe('FEAT-005 修改 / 删除 / 审计', () => {
     await expect(ui.tradeRow(3).getByTestId('trade-cell-frozen')).toHaveText(`${MINUS}24.70`)
     await page.getByTestId('nav-cash').click()
     await new CashPage(page).expectSummary('100.90', '0.00', '100.90')
+    // the "交易已修改" message lies over the menu and stays as long as the mouse is on it: move away, it must close by itself
+    await page.mouse.move(640, 400)
+    await expect(page.locator('.ant-message-notice')).toHaveCount(0)
     await page.getByTestId('nav-audit').click()
     expect(await ui.auditRows()).toEqual([
       {

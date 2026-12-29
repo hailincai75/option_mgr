@@ -204,18 +204,19 @@ async function switchTo(page: Page, accountId: number, name: string): Promise<vo
 // ------------------------------------------------------------------------------------------------ tests
 
 test.describe('FEAT-064 账户总值历史曲线', () => {
-  test('AC1 + AC2: nav "账户表现" after 统计; default range 全部; cards, three days, hover of 12-16; +149.35 = P&L page total; deposit is not profit', async ({ page }) => {
+  test('AC1 + AC2: nav "盈亏分析" (FEAT-069: one entry for the three former pages); default range 全部; cards, three days, hover of 12-16; +149.35 = P&L page total; deposit is not profit', async ({ page }) => {
     await scenarioV()
     await fixNow(page, nyInstant('2026-12-16T16:25'))
     await page.goto('/')
     const nav = await page.locator('[data-testid^="nav-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-    expect(nav.indexOf('nav-performance')).toBe(nav.indexOf('nav-statistics') + 1)
-    await expect(id(page, 'nav-performance')).toHaveText('账户表现')
-    await id(page, 'nav-performance').click()
-    await expect(page).toHaveURL(/\/performance$/)
+    expect(nav.indexOf('nav-pnl-analysis')).toBe(nav.indexOf('nav-closed') + 1)
+    for (const old of ['nav-pnl-summary', 'nav-statistics', 'nav-performance']) expect(nav).not.toContain(old)
+    await expect(id(page, 'nav-pnl-analysis')).toHaveText('盈亏分析')
+    await id(page, 'nav-pnl-analysis').click()
+    await expect(page).toHaveURL(/\/pnl-analysis$/)
     await expect(id(page, 'perf-account-name')).toHaveText(JIA)
     await expect(id(page, 'perf-range').locator('.ant-radio-button-wrapper-checked')).toHaveText('全部')
-    await expect(id(page, 'perf-range').locator('.ant-radio-button-wrapper')).toHaveText(['近 1 个月', '近 3 个月', '今年', '全部', '自定义'])
+    await expect(id(page, 'perf-range').locator('.ant-radio-button-wrapper')).toHaveText(['近 1 个月', '近 3 个月', '今年', '近 12 个月', '全部', '自定义'])
     await expectCards(page, '2026-12-16', '29,949.35', '29,800.00', '+149.35', `${MINUS}50.00`)
     expect(await colorOf(id(page, 'perf-cumulative-pnl'))).toBe('green')
     expect(await colorOf(id(page, 'perf-range-pnl'))).toBe('red')
@@ -234,7 +235,6 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     }
     await expectDays(page, [D14, D15, D16])
 
-    await id(page, 'nav-pnl-summary').click()
     await expect(id(page, 'pnl-combined-total')).toHaveText('+149.35')
   })
 
@@ -248,7 +248,7 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     const refreshed = page.waitForResponse((r) => r.url().includes('/api/market-data/refresh') && r.request().method() === 'POST')
     await id(page, 'market-data-refresh').click()
     expect((await refreshed).status()).toBe(200)
-    await id(page, 'nav-performance').click()
+    await id(page, 'nav-pnl-analysis').click()
     await expectCards(page, '2026-12-17', '30,029.35', '29,800.00', '+229.35', '+30.00')
     await expectDays(page, [D14, D15, D16, D17])
   })
@@ -270,7 +270,8 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     await setBackendNow(nyInstant('2026-12-18T09:31'))
     await mark('1.30')
     await open(page, '2026-12-18T09:32')
-    await expectCards(page, '2026-12-17', '30,039.35', '29,800.00', '+239.35', '+40.00')
+    // the close stays; 累计盈亏 follows the mark of now (FEAT-069, Q364): 200.00 + 149.35 − 130.00
+    await expectCards(page, '2026-12-17', '30,039.35', '29,800.00', '+219.35', '+40.00')
   })
 
   test('AC4 + AC7: missed 12-17 is a gap with its reason (collapsed list, counts); 测试乙 has 3,000.00 that day; 全部账户 is a gap naming 测试甲', async ({ page }) => {
@@ -334,7 +335,9 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
       tradedAtLocal: '2026-12-17T11:00', multiplier: 100, note: null,
     })
     await page.reload()
-    await expectCards(page, '2026-12-16', '29,949.35', '29,800.00', '+149.35', `${MINUS}50.00`)
+    // the newest day with a total is 12-16; 累计盈亏 is of now without the unquoted 40P (FEAT-069, Q364)
+    await expectCards(page, '2026-12-16', '29,949.35', '29,800.00', '+249.35', `${MINUS}50.00`)
+    await expect(id(page, 'perf-cumulative-pnl-excluded')).toHaveText('1 个持仓无报价，未计入')
     await id(page, 'perf-issues-toggle').click()
     const row = id(page, 'perf-issue-row-2026-12-17')
     await expect(row.getByTestId('perf-issue-status')).toHaveText('缺口')
@@ -365,7 +368,7 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     await expectCards(page, '2026-12-16', '29,949.35', '29,800.00', '+149.35', `${MINUS}50.00`)
     await id(page, 'nav-cash').click()
     await new CashPage(page).save({ type: 'DEPOSIT', amount: '1000.00', time: '2026-12-16T12:00' })
-    await id(page, 'nav-performance').click()
+    await id(page, 'nav-pnl-analysis').click()
     await expectCards(page, '2026-12-16', '30,949.35', '30,800.00', '+149.35', `${MINUS}50.00`)
   })
 
@@ -388,7 +391,9 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
   test('AC10: no records → empty text; one point → number, 区间盈亏 — and the hint', async ({ page }) => {
     await open(page, '2026-12-14T09:00')
     await expect(id(page, 'perf-empty')).toHaveText(EMPTY)
-    await expect(id(page, 'perf-cards')).toHaveCount(0)
+    // FEAT-069: the cards stay, with — for the figures at the close
+    for (const card of ['perf-total-value', 'perf-net-invested', 'perf-range-pnl']) await expect(id(page, card)).toHaveText(DASH)
+    await expect(id(page, 'perf-cumulative-pnl')).toHaveText('0.00')
     await day1()
     await open(page, '2026-12-14T16:30')
     await expectCards(page, '2026-12-14', '24,999.35', '24,800.00', '+199.35', DASH)
@@ -436,7 +441,9 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     await open(page, '2026-12-16T16:30')
     await expect(id(page, 'perf-error')).toBeVisible()
     await expect(id(page, 'perf-retry')).toHaveText('重新加载')
-    await expect(id(page, 'perf-cards')).toHaveCount(0)
+    // FEAT-069: only the part at the close failed, 累计盈亏 is there
+    for (const card of ['perf-total-value', 'perf-net-invested', 'perf-range-pnl']) await expect(id(page, card)).toHaveText(DASH)
+    await expect(id(page, 'perf-cumulative-pnl')).toHaveText('+149.35')
     await page.unroute(url)
     await id(page, 'perf-retry').click()
     await expectCards(page, '2026-12-16', '29,949.35', '29,800.00', '+149.35', `${MINUS}50.00`)
@@ -446,7 +453,7 @@ test.describe('FEAT-064 账户总值历史曲线', () => {
     const long = 'Sample Long Account Name 001' // 28 characters
     const other = Number((await api('POST', '/api/accounts', { name: long, brokerNote: null })).id)
     await page.setViewportSize({ width: 1280, height: 720 })
-    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-summary', 'statistics', 'performance', 'open-trade', 'cash', 'audit']
+    const navs = ['trades', 'positions', 'stocks', 'strategies', 'closed', 'pnl-analysis', 'open-trade', 'cash', 'audit']
     const expectAllVisible = async (items: string[]) => {
       for (const n of items) await expect(id(page, `nav-${n}`)).toBeInViewport({ ratio: 1 })
       await id(page, 'nav-audit').click({ timeout: 5_000 })

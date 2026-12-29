@@ -1,14 +1,15 @@
 package com.optionmgr.statistics.service;
 
 import com.optionmgr.common.time.MarketTime;
+import com.optionmgr.period.domain.AnalysisPeriod;
+import com.optionmgr.period.domain.AnalysisRange;
+import com.optionmgr.period.service.FirstRecordService;
 import com.optionmgr.statistics.domain.ExpirationWeeks;
 import com.optionmgr.statistics.domain.PremiumStatistics;
 import com.optionmgr.statistics.domain.RealizedStatistics;
-import com.optionmgr.statistics.domain.StatisticsRange;
 import com.optionmgr.trade.domain.ClosedRecordFilter;
 import com.optionmgr.trade.domain.ClosedRecordType;
 import com.optionmgr.trade.domain.PnlSummary;
-import com.optionmgr.trade.domain.TradeAction;
 import com.optionmgr.trade.domain.TradeFilter;
 import com.optionmgr.trade.repository.OptionTradeRepository;
 import com.optionmgr.trade.repository.OptionTradeSpecifications;
@@ -18,7 +19,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -34,25 +34,27 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class StatisticsService {
 
-    /** Q280: the trades carrying premium. */
-    static final Set<TradeAction> PREMIUM_ACTIONS =
-            EnumSet.of(TradeAction.BTO, TradeAction.STO, TradeAction.BTC, TradeAction.STC);
-
     private final ClosedTradeService closedTrades;
     private final OptionTradeRepository trades;
     private final OptionPositionService positions;
+    private final FirstRecordService firstRecords;
     private final Clock clock;
 
     public StatisticsService(ClosedTradeService closedTrades, OptionTradeRepository trades,
-                             OptionPositionService positions, Clock clock) {
+                             OptionPositionService positions, FirstRecordService firstRecords, Clock clock) {
         this.closedTrades = closedTrades;
         this.trades = trades;
         this.positions = positions;
+        this.firstRecords = firstRecords;
         this.clock = clock;
     }
 
-    /** Charts A - E of one range. */
-    public record Statistics(StatisticsRange range, LocalDate asOfDate, RealizedStatistics.MonthlyRealized realized,
+    /**
+     * Charts A - E of one range.
+     *
+     * @param startDate the period's start date, except for ALL: the 1st of the first month of the axis (null = none)
+     */
+    public record Statistics(AnalysisPeriod period, LocalDate startDate, RealizedStatistics.MonthlyRealized realized,
                              PremiumStatistics.MonthlyPremium premium, List<PnlSummary.SymbolGroup> bySymbol,
                              RealizedStatistics.WinLoss winLoss, RealizedStatistics.Endings endings) {
     }
@@ -62,43 +64,32 @@ public class StatisticsService {
     }
 
     /**
-     * @param customStart CUSTOM only (validated by the caller: present and not after {@code customEnd})
-     * @param customEnd   CUSTOM only
+     * @param customStart CUSTOM only (validated by the caller); null = no lower bound
+     * @param customEnd   CUSTOM only; null = no upper bound
      */
     @Transactional(readOnly = true)
-    public Statistics statistics(long accountId, StatisticsRange.Type type, LocalDate customStart,
+    public Statistics statistics(long accountId, AnalysisRange.Type type, LocalDate customStart,
                                  LocalDate customEnd) {
         LocalDate today = MarketTime.toLocal(clock.instant()).toLocalDate();
-        // ALL reads every record; its start date depends on the earliest record
-        StatisticsRange bounded = type == StatisticsRange.Type.ALL ? null
-                : StatisticsRange.resolve(type, today, customStart, customEnd, null);
-        LocalDate start = bounded == null ? null : bounded.startDate();
-        LocalDate end = bounded == null ? null : bounded.endDate();
+        AnalysisRange range = AnalysisRange.of(type, today, customStart, customEnd);
 
-        List<RealizedStatistics.Record> records = closedTrades.all(accountId, new ClosedRecordFilter(
-                        new TradeFilter(null, null, null, null, Set.of(), start, end), null)).stream()
+        List<RealizedStatistics.Record> records = closedTrades.all(accountId, new ClosedRecordFilter(new TradeFilter(
+                        null, null, null, null, Set.of(), range.startDate(), range.endDate()), null)).stream()
                 .map(StatisticsService::record).toList();
         List<PremiumStatistics.Trade> premiumTrades = trades.findAll(OptionTradeSpecifications.matching(accountId,
-                        new TradeFilter(null, null, null, null, PREMIUM_ACTIONS, start, end))).stream()
+                        new TradeFilter(null, null, null, null, FirstRecordService.PREMIUM_ACTIONS, range.startDate(),
+                                range.endDate()))).stream()
                 .map(t -> new PremiumStatistics.Trade(t.getAction(), t.getNetAmount(), t.getTradedAt())).toList();
 
-        StatisticsRange range = bounded;
-        YearMonth lastMonth;
-        if (bounded == null) {
-            List<LocalDate> dates = Stream.concat(
-                    records.stream().map(RealizedStatistics.Record::closedAt),
-                    premiumTrades.stream().map(PremiumStatistics.Trade::tradedAt))
-                    .map(StatisticsService::nyDate).sorted().toList();
-            range = StatisticsRange.resolve(type, today, null, null, dates.isEmpty() ? null : dates.get(0));
-            // never leave a record off the axis (no record should be later than today)
-            YearMonth endMonth = YearMonth.from(today);
-            YearMonth latest = dates.isEmpty() ? endMonth : YearMonth.from(dates.get(dates.size() - 1));
-            lastMonth = latest.isAfter(endMonth) ? latest : endMonth;
-        } else {
-            lastMonth = YearMonth.from(bounded.endDate());
-        }
-        List<YearMonth> axis = range.months(lastMonth);
-        return new Statistics(range, today, RealizedStatistics.monthly(records, axis),
+        List<LocalDate> dates = Stream.concat(records.stream().map(RealizedStatistics.Record::closedAt),
+                        premiumTrades.stream().map(PremiumStatistics.Trade::tradedAt))
+                .map(StatisticsService::nyDate).sorted().toList();
+        List<YearMonth> axis = dates.isEmpty() ? range.months(null, null)
+                : range.months(dates.get(0), dates.get(dates.size() - 1));
+        AnalysisPeriod period = range.period(firstRecords.firstRecordDate(List.of(accountId)));
+        LocalDate startDate = type != AnalysisRange.Type.ALL ? period.startDate()
+                : axis.isEmpty() ? null : axis.get(0).atDay(1);
+        return new Statistics(period, startDate, RealizedStatistics.monthly(records, axis),
                 PremiumStatistics.monthly(premiumTrades, axis), RealizedStatistics.bySymbol(records),
                 RealizedStatistics.winLoss(records), RealizedStatistics.endings(records));
     }

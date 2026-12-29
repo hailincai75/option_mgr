@@ -77,14 +77,12 @@ public final class RealizedStatistics {
     /** Chart A over {@code axis} (Q274: every month, cumulative from 0 at the range start). */
     public static MonthlyRealized monthly(Collection<Record> records, List<YearMonth> axis) {
         PnlSummary s = summary(records);
-        Map<YearMonth, PnlSummary.Group> byMonth = s.byMonth().stream()
-                .collect(Collectors.toMap(PnlSummary.MonthGroup::month, g -> g.breakdown().all()));
         List<Month> months = new ArrayList<>();
         BigDecimal cumulative = Money.ZERO;
-        for (YearMonth m : axis) {
-            PnlSummary.Group g = byMonth.getOrDefault(m, PnlSummary.Group.EMPTY);
+        for (PnlSummary.MonthGroup m : s.monthSeries(axis)) {
+            PnlSummary.Group g = m.breakdown().all();
             cumulative = cumulative.add(g.realizedPnl());
-            months.add(new Month(m, g.closedCount(), g.realizedPnl(), cumulative));
+            months.add(new Month(m.month(), g.closedCount(), g.realizedPnl(), cumulative));
         }
         return new MonthlyRealized(s.total().all().closedCount(), s.total().all().realizedPnl(), months);
     }
@@ -93,10 +91,7 @@ public final class RealizedStatistics {
 
     /** Rule 6: P&amp;L summary symbol rows, highest realized P&amp;L first, ties by symbol ascending. */
     public static List<PnlSummary.SymbolGroup> bySymbol(Collection<Record> records) {
-        return summary(records).bySymbol().stream()
-                .sorted(Comparator.comparing((PnlSummary.SymbolGroup g) -> g.breakdown().all().realizedPnl())
-                        .reversed().thenComparing(PnlSummary.SymbolGroup::symbol))
-                .toList();
+        return summary(records).symbolRanking();
     }
 
     private static PnlSummary summary(Collection<Record> records) {

@@ -383,6 +383,9 @@ test.describe('FEAT-051 平仓时指定批次', () => {
     await page.getByTestId('nav-cash').click()
     await new CashPage(page).expectSummary('1,040.58', '0.00', '1,040.58')
 
+    // the "交易已修改" message lies over the menu and stays as long as the mouse is on it: move away, it must close by itself
+    await page.mouse.move(640, 400)
+    await expect(page.locator('.ant-message-notice')).toHaveCount(0)
     await page.getByTestId('nav-audit').click()
     const first = page.getByTestId('audit-row').first()
     await expect(first.getByTestId('audit-cell-changes-line')).toHaveText(['被平批次：2026-11-10 10:00 1 张 → 2026-11-11 10:00 1 张'])

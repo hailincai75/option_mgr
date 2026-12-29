@@ -1,5 +1,7 @@
 # FEAT-031 统计图表（第一批）
 
+> **FEAT-069 修订**：`range` 新增 `LAST_1_MONTH`、`LAST_3_MONTHS`；`CUSTOM` 可只填一端；`range` 非法和 `CUSTOM` 两端都不填的错误文案改变；新增字段 `period`。以下与此冲突的描述以 FEAT-069 为准。见 [FEAT-069.md](FEAT-069.md)。
+
 > **FEAT-061 起修订**：图 D `winLoss` 计入指派 / 行权的期权行（按其 `realizedPnl` 判胜负，Q330），`excludedCount` 恒为 0、`excluded` 恒为 `[]`；图 A / C 金额含指派 / 行权的期权盈亏。以下凡与此冲突的描述以 [FEAT-061.md](FEAT-061.md) 为准。
 
 > **FEAT-062 修订**：图 B 不计 `SPLIT_OPEN`；图 C 按 `deliverableSymbol`；图 D / E 不含 `SPLIT_REMOVE`；`/expiration-weeks` 含调整后合约。见 [FEAT-062.md](FEAT-062.md)。

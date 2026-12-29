@@ -1176,7 +1176,7 @@ export interface ClosedTradePage {
 }
 
 // ---------------------------------------------------------------------------
-// FEAT-008 首页概览 / 盈亏汇总
+// FEAT-008 首页概览 / 盈亏分析（FEAT-069）
 // ---------------------------------------------------------------------------
 
 /** FEAT-008 / FEAT-040: realized P&L figures include stock sales. */
@@ -1238,8 +1238,55 @@ export interface PnlMonthRow {
   stock: PnlBreakdown
 }
 
-/** Contract: `GET /api/pnl-summary?startDate=&endDate=` → 200. Totals row = the response totals. */
+/** FEAT-069: time range of `pnl-summary`, `account-value-history` and `statistics`. */
+export type ReportRange =
+  | 'LAST_1_MONTH'
+  | 'LAST_3_MONTHS'
+  | 'THIS_YEAR'
+  | 'LAST_12_MONTHS'
+  /** All time (not 全部账户). */
+  | 'ALL'
+  | 'CUSTOM'
+
+export interface ReportRangeParams {
+  range: ReportRange
+  /** Only with `CUSTOM`, which needs at least one of the two. */
+  startDate?: LocalDateString
+  endDate?: LocalDateString
+}
+
+/** FEAT-069: the dates a range stands for; the same in all three responses. */
+export interface ReportPeriod {
+  /** Today in New York. */
+  asOfDate: LocalDateString
+  range: ReportRange
+  /** Null: no record (up to `endDate`). */
+  startDate: LocalDateString | null
+  endDate: LocalDateString
+}
+
+/** FEAT-069: one row of 累计盈亏的组成. */
+export interface PnlAllTimeRow {
+  realizedPnl: MoneyString
+  unrealizedPnl: MoneyString
+  pnl: MoneyString
+}
+
+/** FEAT-069: all-time figures, whatever the range. All sums are the backend's. */
+export interface PnlAllTime {
+  option: PnlAllTimeRow
+  stock: PnlAllTimeRow
+  /** Null without any fee, like `accountFees`. */
+  beforeFees: PnlAllTimeRow | null
+  /** Already negative. */
+  accountFees: MoneyString | null
+  /** `pnl` = 累计盈亏, with the fees; the other two are without. */
+  total: PnlAllTimeRow
+}
+
+/** Contract: `GET /api/pnl-summary?range=&startDate=&endDate=` → 200. Totals row = the response totals. */
 export interface PnlSummary {
+  /** The dates used to filter, null = no limit; for the links to 已平仓. Shown dates: `period`. */
   startDate: LocalDateString | null
   endDate: LocalDateString | null
   /** FEAT-040: options + stocks. */
@@ -1253,20 +1300,17 @@ export interface PnlSummary {
   bySymbol: PnlSymbolRow[]
   /** Newest month first; months without closes omitted. */
   byMonth: PnlMonthRow[]
-  /**
-   * FEAT-063: current unrealized snapshot (not affected by the date range; never null in the
-   * contract, optional for older responses).
-   */
-  unrealized?: PnlUnrealized
-  /** FEAT-063 (Q339): realized + current unrealized; only without a date range, else null. */
-  realizedPlusUnrealized?: PnlRealizedPlusUnrealized | null
-  /**
-   * FEAT-067: account fees in the date range, already negative, not part of any other total;
-   * null = none (optional for older responses).
-   */
-  accountFees?: MoneyString | null
-  /** FEAT-067: backend sum; null with a date range or without fees. */
-  realizedPlusUnrealizedAfterFees?: MoneyString | null
+  /** FEAT-063: current unrealized snapshot, not affected by the range. */
+  unrealized: PnlUnrealized
+  /** FEAT-067: fees in the range, already negative, not part of any other total; null = none. */
+  accountFees: MoneyString | null
+  // FEAT-069
+  period: ReportPeriod
+  allTime: PnlAllTime
+  /** Every month of the range, empty ones too; oldest first. */
+  monthSeries: PnlMonthRow[]
+  /** The rows of `bySymbol`, highest P&L first. */
+  symbolRanking: PnlSymbolRow[]
 }
 
 /** FEAT-063: `pnl-summary.unrealized` = the FEAT-017 unrealized-summary + quote time (Q341). */
@@ -1274,18 +1318,6 @@ export interface PnlUnrealized extends UnrealizedSummaryResponse {
   /** Latest successful quote fetch (system-wide); null = never → `—`. */
   quotesLastSuccessAt: InstantString | null
   quotesLastSuccessAtLocal: LocalDateTimeString | null
-}
-
-/** FEAT-063: backend sums (scale 2, signed); the page never adds them itself. */
-export interface PnlRealizedPlusUnrealized {
-  option: MoneyString
-  stock: MoneyString
-  total: MoneyString
-}
-
-export interface PnlSummaryParams {
-  startDate?: LocalDateString
-  endDate?: LocalDateString
 }
 
 // ---------------------------------------------------------------------------
@@ -2144,32 +2176,6 @@ export interface UnderlyingSummaryResponse {
 // FEAT-031 统计图表（第一批）
 // ---------------------------------------------------------------------------
 
-/** Time range of `GET /api/statistics` (Q273); absent = `LAST_12_MONTHS`. */
-export type StatisticsRange = 'THIS_YEAR' | 'LAST_12_MONTHS' | 'ALL' | 'CUSTOM'
-
-export interface StatisticsParams {
-  range: StatisticsRange
-  /** Only with `CUSTOM` (both required there). */
-  startDate?: LocalDateString
-  endDate?: LocalDateString
-}
-
-/** 图 A month (Q274): every month of the range, records or not. */
-export interface StatisticsRealizedMonth {
-  /** "YYYY-MM" (New York month). */
-  month: string
-  closedCount: number
-  realizedPnl: MoneyString
-  /** From 0 at the range start, this month included. */
-  cumulativeRealizedPnl: MoneyString
-}
-
-export interface StatisticsMonthlyRealized {
-  closedCount: number
-  realizedPnlTotal: MoneyString
-  months: StatisticsRealizedMonth[]
-}
-
 /** 图 B month (Q280). `paid` is positive (money paid out). */
 export interface StatisticsPremiumMonth {
   month: string
@@ -2235,17 +2241,14 @@ export interface StatisticsEndings {
   byType: StatisticsEnding[]
 }
 
-/** Contract: `GET /api/statistics?range=&startDate=&endDate=` → 200 (charts A–E). */
+/**
+ * Contract: `GET /api/statistics?range=&startDate=&endDate=` → 200. Only what 交易分析 uses: the
+ * realized P&L by month and symbol (`monthlyRealized`, `bySymbol`) comes from `PnlSummary`.
+ */
 export interface StatisticsResponse {
-  range: StatisticsRange
-  /** Null only for `ALL` without any record. */
-  startDate: LocalDateString | null
-  endDate: LocalDateString
-  asOfDate: LocalDateString
-  monthlyRealized: StatisticsMonthlyRealized
+  /** FEAT-069; absent from an older backend. */
+  period?: ReportPeriod
   monthlyPremium: StatisticsMonthlyPremium
-  /** Sorted by P&L descending, then symbol (draw in this order). */
-  bySymbol: PnlSymbolRow[]
   winLoss: StatisticsWinLoss
   endings: StatisticsEndings
 }
@@ -2326,16 +2329,6 @@ export const STOCK_LOTS_INVALID = 'STOCK_LOTS_INVALID'
 // ---------------------------------------------------------------------------
 // FEAT-064 账户总值历史曲线
 // ---------------------------------------------------------------------------
-
-/** Time range of `GET /api/account-value-history`; absent = `ALL` (all time, not 全部账户). */
-export type AccountValueRange = 'LAST_1_MONTH' | 'LAST_3_MONTHS' | 'THIS_YEAR' | 'ALL' | 'CUSTOM'
-
-export interface AccountValueHistoryParams {
-  range: AccountValueRange
-  /** Only with `CUSTOM` (both required there). */
-  startDate?: LocalDateString
-  endDate?: LocalDateString
-}
 
 export type AccountValueStatus = 'OK' | 'ESTIMATED' | 'GAP'
 
@@ -2443,11 +2436,8 @@ export interface RangePnlBreakdown {
 
 /** Contract: `GET /api/account-value-history` → 200. */
 export interface AccountValueHistoryResponse {
-  asOfDate: LocalDateString
-  range: AccountValueRange
-  /** Null only for `range=ALL` without any record. */
-  startDate: LocalDateString | null
-  endDate: LocalDateString
+  /** FEAT-069; absent from an older backend. */
+  period?: ReportPeriod
   /** Over the whole history, whatever the range; null = no day ever had a total. */
   firstValuedDate: LocalDateString | null
   lastValuedDate: LocalDateString | null

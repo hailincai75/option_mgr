@@ -1,9 +1,13 @@
 package com.optionmgr.stock.repository;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface StockTradeRepository extends JpaRepository<StockTradeEntity, Long>,
         JpaSpecificationExecutor<StockTradeEntity> {
@@ -30,4 +34,8 @@ public interface StockTradeRepository extends JpaRepository<StockTradeEntity, Lo
 
     /** All records of an account, replay order. */
     List<StockTradeEntity> findByAccountIdOrderByTradedAtAscIdAsc(Long accountId);
+
+    /** FEAT-069: the time of the first record of the accounts; null = none. */
+    @Query("select min(t.tradedAt) from StockTradeEntity t where t.accountId in :accountIds")
+    Instant earliestTradedAt(@Param("accountIds") Collection<Long> accountIds);
 }

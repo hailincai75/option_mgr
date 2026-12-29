@@ -1,5 +1,7 @@
 # FEAT-023 按标的盈亏（只读，实时计算，不存库）
 
+> **FEAT-070 修订（行为变化）**：`groups[]` 新增 `dividends`（该账户该标的全部时间的股息，没有时 `null`）；`totalPnl` = 已实现 + 未实现 + 股息，下文的等式以 FEAT-070 为准。见 [FEAT-070.md](FEAT-070.md)。
+
 > **FEAT-063 修订**：下文"不扩展 `GET /api/pnl-summary`"的取舍被 FEAT-063 部分改变：`pnl-summary` 新增与日期无关的独立对象 `unrealized`（及全部时间的 `realizedPlusUnrealized`），但 `bySymbol` / `byMonth` 仍只有已实现，本接口不变。见 [FEAT-063.md](FEAT-063.md)。
 
 > **FEAT-062 修订**：调整后合约行按 `deliverableSymbol` 归组；`realized` 随 `pnl-summary.bySymbol` 按交割标的归属。见 [FEAT-062.md](FEAT-062.md)。

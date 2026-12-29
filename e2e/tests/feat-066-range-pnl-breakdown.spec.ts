@@ -306,7 +306,7 @@ test.describe('FEAT-066 区间盈亏的说明和拆分', () => {
       '区间盈亏 = 期末累计盈亏 − 期初累计盈亏。',
       '累计盈亏 = 总值 − 净投入，所以入金、出金不算盈亏。账户费用不减少净投入，算作亏损。', // second sentence: FEAT-067
       '期初是所选范围内第一个有收盘总值的日期（2026-12-14 收盘），那天和更早的盈亏不算在内。',
-      '选"全部"时也一样，而且期初可能晚于账户的第一条记录，所以和"累计盈亏"不同，相差的就是期初的累计盈亏。',
+      '选"全部"时也一样，而且期初可能晚于账户的第一条记录，所以和曲线上的累计盈亏不同，相差的就是期初的累计盈亏。',
     ])
     await expect(id(page, 'perf-breakdown')).toHaveCount(0)
     await help.click()
@@ -405,11 +405,12 @@ test.describe('FEAT-066 区间盈亏的说明和拆分', () => {
     await expectBreakdown(page, AC2)
   })
 
-  test('AC9: 没有任何记录的账户仍显示原来的空状态，没有卡片和拆分', async ({ page }) => {
+  test('AC9: 没有任何记录的账户仍显示原来的空状态，区间盈亏 —，没有拆分', async ({ page }) => {
     await fixNow(page, nyInstant('2026-12-14T09:00'))
     await page.goto('/performance')
     await expect(id(page, 'perf-empty')).toHaveText(EMPTY)
-    await expect(id(page, 'perf-cards')).toHaveCount(0)
+    await expect(id(page, 'perf-range-pnl')).toHaveText(DASH) // FEAT-069: the cards stay
+    await expect(id(page, 'perf-breakdown-toggle')).toHaveCount(0)
     await expect(id(page, 'perf-breakdown')).toHaveCount(0)
   })
 

@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiTrade, apiTransferInShares } from '../support/trade'
 import { BACKEND_URL } from '../support/backend'
@@ -289,7 +290,7 @@ test.describe('FEAT-012 到期作废', () => {
       '2026-10-29 10:00 STO（卖出开仓） 1 张 +130.00',
     ])
 
-    await ui.id('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect(ui.id('pnl-total')).toHaveText('+370.00')
     await expect.poll(() => ui.pnlRows('pnl-symbol-row', 'pnl-symbol')).toEqual(['XYZ 1 +370.00'])
     await expect.poll(() => ui.pnlRows('pnl-month-row', 'pnl-month')).toEqual(['2026-11 1 +370.00'])
@@ -344,9 +345,9 @@ test.describe('FEAT-012 到期作废', () => {
       .poll(async () => (await ui.closedCells()).map((c) => `${c.contract} ${c.direction} ${c.pnl}`))
       .toEqual([`${QRTV_P} 多头 ${MINUS}40.00`, `${IXQZ} 空头 +22.34`, `${QRTV_C} 多头 ${MINUS}85.65`, `${XYZ} 空头 +370.00`])
 
-    await ui.id('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect(ui.id('pnl-total')).toHaveText('+266.69')
-    await expect.poll(() => ui.pnlRows('pnl-symbol-row', 'pnl-symbol')).toEqual(['IXQZ 1 +22.34', `QRTV 2 ${MINUS}125.65`, 'XYZ 1 +370.00'])
+    await expect.poll(() => ui.pnlRows('pnl-symbol-row', 'pnl-symbol')).toEqual(['XYZ 1 +370.00', 'IXQZ 1 +22.34', `QRTV 2 ${MINUS}125.65`])
     await expect.poll(() => ui.pnlRows('pnl-month-row', 'pnl-month')).toEqual(['2026-11 4 +266.69'])
 
     await ui.id('nav-home').click()

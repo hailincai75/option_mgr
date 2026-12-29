@@ -262,7 +262,7 @@ test.describe('FEAT-011 股票交易与股票持仓', () => {
     await expect(ui.id('stock-list-page')).toBeVisible()
     // FEAT-040 AC17 changed the last clause of this note
     await expect(ui.id('stock-list-note')).toHaveText(
-      '金额均已含手续费；每股价格 = 金额 ÷ 股数，仅供参考；股票已实现盈亏同时计入已平仓页、盈亏汇总和首页',
+      '金额均已含手续费；每股价格 = 金额 ÷ 股数，仅供参考；股票已实现盈亏同时计入已平仓页、盈亏分析和首页',
     )
     await expect
       .poll(async () => (await ui.rows()).map(({ note: _n, history: _h, ...rest }) => rest))

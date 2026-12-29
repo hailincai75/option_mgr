@@ -4,9 +4,11 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import type { AccountValueLatest, MoneyString, RangePnlBreakdown as Breakdown, RangePnlSource } from '../../api/types'
 import { EMPTY_VALUE, formatMoney } from '../../utils/format'
 import { SignedMoney } from '../position/PositionCells'
+import { ScrollX } from '../ScrollX'
 import {
   BREAKDOWN_PENDING_FRACTION_NOTE,
   BREAKDOWN_REALIZED_NOTE,
+  BREAKDOWN_REALIZED_TAB_NOTE,
   BREAKDOWN_UNAVAILABLE_TEXT,
   POINT_STATUS_LABELS,
 } from './performanceLabels'
@@ -53,14 +55,6 @@ function DayTitle({ label, day, testId }: { label: string; day: AccountValueLate
 
 function rowProps(prefix: string) {
   return (row: { key: string }) => ({ 'data-testid': `${prefix}-${row.key}` }) as HTMLAttributes<HTMLElement>
-}
-
-/**
- * Narrow screens scroll the table, not the page. Not antd's `scroll.x`: it repeats the column
- * titles (and their test ids) in a hidden measuring row.
- */
-function ScrollX({ children }: { children: ReactNode }) {
-  return <div style={{ overflowX: 'auto', overflowY: 'hidden', whiteSpace: 'nowrap' }}>{children}</div>
 }
 
 function ValueTable({ breakdown }: { breakdown: Breakdown }) {
@@ -208,6 +202,7 @@ export function RangePnlBreakdown({ id, breakdown }: { id: string; breakdown: Br
               <div>
                 <SourceTable breakdown={breakdown} />
                 <Note testId="perf-breakdown-note">{BREAKDOWN_REALIZED_NOTE}</Note>
+                <Note testId="perf-breakdown-realized-tab-note">{BREAKDOWN_REALIZED_TAB_NOTE}</Note>
                 {breakdown.pendingFraction !== null && (
                   <Note testId="perf-breakdown-pending-fraction-note">{BREAKDOWN_PENDING_FRACTION_NOTE}</Note>
                 )}

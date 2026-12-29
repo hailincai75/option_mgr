@@ -6,6 +6,9 @@ import com.optionmgr.performance.domain.RangeBreakdown;
 import com.optionmgr.performance.domain.ValueCurve;
 import com.optionmgr.performance.domain.ValueReason;
 import com.optionmgr.performance.service.AccountValueHistoryService;
+import com.optionmgr.period.domain.AnalysisRange;
+import com.optionmgr.period.web.PeriodPart;
+import com.optionmgr.period.web.PeriodQuery;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.domain.OptionType;
 import java.math.BigDecimal;
@@ -104,20 +107,21 @@ public class AccountValueHistoryController {
     }
 
     public record HistoryResponse(LocalDate asOfDate, String range, LocalDate startDate, LocalDate endDate,
-                                  LocalDate firstValuedDate, LocalDate lastValuedDate, SummaryPart summary,
-                                  List<PointPart> points) {
+                                  PeriodPart period, LocalDate firstValuedDate, LocalDate lastValuedDate,
+                                  SummaryPart summary, List<PointPart> points) {
     }
 
     @GetMapping("/api/account-value-history")
     public HistoryResponse history(AccountScope scope, @RequestParam(required = false) String range,
                                    @RequestParam(required = false) String startDate,
                                    @RequestParam(required = false) String endDate) {
-        AccountValueHistoryQuery q = AccountValueHistoryQuery.parse(range, startDate, endDate);
+        PeriodQuery q = PeriodQuery.parse(range, startDate, endDate, AnalysisRange.Type.ALL);
         AccountValueHistoryService.Result r =
                 service.history(scope.accounts(), q.type(), q.startDate(), q.endDate());
         DayValue first = r.all().firstValued();
         DayValue last = r.all().lastValued();
-        return new HistoryResponse(r.asOfDate(), r.range().type().name(), r.range().startDate(), r.range().endDate(),
+        PeriodPart period = PeriodPart.of(r.period());
+        return new HistoryResponse(period.asOfDate(), period.range(), period.startDate(), period.endDate(), period,
                 first == null ? null : first.date(), last == null ? null : last.date(),
                 SummaryPart.of(r.inRange()), r.inRange().points().stream().map(PointPart::of).toList());
     }

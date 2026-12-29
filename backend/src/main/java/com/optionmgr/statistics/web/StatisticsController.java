@@ -1,6 +1,9 @@
 package com.optionmgr.statistics.web;
 
 import com.optionmgr.account.web.AccountRef;
+import com.optionmgr.period.domain.AnalysisRange;
+import com.optionmgr.period.web.PeriodPart;
+import com.optionmgr.period.web.PeriodQuery;
 import com.optionmgr.statistics.domain.ExpirationWeeks;
 import com.optionmgr.statistics.domain.PremiumStatistics;
 import com.optionmgr.statistics.domain.RealizedStatistics;
@@ -74,7 +77,7 @@ public class StatisticsController {
     public record EndingsPart(int totalContracts, int totalCount, List<EndingRow> byType) {
     }
 
-    public record StatisticsResponse(String range, String startDate, String endDate, String asOfDate,
+    public record StatisticsResponse(String range, String startDate, String endDate, String asOfDate, PeriodPart period,
                                      MonthlyRealizedPart monthlyRealized, MonthlyPremiumPart monthlyPremium,
                                      List<SymbolRow> bySymbol, WinLossPart winLoss, EndingsPart endings) {
     }
@@ -83,7 +86,7 @@ public class StatisticsController {
     public StatisticsResponse statistics(AccountRef account, @RequestParam(required = false) String range,
                                          @RequestParam(required = false) String startDate,
                                          @RequestParam(required = false) String endDate) {
-        StatisticsQuery q = StatisticsQuery.parse(range, startDate, endDate);
+        PeriodQuery q = PeriodQuery.parse(range, startDate, endDate, AnalysisRange.Type.LAST_12_MONTHS);
         StatisticsService.Statistics s = service.statistics(account.id(), q.type(), q.startDate(), q.endDate());
 
         RealizedStatistics.MonthlyRealized r = s.realized();
@@ -113,8 +116,9 @@ public class StatisticsController {
         EndingsPart endings = new EndingsPart(e.totalContracts(), e.totalCount(), e.byType().stream()
                 .map(t -> new EndingRow(t.type().name(), t.contracts(), t.count(), t.percent())).toList());
 
-        return new StatisticsResponse(s.range().type().name(), date(s.range().startDate()),
-                date(s.range().endDate()), s.asOfDate().toString(), realized, premium, bySymbol, winLoss, endings);
+        PeriodPart period = PeriodPart.of(s.period());
+        return new StatisticsResponse(period.range(), date(s.startDate()), date(period.endDate()),
+                period.asOfDate().toString(), period, realized, premium, bySymbol, winLoss, endings);
     }
 
     // ------------------------------------------------------------------ GET /api/statistics/expiration-weeks

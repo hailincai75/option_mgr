@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiLegacyTrade, apiTrade } from '../support/trade'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
@@ -177,7 +178,7 @@ const S = {
   ledgerDelete: 'cash-ledger-delete',
   ledgerHistory: 'cash-ledger-history',
   // navigation / accounts
-  nav: (page: 'home' | 'positions' | 'trades' | 'closed' | 'pnl-summary' | 'cash' | 'stocks' | 'audit') => `nav-${page}`,
+  nav: (page: 'home' | 'positions' | 'trades' | 'closed' | 'cash' | 'stocks' | 'audit') => `nav-${page}`,
   accountSwitcher: 'account-switcher',
   accountOption: (id: number) => `account-option-${id}`,
   accountCurrent: 'account-current',
@@ -626,7 +627,7 @@ test.describe('FEAT-013 卖出 put 被指派', () => {
       `${addDays(EXP, -15)} 10:00 STO（卖出开仓） 1 张 +130.00`,
     ])
 
-    await ui.id(S.nav('pnl-summary')).click()
+    await navAnalysis(page, 'realized')
     await expect(ui.id(S.pnlTotal)).toHaveText('+370.00')
     await expect.poll(() => rowTexts(ui.id(S.pnlSymbolRow), S.pnlSymbolCells)).toEqual(['XYZ 1 +370.00 — +370.00'])
 

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiTrade, apiTransferInShares, TradeForm } from '../support/trade'
 import { fixNow } from '../support/clock'
@@ -148,7 +149,7 @@ test.describe('FEAT-038 卖出 call 不冻结', () => {
     expect(await page.getByTestId('trade-cell-frozen').allTextContents()).toEqual(['—', '—', '—', '—', '—'])
 
     // pnl summary and home
-    await page.getByTestId('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect(page.getByTestId('pnl-total')).toHaveText(`${MINUS}20.67`)
     await expect(page.getByTestId('pnl-symbol-row').first().getByTestId('pnl-symbol-link')).toHaveText('IXQZ')
     await expect(page.getByTestId('pnl-month-row').first().getByTestId('pnl-month-link')).toHaveText('2026-11')

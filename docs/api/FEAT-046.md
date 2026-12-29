@@ -1,5 +1,7 @@
 # FEAT-046 全部账户合并查看（二）：交易列表、股票交易、已平仓、资金流水接受 `ALL`
 
+> **FEAT-068 修订**：流水 `sourceType` 新取值 `DIVIDEND`、`INTEREST`，行新增 `symbol`、`occurredAtLocal`，`ALL` 下相同。见 [FEAT-068.md](FEAT-068.md)。
+
 > **FEAT-067 修订**：流水 `sourceType` 新取值 `FEE`，`ALL` 下相同。见 [FEAT-067.md](FEAT-067.md)。
 
 > **FEAT-047 修订**：下文列为"仍不接受 `ALL`"的 `greeks-summary`、`underlying-summary` 自 FEAT-047 起接受 `ALL`（共 13 个 GET）。见 [FEAT-047.md](FEAT-047.md)。

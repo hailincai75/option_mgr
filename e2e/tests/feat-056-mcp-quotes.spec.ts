@@ -406,9 +406,9 @@ async function afterAc1(client: Client): Promise<void> {
   await clearSourceRequests()
 }
 
-/** pnl-summary without the FEAT-063 snapshot fields. */
+/** pnl-summary without the FEAT-063 snapshot fields and the FEAT-069 all-time composition (both move with quotes). */
 function realizedPart(pnl: Record<string, unknown>): Record<string, unknown> {
-  const { unrealized: _u, realizedPlusUnrealized: _r, ...rest } = pnl
+  const { unrealized: _u, realizedPlusUnrealized: _r, allTime: _t, ...rest } = pnl
   return rest
 }
 

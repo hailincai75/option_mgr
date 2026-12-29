@@ -317,7 +317,23 @@ class AccountFeeControllerTest {
                   },
                   "realizedPlusUnrealized": { "option": "68.70", "stock": "100.00", "total": "168.70" },
                   "accountFees": "-25.00",
-                  "realizedPlusUnrealizedAfterFees": "143.70"
+                  "realizedPlusUnrealizedAfterFees": "143.70",
+                  "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16" },
+                  "allTime": {
+                    "option": { "realizedPnl": "68.70", "unrealizedPnl": "0.00", "pnl": "68.70" },
+                    "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
+                    "beforeFees": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "168.70" },
+                    "accountFees": "-25.00",
+                    "total": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "143.70" }
+                  },
+                  "monthSeries": [
+                    { "month": "2026-12", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } }
+                  ],
+                  "symbolRanking": [
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } }
+                  ]
                 }"""));
         JsonNode feeDay = read(1, "/api/pnl-summary?startDate=2026-12-15&endDate=2026-12-15");
         assertThat(feeDay.get("closedCount").asInt()).isZero();
@@ -360,13 +376,16 @@ class AccountFeeControllerTest {
 
         xIsAFee();
         assertThat(tradeFigures()).isEqualTo(before);
-        assertThat(without(read(1, "/api/pnl-summary"))).isEqualTo(without(pnl));
+        JsonNode withFee = read(1, "/api/pnl-summary");
+        assertThat(without(withFee)).isEqualTo(without(pnl));
+        assertThat(pnl.at("/allTime/total/pnl").asText()).isEqualTo("168.70");
+        assertThat(withFee.at("/allTime/total/pnl").asText()).isEqualTo("143.70");
         assertThat(without(read(1, "/api/dashboard"))).isEqualTo(without(dashboard));
     }
 
     static JsonNode without(JsonNode response) {
         return ((ObjectNode) response.deepCopy()).without(
-                List.of("accountFees", "realizedPlusUnrealizedAfterFees"));
+                List.of("accountFees", "realizedPlusUnrealizedAfterFees", "allTime"));
     }
 
     Map<String, JsonNode> tradeFigures() throws Exception {

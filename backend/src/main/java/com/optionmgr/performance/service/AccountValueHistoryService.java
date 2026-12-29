@@ -9,10 +9,11 @@ import com.optionmgr.cash.service.AccountFeeService;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.performance.domain.AccountHistory;
 import com.optionmgr.performance.domain.ClosePrices;
-import com.optionmgr.performance.domain.PerformanceRange;
 import com.optionmgr.performance.domain.RangeBreakdown;
 import com.optionmgr.performance.domain.TradingDays;
 import com.optionmgr.performance.domain.ValueCurve;
+import com.optionmgr.period.domain.AnalysisPeriod;
+import com.optionmgr.period.domain.AnalysisRange;
 import com.optionmgr.quote.repository.OptionQuoteCloseRepository;
 import com.optionmgr.quote.repository.UnderlyingQuoteCloseRepository;
 import com.optionmgr.stock.domain.StockTradeType;
@@ -80,18 +81,18 @@ public class AccountValueHistoryService {
 
     /**
      * @param all    every point of the history
-     * @param inRange the points of {@code range}
+     * @param inRange the points of {@code period}
      */
-    public record Result(LocalDate asOfDate, PerformanceRange range, ValueCurve all, ValueCurve inRange) {
+    public record Result(AnalysisPeriod period, ValueCurve all, ValueCurve inRange) {
     }
 
     /**
      * @param accounts    by id ascending
-     * @param customStart CUSTOM only (validated by the caller)
-     * @param customEnd   CUSTOM only
+     * @param customStart CUSTOM only (validated by the caller); null = from the first record
+     * @param customEnd   CUSTOM only; null = until today
      */
     @Transactional(readOnly = true)
-    public Result history(List<AccountScope.Member> accounts, PerformanceRange.Type type, LocalDate customStart,
+    public Result history(List<AccountScope.Member> accounts, AnalysisRange.Type type, LocalDate customStart,
                           LocalDate customEnd) {
         LocalDateTime now = MarketTime.toLocal(clock.instant());
         LocalDate today = now.toLocalDate();
@@ -109,10 +110,10 @@ public class AccountValueHistoryService {
                     .forEach(e -> prices.add(e.contract(), e.toClosePrice()));
             curve = ValueCurve.of(histories, prices, days, now);
         }
-        PerformanceRange range = PerformanceRange.resolve(type, today, first, customStart, customEnd);
-        ValueCurve inRange = curve.within(range);
+        AnalysisPeriod period = AnalysisRange.of(type, today, customStart, customEnd).period(first);
+        ValueCurve inRange = curve.within(period);
         warnUnclassified(accounts, inRange.breakdown());
-        return new Result(today, range, curve, inRange);
+        return new Result(period, curve, inRange);
     }
 
     /** FEAT-066 rule 6: records and cash that do not add up are shown as their own row and logged. */

@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiTrade, apiTransferInShares } from '../support/trade'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
@@ -542,7 +543,7 @@ test.describe('FEAT-015 到期批量作废', () => {
       .poll(async () => (await ui.tradeCells()).filter((c) => c.action === '到期作废').map((c) => `${c.time} ${c.contract}`).sort())
       .toEqual([`${s.EXP} 16:00 ${s.IXQZ}`, `${s.EXP} 16:00 ${s.QRTV}`, `${s.EXP} 16:00 ${s.XYZ42}`, `${s.EXP} 16:00 ${s.XYZ45}`, `${exp2} 16:00 ${s.XYZ40}`].sort())
 
-    await ui.id('nav-pnl-summary').click()
+    await navAnalysis(page, 'realized')
     await expect(ui.id('pnl-total')).toHaveText('+355.00')
     const m1 = s.EXP.slice(0, 7)
     const m2 = exp2.slice(0, 7)

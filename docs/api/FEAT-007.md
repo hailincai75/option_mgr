@@ -1,5 +1,7 @@
 # FEAT-007 资金账户（入金/出金、现金汇总、现金流水）
 
+> **FEAT-068 修订**：`type` 和流水 `sourceType` 新取值 `DIVIDEND`（股息）、`INTEREST`（利息）：规则同入金，不计入净投入；请求新增可选 `symbol`（只用于股息），资金记录响应和流水行新增 `symbol`、`occurredAtLocal`。见 [FEAT-068.md](FEAT-068.md)。
+
 > **FEAT-067 修订**：`type` 和流水 `sourceType` 新取值 `FEE`（账户费用）：规则与现金检查同出金，流水金额为负，不计入净投入。见 [FEAT-067.md](FEAT-067.md)。
 
 > **FEAT-028 起新增**：`sourceType` 新取值 `STOCK_FRACTION_CASH`（零股现金入账，`sourceId` = `FRACTION_CASH` 股票记录 id，时间 = 到账日 16:00）。见 [FEAT-028.md](FEAT-028.md)。

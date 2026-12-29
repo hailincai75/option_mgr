@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { navAnalysis } from '../support/analysis'
 import { apiTransfer, CashPage, expect, MINUS, test } from '../support/fixtures'
 import { apiLegacyTrade, apiTrade } from '../support/trade'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
@@ -147,7 +148,7 @@ const S = {
   auditSummary: 'audit-cell-summary',
   auditSideEffectLine: 'audit-cell-side-effects-line',
   // navigation / accounts
-  nav: (page: 'home' | 'positions' | 'trades' | 'closed' | 'pnl-summary' | 'cash' | 'stocks' | 'audit') => `nav-${page}`,
+  nav: (page: 'home' | 'positions' | 'trades' | 'closed' | 'cash' | 'stocks' | 'audit') => `nav-${page}`,
   accountSwitcher: 'account-switcher',
   accountOption: (id: number) => `account-option-${id}`,
   accountCurrent: 'account-current',
@@ -546,7 +547,7 @@ test.describe('FEAT-041 卖出 call 被指派', () => {
     await expect(ui.closedRow('STOCK', 3).getByTestId(S.closedAssignmentLink)).toHaveText('来自被指派 #4')
     await expect(ui.closedRow('OPTION', 4).getByTestId(S.closedAssignmentText)).toHaveText('交出 300 股 IXQZ，实收 2,700.00')
 
-    await ui.id(S.nav('pnl-summary')).click()
+    await navAnalysis(page, 'realized')
     await expect(ui.id(S.pnlTotal)).toHaveText('+235.00')
     await expect.poll(() => rowTexts(ui.id(S.pnlSymbolRow), S.pnlSymbolCells)).toEqual(['IXQZ 2 +85.00 +150.00 +235.00'])
 

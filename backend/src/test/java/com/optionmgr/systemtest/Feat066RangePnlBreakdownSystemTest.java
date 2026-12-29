@@ -42,6 +42,7 @@ class Feat066RangePnlBreakdownSystemTest extends Feat066RangePnlBreakdownSystemT
         assertThat(h).isEqualTo(parse("""
                 {
                   "asOfDate": "2026-12-18", "range": "CUSTOM", "startDate": "2026-12-14", "endDate": "2026-12-15",
+                  "period": { "asOfDate": "2026-12-18", "range": "CUSTOM", "startDate": "2026-12-14", "endDate": "2026-12-15" },
                   "firstValuedDate": "2026-12-14", "lastValuedDate": "2026-12-18",
                   "summary": {
                     "valuedCount": 2, "estimatedCount": 0, "gapCount": 0,
