@@ -2,6 +2,7 @@ package com.optionmgr.performance.web;
 
 import com.optionmgr.account.web.AccountScope;
 import com.optionmgr.performance.domain.DayValue;
+import com.optionmgr.performance.domain.RangeBreakdown;
 import com.optionmgr.performance.domain.ValueCurve;
 import com.optionmgr.performance.domain.ValueReason;
 import com.optionmgr.performance.service.AccountValueHistoryService;
@@ -57,17 +58,46 @@ public class AccountValueHistoryController {
 
     public record LatestPart(LocalDate date, DayValue.Status status, BigDecimal totalValue, BigDecimal netInvested,
                              BigDecimal cumulativePnl) {
+        static LatestPart of(DayValue d) {
+            return new LatestPart(d.date(), d.status(), d.totalValue(), d.netInvested(), d.cumulativePnl());
+        }
+    }
+
+    public record ChangePart(BigDecimal totalValue, BigDecimal netInvested, BigDecimal cumulativePnl) {
+    }
+
+    public record SourcePart(BigDecimal realizedPnl, BigDecimal unrealizedPnlChange, BigDecimal unrealizedPnlFrom,
+                             BigDecimal unrealizedPnlTo, BigDecimal pnl) {
+        static SourcePart of(RangeBreakdown.Row r) {
+            return new SourcePart(r.realizedPnl(), r.unrealizedPnlChange(), r.unrealizedPnlFrom(), r.unrealizedPnlTo(),
+                    r.pnl());
+        }
+    }
+
+    /** FEAT-066, see docs/api/FEAT-066.md; {@code pendingFraction} / {@code unclassified} are null when 0.00. */
+    public record BreakdownPart(LatestPart from, LatestPart to, ChangePart change, SourcePart stock, SourcePart option,
+                                SourcePart total, BigDecimal pendingFraction, BigDecimal unclassified) {
+        static BreakdownPart of(RangeBreakdown b) {
+            return b == null ? null : new BreakdownPart(LatestPart.of(b.from()), LatestPart.of(b.to()),
+                    new ChangePart(b.totalValueChange(), b.netInvestedChange(), b.rangePnl()),
+                    SourcePart.of(b.stock()), SourcePart.of(b.option()), SourcePart.of(b.total()),
+                    nullIfZero(b.pendingFraction()), nullIfZero(b.unclassified()));
+        }
+
+        private static BigDecimal nullIfZero(BigDecimal amount) {
+            return amount.signum() == 0 ? null : amount;
+        }
     }
 
     public record SummaryPart(int valuedCount, int estimatedCount, int gapCount, LatestPart latest,
-                              BigDecimal rangePnl, LocalDate rangePnlFromDate, LocalDate rangePnlToDate) {
+                              BigDecimal rangePnl, LocalDate rangePnlFromDate, LocalDate rangePnlToDate,
+                              BreakdownPart breakdown) {
         static SummaryPart of(ValueCurve c) {
             DayValue last = c.lastValued();
-            BigDecimal pnl = c.rangePnl();
+            RangeBreakdown b = c.breakdown();
             return new SummaryPart(c.valuedCount(), c.count(DayValue.Status.ESTIMATED), c.count(DayValue.Status.GAP),
-                    last == null ? null : new LatestPart(last.date(), last.status(), last.totalValue(),
-                            last.netInvested(), last.cumulativePnl()),
-                    pnl, pnl == null ? null : c.firstValued().date(), pnl == null ? null : last.date());
+                    last == null ? null : LatestPart.of(last), b == null ? null : b.rangePnl(),
+                    b == null ? null : b.from().date(), b == null ? null : b.to().date(), BreakdownPart.of(b));
         }
     }
 

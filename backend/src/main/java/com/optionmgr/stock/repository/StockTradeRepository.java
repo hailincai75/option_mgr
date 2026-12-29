@@ -24,6 +24,10 @@ public interface StockTradeRepository extends JpaRepository<StockTradeEntity, Lo
     List<StockTradeEntity> findByAccountIdAndSymbolAndTypeOrderByTradedAtAscIdAsc(Long accountId, String symbol,
                                                                                     com.optionmgr.stock.domain.StockTradeType type);
 
+    /** FEAT-066: records of one type in one account, time order. */
+    List<StockTradeEntity> findByAccountIdAndTypeOrderByTradedAtAscIdAsc(Long accountId,
+                                                                         com.optionmgr.stock.domain.StockTradeType type);
+
     /** All records of an account, replay order. */
     List<StockTradeEntity> findByAccountIdOrderByTradedAtAscIdAsc(Long accountId);
 }

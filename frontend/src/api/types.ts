@@ -2387,6 +2387,38 @@ export interface AccountValueSummary {
   rangePnl: MoneyString | null
   rangePnlFromDate: LocalDateString | null
   rangePnlToDate: LocalDateString | null
+  /** FEAT-066; null together with `rangePnl`. */
+  breakdown: RangePnlBreakdown | null
+}
+
+export interface RangePnlChange {
+  totalValue: MoneyString
+  netInvested: MoneyString
+  cumulativePnl: MoneyString
+}
+
+/** 股票, 期权 or 合计: `unrealizedPnlChange` is from `unrealizedPnlFrom` to `unrealizedPnlTo`. */
+export interface RangePnlSource {
+  realizedPnl: MoneyString
+  unrealizedPnlChange: MoneyString
+  unrealizedPnlFrom: MoneyString
+  unrealizedPnlTo: MoneyString
+  pnl: MoneyString
+}
+
+/** FEAT-066 (docs/api/FEAT-066.md): how `rangePnl` is made up. All sums are the backend's. */
+export interface RangePnlBreakdown {
+  /** First and last valued day of the range; never a `GAP`. */
+  from: AccountValueLatest
+  to: AccountValueLatest
+  change: RangePnlChange
+  stock: RangePnlSource
+  option: RangePnlSource
+  /** `pnl` = `rangePnl`, so it also covers the two amounts below; the other fields do not. */
+  total: RangePnlSource
+  /** Null when zero: the row is not shown. */
+  pendingFraction: MoneyString | null
+  unclassified: MoneyString | null
 }
 
 /** Contract: `GET /api/account-value-history` → 200. */

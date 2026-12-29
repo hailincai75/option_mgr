@@ -59,6 +59,7 @@ const SCENARIO_V: AccountValueHistoryResponse = {
     rangePnl: '-50.00',
     rangePnlFromDate: '2026-12-14',
     rangePnlToDate: '2026-12-16',
+    breakdown: null,
   },
   points: [DAY_14, DAY_15, DAY_16],
 }
@@ -72,7 +73,7 @@ const NOTHING: AccountValueHistoryResponse = {
   lastValuedDate: null,
   summary: {
     valuedCount: 0, estimatedCount: 0, gapCount: 0, latest: null,
-    rangePnl: null, rangePnlFromDate: null, rangePnlToDate: null,
+    rangePnl: null, rangePnlFromDate: null, rangePnlToDate: null, breakdown: null,
   },
   points: [],
 }

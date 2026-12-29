@@ -253,6 +253,12 @@ com.optionmgr
 - **接入**：`performance/service/AccountValueHistoryService`（一个只读事务，每类记录一次读完再在内存计算）、`GET /api/account-value-history`（`AccountScope`，支持 `ALL`）
 - **测试**：`quote/domain/CloseWindowTest`、`performance/domain/PerformanceDomainTest`、`performance/web/AccountValueHistoryControllerTest`（场景 V、补记、Q349、缺口、拆股、三年数据的耗时）、`account/MigrationV25ClosePricesTest`、`testsupport/CloseCatchUpTestSupportE2eTest`
 
+### 区间盈亏的拆分（FEAT-066，后端）
+- `GET /api/account-value-history` 的 `summary.breakdown`，与 `rangePnl` 由同两个点、同一次重放得出；不存库、无迁移、无新端点
+- **`performance/domain`**：`AccountHistory` 的日终阶梯增加每个标的的剩余成本、待入账零股成本、股票 / 期权累计已实现（`StockReplay`、`ContractReplay` 不改；`FRACTION_CASH` 不进股票重放，由 service 另外传入）；`DayValue.parts`（`PnlParts`）是每天累计盈亏的来源，`GAP` 为 `null`；`RangeBreakdown.of(期初点, 期末点)` 是纯函数，`ValueCurve.rangePnl` 也取自它
+- **不变式**：每个有总值的日子，累计盈亏 = 股票已实现 + 期权已实现 + 股票未实现 + 期权未实现 − 待入账零股成本。左边来自现金流水和市值，右边来自交易重放。新增一种影响现金或已实现的记录时，两边都要接上，否则出现"未归类差额"，service 写 WARN
+- **测试**：`performance/domain/RangeBreakdownTest`（场景 W、每天核对不变式、各类记录、未归类差额）、`performance/web/AccountValueHistoryControllerTest` 的 `feat066_*`（场景 W，每个范围都与 `pnl-summary` 的已实现比对）
+
 ### 展期链（FEAT-024，后端）
 - **只存用户的决定**：`V26__option_roll_link.sql` 的 `option_roll_link` 一对（平仓，开仓）一行，`MANUAL` 或 `DISMISSED`。自动关联、链和所有数字每次请求由当前记录推导，交易写入不需要同步
 - **`roll/domain`**（纯 Java）：`RollBook`（每个合约用 `ContractReplay` 重放一次；批次身份 = 原始开仓 id，`SPLIT_OPEN` 沿 `carry` 换回）、`RollRules`（一对能否关联及文案，只在这一处判断）、`RollGraph`（手动 + 自动关联、上游 / 成环、提示、手动关联的候选）、`RollChains`（连通块 → 链、编号、净额、当前盈亏）
@@ -343,7 +349,7 @@ frontend/
     │   ├── audit/        AuditTable（可展开修改前后）、auditSearch（审计页 URL 状态与校验）、auditLinks（各行"历史"链接）（FEAT-005）
     │   ├── pnl/          pnlSummarySearch（盈亏汇总页 URL 状态、月份范围交集、到已平仓页的链接）（FEAT-008）
     │   ├── statistics/   FEAT-031 统计：StatisticsCharts（图 A–F + 数据表）、ChartCard（单图加载 / 错误 / 重试）、ChartErrorBoundary（单图错误边界）、statisticsSearch（URL 状态与校验）、statisticsLabels（文案、周标签、直方图区间、`plotNumber` 仅用于画图）
-    │   ├── performance/  FEAT-064 账户表现：PerformanceCharts（两张图）、PerformanceDetails（缺口 / 估算列表 + 每日数据）、performanceChartData（画图数据、哪些天画点）、performanceTooltip（悬停内容）、performanceSearch（URL 状态）、performanceLabels（文案）。范围表单 CustomRangeForm、rangeFieldErrors 与统计页共用（在 `statistics/`）
+    │   ├── performance/  FEAT-064 账户表现：PerformanceCharts（两张图）、PerformanceDetails（缺口 / 估算列表 + 每日数据）、performanceChartData（画图数据、哪些天画点）、performanceTooltip（悬停内容）、performanceSearch（URL 状态）、performanceLabels（文案）、RangePnlHelp（区间盈亏问号说明）、RangePnlBreakdown（区间盈亏拆分两张表，FEAT-066）。范围表单 CustomRangeForm、rangeFieldErrors 与统计页共用（在 `statistics/`）
     │   ├── closed/       ClosedTradeTable（已平仓记录，可展开被平批次；FEAT-040 股票卖出行可展开被卖出批次，行 key = 类型 + id）（FEAT-006）、closedListFilters（FEAT-040：已平仓页 URL 状态 = 交易列表筛选 + `type`，校验、API 参数）
     │   ├── position/     PositionTable（可展开批次、平仓 / 作废按钮、到期待确认标签、空头 call 覆盖标签）、PositionCells（FEAT-021 从 PositionTable 抽出、与按标的页共用：`DirectionTag`、`SignedMoney`、`DteCell`（`testIdPrefix`，默认 `position`））、coverageLabels（FEAT-039 覆盖标签与悬停文案）、ClosePositionModal（平仓对话框，FEAT-004）、ExpirePositionModal（到期作废对话框，FEAT-012）+ expireLabels（方向、冻结文案，单个与批量作废共用）、BatchExpireModal + batchExpire（批量作废确认框、按钮条件、按合约匹配结果 / 失败项，FEAT-015）、AssignPositionModal + assignValidation（记录被指派对话框，FEAT-013）、ExercisePositionModal + exerciseValidation（记录行权对话框，FEAT-014）、positionLinks（合约 → 交易列表 URL，`tradesUrlForContract`，持仓和已平仓共用；`tradesUrlForAssignment` 被指派记录 / `tradesUrlForExercise` 行权记录 → 交易列表）、expiryFilter（FEAT-010：到期过滤 URL 状态、按 `dte` 匹配、空结果文案、`positionsUrlForExpiry`）（FEAT-003）
     │   ├── quote/        FEAT-016 行情：MarketDataBar（持仓页顶部行情提示 + 立即刷新）、QuoteCells（标的价 / 现价、Bid / Ask、Mark、报价时间单元格，含手动标签、清除、手动设置）、ManualQuoteModal（手动设置标的价 / Mark）、quoteLabels（文案、价格校验、刷新结果提示、冷却复查延时、覆盖错误拆分）、marketDataRefresh（`refreshQuotes`：失效期权 / 股票持仓与行情状态）
@@ -362,7 +368,7 @@ frontend/
 | `/` | `HomePage` | FEAT-008 首页概览（只读）：现金卡（`CashSummaryCard`）、已实现盈亏卡与持仓卡（`GET /api/dashboard`；FEAT-040 已实现盈亏含股票，持仓卡"期权持仓 N 个" + "股票持仓 N 个标的"链接到 `/positions#stock-positions`；FEAT-010 "7 天内到期 / 已过期未处理 N 个"链接到 `/positions?expiry=7` / `?expiry=expired`，0 也是链接）、录入交易入口；底部一行后端状态（`GET /api/health`） |
 | `/pnl-summary` | `PnlSummaryPage` | FEAT-008 盈亏汇总：平仓 / 卖出日期范围（URL `startDate`/`endDate`）、总计（FEAT-040 另有小字"期权 N 笔 ±X · 股票 N 笔 ±X"）、按标的 / 按月两个表格（FEAT-040 列：笔数、期权、股票、合计；某类 0 笔显示 `—`；合计行用后端总计），标的/月份链接到 `/closed`（不带类型）（导航"盈亏汇总"） |
 | `/statistics` | `StatisticsPage` | FEAT-031 统计（只读，`React.lazy` 懒加载，图表库 `@ant-design/plots` 2.6.8）：URL `range`/`startDate`/`endDate`（与接口同名，默认近 12 个月）；图 A–E 来自一个 `GET /api/statistics`（key `['statistics','charts',params]`），图 F 来自 `GET /api/statistics/expiration-weeks`（key `['statistics','expiration-weeks']`，切换范围不重新请求）；每个图各自加载中 / 错误 + 重试 / 空状态 + 错误边界，图下有数据表；全部账户模式显示"统计需要选择一个账户" + 账户按钮（Q272）；`refreshAfterChange` 失效 `['statistics']`（导航"统计"，在"盈亏汇总"之后） |
-| `/performance` | `PerformancePage` | FEAT-064 账户表现（只读，`React.lazy`，图表库同统计页；单账户和全部账户都可用）：URL `range`/`startDate`/`endDate`（与接口同名，默认 `ALL` = 全部时间）；一个 `GET /api/account-value-history`（key `['account-value-history', params]`）；四张数字卡片、总值 + 净投入阶梯线、累计盈亏 + 0 线、缺口 / 估算列表与每日数据（默认折叠）（导航"账户表现"，在"统计"之后） |
+| `/performance` | `PerformancePage` | FEAT-064 账户表现（只读，`React.lazy`，图表库同统计页；单账户和全部账户都可用）：URL `range`/`startDate`/`endDate`（与接口同名，默认 `ALL` = 全部时间）；一个 `GET /api/account-value-history`（key `['account-value-history', params]`）；四张数字卡片、总值 + 净投入阶梯线、累计盈亏 + 0 线、缺口 / 估算列表与每日数据（默认折叠）；FEAT-066 点区间盈亏卡片展开拆分，URL `breakdown=1`（导航"账户表现"，在"统计"之后） |
 | `/trades` | `TradeListPage` | FEAT-002 交易列表：筛选 + 只读表格 + 分页；筛选/页码/每页条数都在 URL 查询参数里（导航"交易"） |
 | `/positions` | `PositionsPage` | FEAT-003 期权持仓：截至日期/持仓数/冻结合计 + 持仓表（可展开 FIFO 批次，合约链接到 `/trades` 筛选；FEAT-004 可平仓行有"平仓"按钮，打开平仓对话框；FEAT-012 可作废行有"作废"按钮，打开作废对话框，16:00–17:30 显示"到期待确认"；FEAT-013 空头 put 行（FEAT-041 起空头 call 行也）有"被指派"按钮，打开记录被指派对话框；FEAT-014 多头 call / put 行按 `exercisable` 有"行权"按钮，打开记录行权对话框）；下方 FEAT-011"股票持仓"卡片（`GET /api/stock-positions`，可展开批次，标的链接到 `/stocks?symbol=`，"卖出"到 `/stocks/new?type=SELL&symbol=`；FEAT-040 卡片 `id="stock-positions"`，地址带 `#stock-positions` 时在期权与股票部分都加载后滚动到该卡片）；FEAT-010 期权表上方"到期"过滤（`?expiry=expired|today|7|14|30`，其它值按"全部"），只按后端 `dte` 比较、保留后端顺序，过滤时显示"显示 M / N 个持仓"并隐藏股票部分（导航"持仓"） |
 | `/stocks` | `StockTradesPage` | FEAT-011 股票交易列表：筛选（标的、类型多选、美东日期范围）+ 表格（卖出行可展开被卖出批次，修改 / 删除 / 历史）+ 分页；筛选/页码/每页条数在 URL（`symbol`、`type`、`startDate`、`endDate`、`page`、`size`）（导航"股票"） |
@@ -443,6 +449,7 @@ frontend/
 - 持仓 DTE、到期状态、平均净额、冻结等全部取后端字段显示（`expirationStatus` 决定"今天到期"/红色"已过期 N 天"），前端不做日期或金额计算
 - 现金流水：已知 `sourceType` 显示中文（`DEPOSIT` 入金、`WITHDRAWAL` 出金、`OPTION_OPEN` 期权开仓、`OPTION_CLOSE` 期权平仓、`OPTION_EXPIRE` 到期作废、`OPTION_ASSIGN` 被指派、`STOCK_BUY` 股票买入、`STOCK_SELL` 股票卖出），未知值原样显示；`frozenChange` 单独一列，0 显示 `—`；只有入金/出金行可修改删除，期权行链接到 `/trades`、股票行链接到 `/stocks`
 - 股票（FEAT-011）：股数用 `formatInteger` 千分位；每股价格 / 平均成本原样显示后端的 4 位小数（经 `formatMoney`，不四舍五入）；金额列买入/卖出显示带符号的 `cashChange`（正绿负红），转入显示 `总成本 X`（不着色）；时间：转入显示 `tradeDate`，其它显示 `tradedAtLocal` 到分钟；被卖出成本、已实现盈亏、批次全部取后端值。录入/修改按类型只发送对应时间字段（买入/卖出 `tradedAtLocal`，转入 `tradeDate`）；修改不发送 `symbol` / `type`（只显示）。审计对象类型 `STOCK_TRADE` 显示"股票交易 #id"
+- 区间盈亏拆分（FEAT-066）：数据是同一响应的 `summary.breakdown`，前端不加减；字段缺失（旧后端）按 `null` 处理。展开状态放在 URL `breakdown=1`：换账户时页面会重新挂载，组件状态留不住，URL 会保留；换范围时一并带上，展开 / 收起用 `replace`，不增加历史记录。卡片整块可点，但键盘入口和 `aria-expanded` 在卡片里的"查看拆分"按钮上，它的点击冒泡到卡片；问号是并列的另一个按钮，点击（含说明浮层内的点击，React 事件会穿过 portal 冒泡）不传到卡片。两张表用外层 `overflow-x` 滚动，不用 antd `scroll.x`：它会在隐藏的测量行里重复列标题和其中的 testid。
 - 账户表现（FEAT-064）：前端不算任何盈亏，后端字符串只在画图时经 `plotNumber` 转数字，卡片 / 悬停 / 表格都用原字符串格式化。日期轴用后端 `points` 的日期逐日排列，不补周末。`GAP` 的值为 `null`（不是 0），线在此断开；`ESTIMATED` 为空心点。45 天以内每天画点，更长时只画估算点和两侧都是缺口的孤立点。缺口日也能悬停：由每天都有值的净投入线 / 0 线提供日期。悬停内容用 `textContent` 构建（账户名是用户输入）。两图左右留白固定相同，日期对齐。空状态看 `firstValuedDate === null`，单点提示看 `summary.valuedCount === 1`；原因直接显示后端 `message`，全部账户时前面加 `accountName`。`['account-value-history']` 由 `refreshAfterChange`（所有写操作）和 `refreshQuotes`（立即刷新、手动值）失效
 
 ### 展期链（FEAT-024）

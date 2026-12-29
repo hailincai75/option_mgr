@@ -53,6 +53,21 @@ export function toPerformanceSearch(
   return search
 }
 
+const BREAKDOWN_PARAM = 'breakdown'
+
+/** FEAT-066: the breakdown is open. In the URL, so it survives the remount on an account change. */
+export function isBreakdownOpen(search: URLSearchParams): boolean {
+  return search.get(BREAKDOWN_PARAM) === '1'
+}
+
+/** The same URL with the breakdown open or closed (closed = no parameter). */
+export function withBreakdownOpen(search: URLSearchParams, open: boolean): URLSearchParams {
+  const next = new URLSearchParams(search)
+  if (open) next.set(BREAKDOWN_PARAM, '1')
+  else next.delete(BREAKDOWN_PARAM)
+  return next
+}
+
 /** Checks before any request; the backend checks again. */
 export function validatePerformanceSearch(search: PerformanceSearch): StatisticsFieldErrors {
   if (search.range === null) return { range: PERFORMANCE_BAD_RANGE }

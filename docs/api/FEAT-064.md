@@ -97,6 +97,7 @@
 | `latest` | object \| null | 范围内**最后一个有总值的点**：`date`、`status`、`totalValue`、`netInvested`、`cumulativePnl`，与 `points` 中该点相同。没有为 `null` |
 | `rangePnl` | string \| null | 区间盈亏 = 范围内最后一个有总值的点的 `cumulativePnl` − 第一个的。有总值的点少于 2 个时为 `null` |
 | `rangePnlFromDate` / `rangePnlToDate` | string \| null | 这两个点的日期；`rangePnl` 为 `null` 时也为 `null` |
+| `breakdown`（FEAT-066 起） | object \| null | 区间盈亏的拆分，与 `rangePnl` 同时为 `null`；见 [FEAT-066.md](FEAT-066.md)。本文件的示例省略了它 |
 
 **四张卡片**：总值、净投入、累计盈亏都取 `latest`，日期是 `latest.date`，即所选范围的**末端**。累计盈亏从账户第一条记录起算，所以改变起始日不改变它；自定义范围的结束日早于最新收盘日时，三个数字一起变为那一天的值。
 

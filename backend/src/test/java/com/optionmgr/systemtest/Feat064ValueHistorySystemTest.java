@@ -30,7 +30,16 @@ class Feat064ValueHistorySystemTest extends Feat064ValueHistorySystemTestBase {
                   "summary": {
                     "valuedCount": 3, "estimatedCount": 0, "gapCount": 0,
                     "latest": { "date": "2026-12-16", "status": "OK", "totalValue": "29949.35", "netInvested": "29800.00", "cumulativePnl": "149.35" },
-                    "rangePnl": "-50.00", "rangePnlFromDate": "2026-12-14", "rangePnlToDate": "2026-12-16"
+                    "rangePnl": "-50.00", "rangePnlFromDate": "2026-12-14", "rangePnlToDate": "2026-12-16",
+                    "breakdown": {
+                      "from": { "date": "2026-12-14", "status": "OK", "totalValue": "24999.35", "netInvested": "24800.00", "cumulativePnl": "199.35" },
+                      "to": { "date": "2026-12-16", "status": "OK", "totalValue": "29949.35", "netInvested": "29800.00", "cumulativePnl": "149.35" },
+                      "change": { "totalValue": "4950.00", "netInvested": "5000.00", "cumulativePnl": "-50.00" },
+                      "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "-100.00", "unrealizedPnlFrom": "200.00", "unrealizedPnlTo": "100.00", "pnl": "-100.00" },
+                      "option": { "realizedPnl": "0.00", "unrealizedPnlChange": "50.00", "unrealizedPnlFrom": "-0.65", "unrealizedPnlTo": "49.35", "pnl": "50.00" },
+                      "total": { "realizedPnl": "0.00", "unrealizedPnlChange": "-50.00", "unrealizedPnlFrom": "199.35", "unrealizedPnlTo": "149.35", "pnl": "-50.00" },
+                      "pendingFraction": null, "unclassified": null
+                    }
                   },
                   "points": [
                     { "date": "2026-12-14", "status": "OK", "totalValue": "24999.35", "cash": "20149.35", "stockMarketValue": "5000.00",
@@ -235,7 +244,7 @@ class Feat064ValueHistorySystemTest extends Feat064ValueHistorySystemTestBase {
                     { "asOfDate": "2026-12-16", "range": "ALL", "startDate": null, "endDate": "2026-12-16",
                       "firstValuedDate": null, "lastValuedDate": null,
                       "summary": { "valuedCount": 0, "estimatedCount": 0, "gapCount": 0, "latest": null,
-                        "rangePnl": null, "rangePnlFromDate": null, "rangePnlToDate": null },
+                        "rangePnl": null, "rangePnlFromDate": null, "rangePnlToDate": null, "breakdown": null },
                       "points": [] }"""));
         }
     }

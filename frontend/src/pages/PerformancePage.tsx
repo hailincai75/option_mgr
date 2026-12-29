@@ -1,14 +1,21 @@
-import { Alert, Card, Col, Empty, Form, Radio, Row, Skeleton, Space, Tag, Typography } from 'antd'
-import { useState, type ReactNode } from 'react'
+import { Alert, Button, Card, Col, Empty, Form, Radio, Row, Skeleton, Space, Tag, Typography } from 'antd'
+import { useId, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAccount } from '../account/AccountContext'
 import { ALL_ACCOUNTS_LABEL } from '../account/allAccountsLabels'
 import { useAccountQuery } from '../account/useAccountQuery'
 import { accountValueHistoryQueryKeys, getAccountValueHistory } from '../api/accountValueHistory'
-import type { AccountValueHistoryResponse, AccountValueRange, MoneyString } from '../api/types'
+import type {
+  AccountValueHistoryResponse,
+  AccountValueRange,
+  MoneyString,
+  RangePnlBreakdown as RangePnlBreakdownData,
+} from '../api/types'
 import { PerformanceCharts } from '../components/performance/PerformanceCharts'
 import { PerformanceDetails } from '../components/performance/PerformanceDetails'
 import {
+  BREAKDOWN_HIDE_TEXT,
+  BREAKDOWN_SHOW_TEXT,
   PERFORMANCE_EMPTY_TEXT,
   PERFORMANCE_NO_VALUE_IN_RANGE_TEXT,
   PERFORMANCE_NOTE,
@@ -18,12 +25,16 @@ import {
   POINT_STATUS_LABELS,
 } from '../components/performance/performanceLabels'
 import {
+  isBreakdownOpen,
   parsePerformanceSearch,
   PERFORMANCE_RANGES,
   toPerformanceParams,
   toPerformanceSearch,
   validatePerformanceSearch,
+  withBreakdownOpen,
 } from '../components/performance/performanceSearch'
+import { RangePnlBreakdown } from '../components/performance/RangePnlBreakdown'
+import { RangePnlHelp } from '../components/performance/RangePnlHelp'
 import { SignedMoney } from '../components/position/PositionCells'
 import { QueryError } from '../components/QueryError'
 import { CustomRangeForm, FieldError } from '../components/statistics/CustomRangeForm'
@@ -37,13 +48,26 @@ interface SummaryCardProps {
   /** P&L: with sign and colour. */
   signed?: boolean
   note: ReactNode
+  /** Next to the label. */
+  help?: ReactNode
+  /** Under the note. */
+  action?: ReactNode
+  /** A click anywhere on the card; keyboard users have the button in `action`. */
+  onClick?: () => void
 }
 
-function SummaryCard({ testId, label, value, signed = false, note }: SummaryCardProps) {
+function SummaryCard({ testId, label, value, signed = false, note, help, action, onClick }: SummaryCardProps) {
   return (
-    <Card size="small" style={{ height: '100%' }} data-testid={`${testId}-card`}>
+    <Card
+      size="small"
+      style={{ height: '100%' }}
+      hoverable={onClick !== undefined}
+      onClick={onClick}
+      data-testid={`${testId}-card`}
+    >
       <Typography.Text type="secondary" style={{ display: 'block' }}>
         {label}
+        {help}
       </Typography.Text>
       <div style={{ fontSize: 22, fontWeight: 600 }}>
         {signed && value !== null ? (
@@ -55,12 +79,29 @@ function SummaryCard({ testId, label, value, signed = false, note }: SummaryCard
       <Typography.Text type="secondary" style={{ fontSize: 12 }} data-testid={`${testId}-note`}>
         {note}
       </Typography.Text>
+      {action}
     </Card>
   )
 }
 
-function SummaryCards({ data }: { data: AccountValueHistoryResponse }) {
+interface BreakdownState {
+  /** Of the tables, for `aria-controls`. */
+  id: string
+  /** Null: nothing to open for this range. */
+  value: RangePnlBreakdownData | null
+  open: boolean
+  onToggle: () => void
+}
+
+interface SummaryCardsProps {
+  data: AccountValueHistoryResponse
+  breakdown: BreakdownState
+}
+
+function SummaryCards({ data, breakdown: { id, value, open, onToggle } }: SummaryCardsProps) {
   const { latest, rangePnl, rangePnlFromDate, rangePnlToDate } = data.summary
+  // Without a breakdown the card cannot open, but one left open by another range can be closed.
+  const canToggle = value !== null || open
   const closeNote = latest === null ? EMPTY_VALUE : `${latest.date} 收盘`
   return (
     <Row gutter={[16, 16]} data-testid="perf-cards">
@@ -104,14 +145,41 @@ function SummaryCards({ data }: { data: AccountValueHistoryResponse }) {
               ? EMPTY_VALUE
               : `${rangePnlFromDate} ~ ${rangePnlToDate}`
           }
+          help={<RangePnlHelp fromDate={rangePnlFromDate} />}
+          onClick={canToggle ? onToggle : undefined}
+          action={
+            canToggle && (
+              // No handler of its own: its click (also from Enter / Space) bubbles to the card.
+              <Button
+                type="link"
+                size="small"
+                style={{ display: 'block', padding: 0 }}
+                aria-expanded={open}
+                aria-controls={open ? id : undefined}
+                data-testid="perf-breakdown-toggle"
+              >
+                {open ? BREAKDOWN_HIDE_TEXT : BREAKDOWN_SHOW_TEXT}
+              </Button>
+            )
+          }
         />
       </Col>
     </Row>
   )
 }
 
-function PerformanceContent({ data, showAccount }: { data: AccountValueHistoryResponse; showAccount: boolean }) {
+interface PerformanceContentProps {
+  data: AccountValueHistoryResponse
+  showAccount: boolean
+  breakdownOpen: boolean
+  onToggleBreakdown: () => void
+}
+
+function PerformanceContent({ data, showAccount, breakdownOpen, onToggleBreakdown }: PerformanceContentProps) {
+  const breakdownId = useId()
   const { points, summary } = data
+  // `?? null`: a backend older than FEAT-066 leaves the field out.
+  const breakdown = summary.breakdown ?? null
   const details = <PerformanceDetails points={points} summary={summary} showAccount={showAccount} />
   if (data.firstValuedDate === null) {
     return (
@@ -127,7 +195,11 @@ function PerformanceContent({ data, showAccount }: { data: AccountValueHistoryRe
   }
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <SummaryCards data={data} />
+      <SummaryCards
+        data={data}
+        breakdown={{ id: breakdownId, value: breakdown, open: breakdownOpen, onToggle: onToggleBreakdown }}
+      />
+      {breakdownOpen && <RangePnlBreakdown id={breakdownId} breakdown={breakdown} />}
       {summary.valuedCount === 0 && (
         <Alert type="info" showIcon title={<span data-testid="perf-no-value-in-range">{PERFORMANCE_NO_VALUE_IN_RANGE_TEXT}</span>} />
       )}
@@ -146,12 +218,17 @@ function PerformanceContent({ data, showAccount }: { data: AccountValueHistoryRe
 /**
  * 账户表现 page (FEAT-064): total value, net invested and cumulative P&L at each trading day's
  * close, for one account or 全部账户, from one `GET /api/account-value-history`. The range is in
- * the URL (`range`, `startDate`, `endDate`; default 全部). Every figure comes from the backend.
+ * the URL (`range`, `startDate`, `endDate`; default 全部), as is the open 区间盈亏 breakdown
+ * (FEAT-066, `breakdown=1`). Every figure comes from the backend.
  */
 export function PerformancePage() {
   const { account, isAllAccounts } = useAccount()
   const [searchParams, setSearchParams] = useSearchParams()
   const search = parsePerformanceSearch(searchParams)
+  const breakdownOpen = isBreakdownOpen(searchParams)
+  const showRange = (next: URLSearchParams) => {
+    setSearchParams(withBreakdownOpen(next, breakdownOpen))
+  }
   const clientErrors = validatePerformanceSearch(search)
   const params = toPerformanceParams(search)
   // 自定义 picked but not yet applied: show the date fields, keep the current charts.
@@ -197,7 +274,16 @@ export function PerformancePage() {
       </div>
     )
   } else {
-    content = <PerformanceContent data={data} showAccount={isAllAccounts} />
+    content = (
+      <PerformanceContent
+        data={data}
+        showAccount={isAllAccounts}
+        breakdownOpen={breakdownOpen}
+        onToggleBreakdown={() => {
+          setSearchParams(withBreakdownOpen(searchParams, !breakdownOpen), { replace: true })
+        }}
+      />
+    )
   }
 
   return (
@@ -223,7 +309,7 @@ export function PerformancePage() {
                 onChange={(event) => {
                   const range = event.target.value as AccountValueRange
                   setCustomOpen(range === 'CUSTOM')
-                  if (range !== 'CUSTOM') setSearchParams(toPerformanceSearch(range))
+                  if (range !== 'CUSTOM') showRange(toPerformanceSearch(range))
                 }}
               >
                 {PERFORMANCE_RANGES.map((range) => (
@@ -244,7 +330,7 @@ export function PerformancePage() {
             errors={fieldErrors}
             onApply={(dates) => {
               setCustomOpen(false)
-              setSearchParams(toPerformanceSearch('CUSTOM', dates))
+              showRange(toPerformanceSearch('CUSTOM', dates))
             }}
           />
         )}

@@ -50,7 +50,7 @@ abstract class Feat064ValueHistorySystemTestBase extends Feat062SplitOptionSyste
     static final List<String> BODY_FIELDS = List.of("asOfDate", "range", "startDate", "endDate", "firstValuedDate",
             "lastValuedDate", "summary", "points");
     static final List<String> SUMMARY_FIELDS = List.of("valuedCount", "estimatedCount", "gapCount", "latest",
-            "rangePnl", "rangePnlFromDate", "rangePnlToDate");
+            "rangePnl", "rangePnlFromDate", "rangePnlToDate", "breakdown");
     static final List<String> LATEST_FIELDS = List.of("date", "status", "totalValue", "netInvested", "cumulativePnl");
     static final List<String> POINT_FIELDS = List.of("date", "status", "totalValue", "cash", "stockMarketValue",
             "optionMarketValue", "netInvested", "cumulativePnl", "reasons");

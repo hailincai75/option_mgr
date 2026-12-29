@@ -11,9 +11,11 @@ import java.util.List;
  *
  * @param stockMarketValue  null for a GAP
  * @param optionMarketValue null for a GAP; negative for net short options
+ * @param parts             FEAT-066: the sources of the cumulative P&amp;L; null for a GAP
  */
 public record DayValue(LocalDate date, Status status, BigDecimal cash, BigDecimal stockMarketValue,
-                       BigDecimal optionMarketValue, BigDecimal netInvested, List<ValueReason> reasons) {
+                       BigDecimal optionMarketValue, BigDecimal netInvested, List<ValueReason> reasons,
+                       PnlParts parts) {
 
     public enum Status {
         OK, ESTIMATED, GAP
@@ -24,6 +26,7 @@ public record DayValue(LocalDate date, Status status, BigDecimal cash, BigDecima
         if (status == Status.GAP) {
             stockMarketValue = null;
             optionMarketValue = null;
+            parts = null;
         }
     }
 
@@ -55,6 +58,7 @@ public record DayValue(LocalDate date, Status status, BigDecimal cash, BigDecima
         BigDecimal net = Money.ZERO;
         BigDecimal stocks = Money.ZERO;
         BigDecimal options = Money.ZERO;
+        PnlParts parts = PnlParts.ZERO;
         List<ValueReason> reasons = new ArrayList<>();
         for (DayValue d : accounts) {
             if (d.status().compareTo(status) > 0) {
@@ -65,12 +69,13 @@ public record DayValue(LocalDate date, Status status, BigDecimal cash, BigDecima
             if (d.valued()) {
                 stocks = stocks.add(d.stockMarketValue());
                 options = options.add(d.optionMarketValue());
+                parts = parts.plus(d.parts());
             }
             reasons.addAll(d.reasons());
         }
         if (status == Status.GAP) {
             reasons.removeIf(r -> !r.code().gap());
         }
-        return new DayValue(date, status, cash, stocks, options, net, reasons);
+        return new DayValue(date, status, cash, stocks, options, net, reasons, parts);
     }
 }

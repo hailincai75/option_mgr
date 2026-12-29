@@ -9,10 +9,13 @@ import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.performance.domain.AccountHistory;
 import com.optionmgr.performance.domain.ClosePrices;
 import com.optionmgr.performance.domain.PerformanceRange;
+import com.optionmgr.performance.domain.RangeBreakdown;
 import com.optionmgr.performance.domain.TradingDays;
 import com.optionmgr.performance.domain.ValueCurve;
 import com.optionmgr.quote.repository.OptionQuoteCloseRepository;
 import com.optionmgr.quote.repository.UnderlyingQuoteCloseRepository;
+import com.optionmgr.stock.domain.StockTradeType;
+import com.optionmgr.stock.repository.StockTradeRepository;
 import com.optionmgr.stock.service.StockPositionService;
 import com.optionmgr.trade.domain.ContractKey;
 import com.optionmgr.trade.repository.ExpirationAdjustmentEntity;
@@ -25,6 +28,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,12 +40,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AccountValueHistoryService {
 
+    private static final Logger log = LoggerFactory.getLogger(AccountValueHistoryService.class);
+
     /** Calendar days read before the first record: more than 5 trading days in any calendar. */
     private static final int CARRY_LOOKBACK_DAYS = 21;
 
     private final CashLedgerEntryRepository ledger;
     private final OptionPositionService options;
     private final StockPositionService stocks;
+    private final StockTradeRepository stockTrades;
     private final AdjustedContractService adjusted;
     private final ExpirationAdjustmentRepository expirationAdjustments;
     private final UnderlyingQuoteCloseRepository underlyingCloses;
@@ -49,7 +57,8 @@ public class AccountValueHistoryService {
     private final Clock clock;
 
     public AccountValueHistoryService(CashLedgerEntryRepository ledger, OptionPositionService options,
-                                      StockPositionService stocks, AdjustedContractService adjusted,
+                                      StockPositionService stocks, StockTradeRepository stockTrades,
+                                      AdjustedContractService adjusted,
                                       ExpirationAdjustmentRepository expirationAdjustments,
                                       UnderlyingQuoteCloseRepository underlyingCloses,
                                       OptionQuoteCloseRepository optionCloses, TradingCalendarService calendar,
@@ -57,6 +66,7 @@ public class AccountValueHistoryService {
         this.ledger = ledger;
         this.options = options;
         this.stocks = stocks;
+        this.stockTrades = stockTrades;
         this.adjusted = adjusted;
         this.expirationAdjustments = expirationAdjustments;
         this.underlyingCloses = underlyingCloses;
@@ -97,7 +107,18 @@ public class AccountValueHistoryService {
             curve = ValueCurve.of(histories, prices, days, now);
         }
         PerformanceRange range = PerformanceRange.resolve(type, today, first, customStart, customEnd);
-        return new Result(today, range, curve, curve.within(range));
+        ValueCurve inRange = curve.within(range);
+        warnUnclassified(accounts, inRange.breakdown());
+        return new Result(today, range, curve, inRange);
+    }
+
+    /** FEAT-066 rule 6: records and cash that do not add up are shown as their own row and logged. */
+    private static void warnUnclassified(List<AccountScope.Member> accounts, RangeBreakdown b) {
+        if (b != null && b.unclassified().signum() != 0) {
+            log.warn("Range P&L breakdown does not add up: accounts {}, {} to {}, unclassified {}",
+                    accounts.stream().map(AccountScope.Member::id).toList(), b.from().date(), b.to().date(),
+                    b.unclassified());
+        }
     }
 
     private AccountHistory load(AccountScope.Member account) {
@@ -109,7 +130,11 @@ public class AccountValueHistoryService {
         Map<ContractKey, ContractKey> oldContracts = expirationAdjustments.findByAccountId(id).stream()
                 .collect(Collectors.toMap(ExpirationAdjustmentEntity::newContract,
                         ExpirationAdjustmentEntity::oldContract));
+        List<AccountHistory.FractionCash> fractionCash =
+                stockTrades.findByAccountIdAndTypeOrderByTradedAtAscIdAsc(id, StockTradeType.FRACTION_CASH).stream()
+                        .map(t -> new AccountHistory.FractionCash(t.getSplitTradeId(), t.getTradedAt(), t.getAmount()))
+                        .toList();
         return new AccountHistory(id, account.name(), cash, options.replayInput(id), stocks.bySymbol(id),
-                adjusted.byAccount(id), oldContracts);
+                fractionCash, adjusted.byAccount(id), oldContracts);
     }
 }

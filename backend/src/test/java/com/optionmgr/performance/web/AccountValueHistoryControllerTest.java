@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /**
  * FEAT-064 acceptance criteria (backend) through the HTTP API, with the in-memory fake CBOE and a movable clock.
  * Scenario V: account 1 "测试甲" and account "测试乙". Fictional tickers.
+ * FEAT-066 (breakdown of the range P&L): scenario W.
  */
 @SpringBootTest(properties = "optionmgr.quotes.transport=in-memory")
 @AutoConfigureMockMvc
@@ -530,6 +531,253 @@ class AccountValueHistoryControllerTest {
         JsonNode e = send(1, get(URL + query), null, 400);
         assertThat(e.get("code").asText()).isEqualTo(code);
         assertThat(e.at("/details/0/field").asText()).isEqualTo(field);
+    }
+
+    // ---------------------------------------------------------------- FEAT-066 scenario W
+
+    static final String P40 = "QRTV261218P00040000";
+
+    /** Account 1 in scenario W without the assignment of 12-18; returns the id of the BTC. */
+    long scenarioWUntil1216(boolean lateBuy, boolean p40QuotedOn1216) throws Exception {
+        transfer(1, "30000.00", "2026-12-14T08:00");
+        at("2026-12-14T10:05:00");
+        buy(1, "ZEXA", 100, "5000.00", "2026-12-14T10:00");
+        option("STO", "ZEXA", "2027-01-15", "55", "CALL", "149.35", "2026-12-14T10:01");
+        option("STO", "QRTV", "2026-12-18", "40", "PUT", "119.35", "2026-12-14T10:02");
+        closeW("2026-12-14", "50.50", "1.50", "40.50", "1.20");
+        if (lateBuy) {
+            at("2026-12-14T18:05:00");
+            buy(1, "ZEXA", 10, "510.00", "2026-12-14T18:00");
+        }
+        at("2026-12-15T11:05:00");
+        send(1, post("/api/cash/transfers"), body("type", "WITHDRAWAL", "amount", "2000.00", "occurredAtLocal",
+                "2026-12-15T09:00"), 201);
+        long btc = send(1, post("/api/option-trades/closes"), optionBody("BTC", "ZEXA", "2027-01-15", "55", "CALL",
+                "80.65", "2026-12-15T11:00"), 201).get("id").asLong();
+        closeW("2026-12-15", "49.00", null, "39.50", "1.60");
+        closeW("2026-12-16", "51.00", null, "38.50", p40QuotedOn1216 ? "2.10" : null);
+        return btc;
+    }
+
+    void close1218() {
+        closeW("2026-12-18", "52.00", null, "37.00", "3.00");
+        at("2026-12-18T17:30:00");
+    }
+
+    void assign40P() throws Exception {
+        send(1, post("/api/option-trades/assignments"), body("symbol", "QRTV", "expirationDate", "2026-12-18",
+                "strike", "40", "optionType", "PUT", "contracts", 1, "assignmentDate", "2026-12-18", "assignmentFee",
+                "0.00"), 201);
+    }
+
+    void buy(long account, String symbol, int shares, String amount, String time) throws Exception {
+        send(account, post("/api/stock-trades"), body("type", "BUY", "symbol", symbol, "shares", shares, "amount",
+                amount, "tradedAtLocal", time), 201);
+    }
+
+    /** The 16:20 run with ZEXA and QRTV; a null option mark = not listed. */
+    void closeW(String date, String zexa, String c55, String qrtv, String p40) {
+        cboe.put("QRTV", Reply.of(200, chain("QRTV", date + " 16:15:00", qrtv, p40 == null ? null : quote(P40, p40))));
+        close(date, zexa, c55);
+    }
+
+    /** The summary of a custom range: checks everything that holds for every breakdown, returns the breakdown. */
+    JsonNode breakdown(Object account, String from, String to) throws Exception {
+        JsonNode h = history(account, "?range=CUSTOM&startDate=" + from + "&endDate=" + to);
+        JsonNode s = h.get("summary");
+        JsonNode b = s.get("breakdown");
+        assertThat(b.at("/from/date").asText()).isEqualTo(s.get("rangePnlFromDate").asText());
+        assertThat(b.get("to")).isEqualTo(s.get("latest"));
+        assertThat(b.at("/change/cumulativePnl").asText()).isEqualTo(s.get("rangePnl").asText());
+        assertThat(b.at("/total/pnl").asText()).isEqualTo(s.get("rangePnl").asText());
+        assertThat(b.get("unclassified").isNull()).isTrue();
+        // the realized column = the P&L summary page of (from, to]
+        JsonNode pnl = send(account, get("/api/pnl-summary?startDate="
+                + java.time.LocalDate.parse(b.at("/from/date").asText()).plusDays(1) + "&endDate="
+                + b.at("/to/date").asText()), null, 200);
+        assertThat(b.at("/option/realizedPnl").asText()).isEqualTo(pnl.at("/option/realizedPnl").asText());
+        assertThat(b.at("/stock/realizedPnl").asText()).isEqualTo(pnl.at("/stock/realizedPnl").asText());
+        return b;
+    }
+
+    /** "range P&L | stock | option | pending fraction", a row as "realized / change (from -> to) / pnl". */
+    static String text(JsonNode b) {
+        return b.at("/change/cumulativePnl").asText() + " | " + source(b.get("stock")) + " | "
+                + source(b.get("option")) + " | " + b.get("pendingFraction").asText();
+    }
+
+    static String source(JsonNode r) {
+        return r.get("realizedPnl").asText() + " / " + r.get("unrealizedPnlChange").asText() + " ("
+                + r.get("unrealizedPnlFrom").asText() + " -> " + r.get("unrealizedPnlTo").asText() + ") / "
+                + r.get("pnl").asText();
+    }
+
+    @Test
+    void feat066_ac1_ac2_ac3_ac9_accountA() throws Exception {
+        scenarioWUntil1216(false, true);
+        close1218();
+        assign40P();
+        assertThat(rows(history(1, ""))).containsExactly(
+                "2026-12-14 OK 30048.70 25268.70 5050.00 -270.00 30000.00 48.70",
+                "2026-12-15 OK 27928.05 23188.05 4900.00 -160.00 28000.00 -71.95",
+                "2026-12-16 OK 28078.05 23188.05 5100.00 -210.00 28000.00 78.05",
+                "2026-12-17 GAP null 23188.05 null null 28000.00 null",
+                "2026-12-18 OK 28088.05 19188.05 8900.00 0.00 28000.00 88.05");
+        assertThat(breakdown(1, "2026-12-14", "2026-12-15")).isEqualTo(json.readTree("""
+                {
+                  "from": { "date": "2026-12-14", "status": "OK", "totalValue": "30048.70", "netInvested": "30000.00", "cumulativePnl": "48.70" },
+                  "to": { "date": "2026-12-15", "status": "OK", "totalValue": "27928.05", "netInvested": "28000.00", "cumulativePnl": "-71.95" },
+                  "change": { "totalValue": "-2120.65", "netInvested": "-2000.00", "cumulativePnl": "-120.65" },
+                  "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "-150.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "-100.00", "pnl": "-150.00" },
+                  "option": { "realizedPnl": "68.70", "unrealizedPnlChange": "-39.35", "unrealizedPnlFrom": "-1.30", "unrealizedPnlTo": "-40.65", "pnl": "29.35" },
+                  "total": { "realizedPnl": "68.70", "unrealizedPnlChange": "-189.35", "unrealizedPnlFrom": "48.70", "unrealizedPnlTo": "-140.65", "pnl": "-120.65" },
+                  "pendingFraction": null,
+                  "unclassified": null
+                }"""));
+        JsonNode assigned = breakdown(1, "2026-12-16", "2026-12-18");
+        assertThat(text(assigned)).isEqualTo("10.00 | 0.00 / -200.00 (100.00 -> -100.00) / -200.00"
+                + " | 119.35 / 90.65 (-90.65 -> 0.00) / 210.00 | null");
+        assertThat(source(assigned.get("total"))).isEqualTo("119.35 / -109.35 (9.35 -> -100.00) / 10.00");
+        // range=ALL is the same two points
+        JsonNode all = history(1, "").at("/summary/breakdown");
+        assertThat(all).isEqualTo(breakdown(1, "2026-12-14", "2026-12-18"));
+        assertThat(text(all)).isEqualTo("39.35 | 0.00 / -150.00 (50.00 -> -100.00) / -150.00"
+                + " | 188.05 / 1.30 (-1.30 -> 0.00) / 189.35 | null");
+        // one valued point
+        JsonNode one = history(1, "?range=CUSTOM&startDate=2026-12-17&endDate=2026-12-18").get("summary");
+        assertThat(one.get("valuedCount").asInt()).isEqualTo(1);
+        assertThat(one.get("breakdown").isNull()).isTrue();
+        assertThat(one.get("rangePnl").isNull()).isTrue();
+    }
+
+    @Test
+    void feat066_ac4_recordAfterTheClose() throws Exception {
+        scenarioWUntil1216(true, true);
+        JsonNode b = breakdown(1, "2026-12-14", "2026-12-15");
+        assertThat(b.at("/from/totalValue").asText()).isEqualTo("30043.70");
+        assertThat(b.at("/from/cumulativePnl").asText()).isEqualTo("43.70");
+        assertThat(text(b)).isEqualTo("-135.65 | 0.00 / -165.00 (45.00 -> -120.00) / -165.00"
+                + " | 68.70 / -39.35 (-1.30 -> -40.65) / 29.35 | null");
+    }
+
+    @Test
+    void feat066_ac5_editedRecords() throws Exception {
+        long btc = scenarioWUntil1216(false, true);
+        send(1, put("/api/option-trades/" + btc), body("contracts", 1, "netAmount", "90.65", "tradedAtLocal",
+                "2026-12-15T11:00"), 200);
+        assertThat(text(breakdown(1, "2026-12-14", "2026-12-15"))).isEqualTo("-130.65"
+                + " | 0.00 / -150.00 (50.00 -> -100.00) / -150.00 | 58.70 / -39.35 (-1.30 -> -40.65) / 19.35 | null");
+        close1218();
+        assertThat(text(breakdown(1, "2026-12-16", "2026-12-18"))).isEqualTo("10.00"
+                + " | 0.00 / 100.00 (100.00 -> 200.00) / 100.00 | 0.00 / -90.00 (-90.65 -> -180.65) / -90.00 | null");
+        assign40P();
+        assertThat(text(breakdown(1, "2026-12-16", "2026-12-18"))).isEqualTo("10.00"
+                + " | 0.00 / -200.00 (100.00 -> -100.00) / -200.00 | 119.35 / 90.65 (-90.65 -> 0.00) / 210.00 | null");
+    }
+
+    @Test
+    void feat066_ac6_allAccounts() throws Exception {
+        scenarioWUntil1216(false, true);
+        b = send(1, post("/api/accounts"), body("name", "测试乙"), 201).get("id").asLong();
+        transfer(b, "1000.00", "2026-12-15T09:00");
+        send(b, post("/api/stock-trades"), body("type", "TRANSFER_IN", "symbol", "QRTV", "shares", 10, "amount",
+                "380.00", "tradeDate", "2026-12-15"), 201);
+        JsonNode all = breakdown("ALL", "2026-12-14", "2026-12-15");
+        assertThat(all.at("/from/totalValue").asText()).isEqualTo("30048.70");
+        assertThat(all.at("/to/totalValue").asText()).isEqualTo("29323.05");
+        assertThat(all.at("/change/netInvested").asText()).isEqualTo("-620.00");
+        assertThat(text(all)).isEqualTo("-105.65 | 0.00 / -135.00 (50.00 -> -85.00) / -135.00"
+                + " | 68.70 / -39.35 (-1.30 -> -40.65) / 29.35 | null");
+        // account b alone has one point in the range
+        assertThat(history(b, "?range=CUSTOM&startDate=2026-12-14&endDate=2026-12-15").at("/summary/breakdown")
+                .isNull()).isTrue();
+    }
+
+    @Test
+    void feat066_ac7_splitFractionAndAdjustedContract() throws Exception {
+        transfer(1, "2000.00", "2026-12-14T08:00");
+        at("2026-12-14T10:05:00");
+        buy(1, "MNOX", 100, "1000.00", "2026-12-14T10:00");
+        option("STO", "MNOX", "2027-01-15", "15", "CALL", "49.35", "2026-12-14T10:01");
+        closeMnox("2026-12-15", "10.50", quote("MNOX270115C00015000", "0.30"));
+        at("2026-12-16T10:00:00");
+        Map<String, Object> split = body("symbol", "MNOX", "effectiveDate", "2026-12-16", "ratioOld", 8, "ratioNew", 1);
+        split.put("optionAdjustments", List.of(body("expirationDate", "2027-01-15", "strike", "15", "optionType",
+                "CALL", "newSymbol", "MNOX1")));
+        long splitId = send(1, post("/api/stock-splits"), split, 201).get("id").asLong();
+        closeMnox("2026-12-16", "82.00", null);
+        assertThat(text(breakdown(1, "2026-12-15", "2026-12-16"))).isEqualTo("-36.00"
+                + " | 0.00 / -26.00 (50.00 -> 24.00) / -26.00 | 0.00 / 30.00 (19.35 -> 49.35) / 30.00 | -40.00");
+        closeMnox("2026-12-18", "83.00", null);
+        at("2026-12-18T17:30:00");
+        send(1, post("/api/stock-splits/" + splitId + "/fraction-cash"), body("amount", "41.00", "receivedDate",
+                "2026-12-18"), 201);
+        JsonNode received = breakdown(1, "2026-12-16", "2026-12-18");
+        assertThat(text(received)).isEqualTo("53.00 | 1.00 / 12.00 (24.00 -> 36.00) / 13.00"
+                + " | 0.00 / 0.00 (49.35 -> 49.35) / 0.00 | 40.00");
+        assertThat(source(received.get("total"))).isEqualTo("1.00 / 12.00 (73.35 -> 85.35) / 53.00");
+        assertThat(text(breakdown(1, "2026-12-15", "2026-12-18"))).isEqualTo("17.00"
+                + " | 1.00 / -14.00 (50.00 -> 36.00) / -13.00 | 0.00 / 30.00 (19.35 -> 49.35) / 30.00 | null");
+    }
+
+    void closeMnox(String date, String stock, String option) {
+        cboe.put("MNOX", Reply.of(200, chain("MNOX", date + " 16:15:00", stock, option)));
+        apply();
+        at(date + "T16:20:00");
+        assertThat(fetches.tick().ran()).isTrue();
+    }
+
+    @Test
+    void feat066_ac8_estimatedStart() throws Exception {
+        scenarioWUntil1216(false, false);
+        close1218();
+        assign40P();
+        JsonNode b = breakdown(1, "2026-12-16", "2026-12-18");
+        assertThat(b.at("/from/status").asText()).isEqualTo("ESTIMATED");
+        assertThat(b.at("/from/totalValue").asText()).isEqualTo("28128.05");
+        assertThat(text(b)).isEqualTo("-40.00 | 0.00 / -200.00 (100.00 -> -100.00) / -200.00"
+                + " | 119.35 / 40.65 (-40.65 -> 0.00) / 160.00 | null");
+    }
+
+    /** Which day a record belongs to: like the P&L summary, by its New York date, weekends included. */
+    @Test
+    void feat066_realizedDates_afterTheCloseAndAtTheWeekend() throws Exception {
+        scenarioWUntil1216(false, true);
+        close1218();
+        assign40P();
+        at("2026-12-19T12:00:00");
+        sell(50, "2700.00", "2026-12-18T18:00");
+        sell(10, "530.00", "2026-12-19T11:00");
+        closeW("2026-12-21", "52.00", null, "37.00", null);
+        // 50 x 50.00 cost; the end is Friday although the range runs to Sunday
+        assertThat(breakdown(1, "2026-12-16", "2026-12-20").at("/stock/realizedPnl").asText()).isEqualTo("200.00");
+        assertThat(breakdown(1, "2026-12-18", "2026-12-21").at("/stock/realizedPnl").asText()).isEqualTo("30.00");
+        assertThat(breakdown(1, "2026-12-16", "2026-12-21").at("/stock/realizedPnl").asText()).isEqualTo("230.00");
+    }
+
+    void sell(int shares, String amount, String time) throws Exception {
+        send(1, post("/api/stock-trades"), body("type", "SELL", "symbol", "ZEXA", "shares", shares, "amount", amount,
+                "tradedAtLocal", time), 201);
+    }
+
+    /** Cannot happen through the API: a ledger entry whose record does not exist. */
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void feat066_unclassified_isShownAndLogged(org.springframework.boot.test.system.CapturedOutput output)
+            throws Exception {
+        scenarioWUntil1216(false, true);
+        breakdown(1, "2026-12-14", "2026-12-15");
+        assertThat(output).doesNotContain("does not add up");
+        String t = "TIMESTAMP WITH TIME ZONE '2026-12-15 17:00:00+00'";
+        jdbc.update("INSERT INTO cash_ledger_entry (account_id, occurred_at, source_type, source_id, amount, "
+                + "frozen_change, created_at) VALUES (1, " + t + ", 'STOCK_SELL', 999999, 7, 0, " + t + ")");
+        JsonNode s = history(1, "?range=CUSTOM&startDate=2026-12-14&endDate=2026-12-15").get("summary");
+        assertThat(s.get("rangePnl").asText()).isEqualTo("-113.65");
+        assertThat(s.at("/breakdown/unclassified").asText()).isEqualTo("7.00");
+        assertThat(s.at("/breakdown/total/pnl").asText()).isEqualTo("-113.65");
+        assertThat(s.at("/breakdown/option/pnl").asText()).isEqualTo("29.35");
+        assertThat(output).contains("WARN").contains(
+                "does not add up: accounts [1], 2026-12-14 to 2026-12-15, unclassified 7.00");
     }
 
     // ---------------------------------------------------------------- helpers

@@ -76,6 +76,12 @@ public record ValueCurve(List<DayValue> points) {
 
     /** Rule 4: cumulative P&amp;L of the last valued point - of the first; null with fewer than 2 valued points. */
     public BigDecimal rangePnl() {
-        return valuedCount() < 2 ? null : lastValued().cumulativePnl().subtract(firstValued().cumulativePnl());
+        RangeBreakdown b = breakdown();
+        return b == null ? null : b.rangePnl();
+    }
+
+    /** FEAT-066: the range P&amp;L by source, from the same two points; null with fewer than 2 valued points. */
+    public RangeBreakdown breakdown() {
+        return valuedCount() < 2 ? null : RangeBreakdown.of(firstValued(), lastValued());
     }
 }
