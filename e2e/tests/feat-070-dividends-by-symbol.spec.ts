@@ -355,9 +355,9 @@ test.describe('FEAT-070 MCP record_cash_income, get_period_pnl', () => {
     }
   })
 
-  test('AC10: 19 个工具；record_cash_income 的参数；说明按规则 8–12，少于 2048 个字符', async () => {
+  test('AC10: 26 个工具（FEAT-072 起）；record_cash_income 的参数；说明按规则 8–12，少于 2048 个字符', async () => {
     const { tools } = await mcp.client.listTools()
-    expect(tools).toHaveLength(19) // names and parameters of the other 18: feat-053, 055–058, 060
+    expect(tools).toHaveLength(26) // names and parameters of the other 25: feat-053, 055–058, 060, 071, 072
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!
     const schema = tool(RECORD).inputSchema as { required?: string[]; properties: Record<string, { type?: string; enum?: string[] }> }
     expect(Object.fromEntries(Object.entries(schema.properties).map(([k, v]) => [k, v.type]))).toEqual({

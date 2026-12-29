@@ -3,6 +3,7 @@ import { gotoTab, navAnalysis, pickCustomRange } from '../support/analysis'
 import { BACKEND_URL, setApiAccount } from '../support/backend'
 import { fixNow, nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, MINUS, test } from '../support/fixtures'
+import { dialogSettled } from '../support/income'
 
 /**
  * FEAT-067 账户费用计入盈亏 (docs/requirements/FEAT-067-account-fees-as-loss.md, Q360–Q362; contract docs/api/FEAT-067.md)
@@ -317,6 +318,7 @@ test.describe('FEAT-067 账户费用：资金页和审计', () => {
     const d = dialog(page, 'transfer-delete-modal')
     await expect(d).toContainText('删除费用 #2')
     await expect(id(d, 'transfer-delete-summary')).toHaveText(`费用 ${m('25.00')}，2026-12-15 11:00`)
+    await dialogSettled(d)
     await id(d, 'transfer-delete-confirm').click()
     await expect(d).toBeHidden()
     await cash.expectSummary('1,000.00', '0.00', '1,000.00')
@@ -527,6 +529,7 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
 
     await id(ledgerRow(page, REMARK), 'cash-ledger-delete').click()
     const del = dialog(page, 'transfer-delete-modal')
+    await dialogSettled(del)
     await id(del, 'transfer-delete-confirm').click()
     await expect(del).toBeHidden()
     await cash.expectSummary('4,068.70', '0.00', '4,068.70')

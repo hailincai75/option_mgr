@@ -1,6 +1,6 @@
 /**
  * 记录到账的股息 / 利息（FEAT-070，docs/api/FEAT-070.md）。同 tools.ts：只包装现有 REST 接口，不做业务计算或业务校验。
- * 本 MCP 没有查看资金流水的工具，所以写入结果不明时让调用方用同样的参数再调一次，由查重判断（需求规则 10）。
+ * 写入结果不明时让调用方用同样的参数再调一次，由查重判断（需求规则 10）；核对已有记录用 cashLedger.ts。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { BackendClient } from "./backend.js";

@@ -64,17 +64,24 @@ function writes(requests: RecordedRequest[]) {
 }
 
 describe("tools/list", () => {
-  it("registers exactly the 19 tools (cash income: cashIncome.test.ts, 4 split tools: splits.test.ts, 3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
+  it("registers exactly the 26 tools (alerts, roll chains, performance: accountQueries.test.ts, records, ledger, P&L by symbol: recordQueries.test.ts, cash income: cashIncome.test.ts, 4 split tools: splits.test.ts, 3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
     const { fetch } = fakeFetch(() => json(200, []));
     const client = await connect({ apiUrl: LOCAL, fetch });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
+        "get_account_performance",
+        "get_cash_ledger",
+        "get_expiration_alerts",
         "get_period_pnl",
+        "get_pnl_by_symbol",
         "get_unrealized_pnl",
         "list_accounts",
+        "list_closed_trades",
         "list_option_positions",
+        "list_roll_chains",
         "list_stock_positions",
+        "list_trades",
         "preview_stock_split",
         "record_cash_income",
         "record_fractional_cash",

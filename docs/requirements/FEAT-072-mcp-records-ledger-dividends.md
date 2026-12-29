@@ -1,10 +1,10 @@
 # FEAT-072: MCP 查看交易、平仓、资金流水、按标的的盈亏和股息
 
-- **Status:** Approved
+- **Status:** Verified
 - **Priority:** P1
 - **Depends on:** FEAT-071（共同规则和分页写法，先完成）、FEAT-002 / 011 / 006 / 040（交易、股票、已平仓列表）、FEAT-007 / 046 / 067 / 068（资金流水和类型）、FEAT-069 / 070（时间范围、按标的的股息）
 - **Scope:**
-  - [ ] Backend: MCP server（backend-dev 实现，只改 `mcp/` 和文档；**预计不改 `backend/`**，见"现有接口核对"）
+  - [x] Backend: Done — MCP server（backend-dev 实现，只改 `mcp/` 和文档；**预计不改 `backend/`**，见"现有接口核对"）
   - Frontend: N/A
 
 ## 背景 / 用户故事
@@ -115,3 +115,19 @@
 
 ## Open Questions
 无。
+
+## Implementation Notes
+### Backend（只有 MCP）
+契约见 `docs/api/FEAT-072.md`。`backend/` 没有改动。
+
+**改动**（`mcp/`）
+- 新文件 `src/tradeRecords.ts`、`cashLedger.ts`、`pnlBySymbol.ts`；`accountQueries.ts` 补字段类型。
+- `server.ts` 注册四个工具（共 26 个），两个旧工具的说明按规则 13 修改。`README.md`。
+
+**决定**
+- 股票行的 `type` 返回为 `action`，与参数 `actions` 和期权行一致。
+- 流水的日期由 MCP 校验（后端接口没有日期参数）；读取途中流水有变动时整个失败，请用户再调一次。
+
+**测试**：`test/recordQueries.test.ts`（验收 1–9，模拟 HTTP）；与 FEAT-071 共用的夹具和失败用例移到 `test/accountHarness.ts`。
+
+**已知限制**：没有 `startDate` 时要读完该账户全部流水。读取途中只改金额（行数和次序不变）查不出来。没有对真实后端运行，由 QA 的 E2E 覆盖。

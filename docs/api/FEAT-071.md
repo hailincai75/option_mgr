@@ -229,14 +229,15 @@
 `breakdown`：
 - `stock`、`option`、`total`：各有 `realizedPnl`、`unrealizedPnlChange`、`pnl`；
 - `dividends`、`interest`、`accountFees`（负数）、`pendingFraction`、`unclassified`：为 0 时后端给 `null`。
-- `total.pnl` + 这五项 = `rangePnl`。`unclassified`（未归类差额）正常总是 `null`；万一有值，不返回就会让各项加起来对不上，所以保留。
+- `stock.pnl` + `option.pnl` + 这五项 = `total.pnl` = `rangePnl`（`null` 按 0）。`total.pnl` **已包含**这五项；`total.realizedPnl`、`total.unrealizedPnlChange` 只是股票和期权之和，不含它们。
+- `unclassified`（未归类差额）正常总是 `null`；万一有值，不返回就会让各项加起来对不上，所以保留。
 
 `days[]`：后端 `points[]` **倒序**（最近的在前）再截取一页：`date`、`status`（`OK` / `ESTIMATED` / `GAP`）、`totalValue`、`netInvested`、`cumulativePnl`、`reasons`（字符串数组 = `reasons[].message`）。`totalItems` = 范围内的全部天数，含缺口。
 
 去掉：`asOfDate`、`period`、`firstValuedDate`、`lastValuedDate`；`breakdown` 的 `from`、`to`、`change` 和期初 / 期末未实现；每日的 `cash`、市值分项。
 
 ### 说明（description）
-> 只读：按账户查看历史表现（每日收盘的账户总值、净投入、累计盈亏，以及一段时间的盈亏和来源），与网页的盈亏分析相同。accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。range 默认 ALL；CUSTOM 时用 startDate / endDate（美东 YYYY-MM-DD，可只填一端），其它范围不能带日期。默认只返回汇总；includeDaily: true 另按天列出，最近的在前，page、size 只用于每日数据，汇总不受分页影响。【按收盘价】latest 是范围内最后一个有总值的日子，不是现在；报数字时带上日期。现在的未实现盈亏用 get_unrealized_pnl，两者不要相减。【净投入】netInvested 是入金减出金，再加转入股票的成本，不是盈亏；入金、出金不影响 rangePnl。【区间盈亏】rangePnl 是从 rangePnlFromDate 收盘到 rangePnlToDate 收盘的变化，至少要有两个有总值的日子。breakdown 是它的来源：股票、期权的已实现和未实现的变化，以及股息、利息、费用、待入账零股。【估算和缺口】estimatedCount 或 gapCount 大于 0 时要告诉用户；includeDaily 可以看到是哪些天和原因。null 表示没有或算不出，不是 0。【不能相加】各账户的 rangePnl 不要相加当作网页「全部账户」的数字：账户开始的日期不同，结果可能不一样。【没有列完】remaining 大于 0 时告诉用户还有多少天没列出。【分工】当月 / 本季 / 今年的已实现盈亏用 get_period_pnl。不含收益率、回撤或与指数的对比，不要自己推算。本工具不连接券商、不下任何真实订单。
+> 只读：按账户查看历史表现（每日收盘的账户总值、净投入、累计盈亏，以及一段时间的盈亏和来源），与网页的盈亏分析相同。accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。range 默认 ALL；CUSTOM 时用 startDate / endDate（美东 YYYY-MM-DD，可只填一端），其它范围不能带日期。默认只返回汇总；includeDaily: true 另按天列出，最近的在前，page、size 只用于每日数据，汇总不受分页影响。【按收盘价】latest 是范围内最后一个有总值的日子，不是现在；报数字时带上日期。现在的未实现盈亏用 get_unrealized_pnl，两者不要相减。【净投入】netInvested 是入金减出金，再加转入股票的成本，不是盈亏；入金、出金不影响 rangePnl。【区间盈亏】rangePnl 是从 rangePnlFromDate 收盘到 rangePnlToDate 收盘的变化，至少要有两个有总值的日子。breakdown 是它的来源：股票、期权的已实现和未实现的变化，以及股息、利息、费用、待入账零股。total.pnl 已包含股息、利息、费用、待入账零股和未归类差额，不要再加一次。【估算和缺口】estimatedCount 或 gapCount 大于 0 时要告诉用户；includeDaily 可以看到是哪些天和原因。null 表示没有或算不出，不是 0。【不能相加】各账户的 rangePnl 不要相加当作网页「全部账户」的数字：账户开始的日期不同，结果可能不一样。【没有列完】remaining 大于 0 时告诉用户还有多少天没列出。【分工】当月 / 本季 / 今年的已实现盈亏用 get_period_pnl。不含收益率、回撤或与指数的对比，不要自己推算。本工具不连接券商、不下任何真实订单。
 
 ### 示例（验收 7：测试甲，`includeDaily: true`、`size: 2`；不带 `includeDaily` 时就是验收 5）
 ```json

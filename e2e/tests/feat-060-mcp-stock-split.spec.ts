@@ -419,9 +419,9 @@ test.describe('FEAT-060 MCP stock split, fractional cash, deliverable cash', () 
     expect(forward.split).toMatchObject({ ratioLabel: '拆股 1 : 2', sharesAfter: 30 })
   })
 
-  test('AC9 (smoke): 19 tools (since FEAT-070), the 4 new ones present', async () => {
+  test('AC9 (smoke): 26 tools (since FEAT-072), the 4 new ones present', async () => {
     const { tools } = await mcp.client.listTools()
-    expect(tools).toHaveLength(19)
+    expect(tools).toHaveLength(26)
     for (const n of [PREVIEW, SPLIT, FRACTION, CASH]) expect(tools.map((t) => t.name)).toContain(n)
   })
 

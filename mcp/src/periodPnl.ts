@@ -4,9 +4,10 @@
  * null 照旧保留，只有周期的股息、利息例外：后端没有时是 null，这里给 "0.00"（FEAT-070 规则 11）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { BackendClient, BackendRequest, BackendResult } from "./backend.js";
+import { accountsFor, answer, read, type Account } from "./accountQueries.js";
+import type { BackendClient } from "./backend.js";
 import { ShapeError, take, unrealizedTotals } from "./quotes.js";
-import { failureFromBackend, isRecord, success, unexpectedShape } from "./tools.js";
+import { isRecord } from "./tools.js";
 
 const PERIODS = ["month", "quarter", "year"] as const;
 type Period = (typeof PERIODS)[number];
@@ -25,16 +26,6 @@ export function periodStarts(asOfDate: unknown): Record<Period, string> | null {
   };
 }
 
-interface Account {
-  id: number;
-  name: string;
-}
-
-function accountOf(data: unknown): Account {
-  if (!isRecord(data) || !Number.isSafeInteger(data["id"]) || typeof data["name"] !== "string") throw new ShapeError();
-  return { id: data["id"] as number, name: data["name"] };
-}
-
 function periodOf(data: unknown, startDate: string, endDate: string): Record<string, unknown> {
   const summary = take(data, ["startDate", "endDate", "closedCount", "realizedPnlTotal", "option", "stock", "dividends", "interest"]);
   // 后端回显实际使用的范围；不是所请求的范围时，数字不属于这个周期
@@ -46,28 +37,6 @@ function periodOf(data: unknown, startDate: string, endDate: string): Record<str
     dividends: summary["dividends"] ?? "0.00",
     interest: summary["interest"] ?? "0.00",
   };
-}
-
-/** 后端请求没有成功；由 getPeriodPnl 统一转成失败结果 */
-class BackendFailure extends Error {
-  constructor(readonly result: Exclude<BackendResult, { kind: "ok" }>) {
-    super("backend request failed");
-  }
-}
-
-async function read(client: BackendClient, request: BackendRequest): Promise<unknown> {
-  const result = await client.request(request);
-  if (result.kind !== "ok") throw new BackendFailure(result);
-  return result.data;
-}
-
-async function accountsFor(client: BackendClient, accountId: number | undefined): Promise<Account[]> {
-  if (accountId !== undefined) {
-    return [accountOf(await read(client, { method: "GET", path: `/api/accounts/${accountId}` }))];
-  }
-  const data = await read(client, { method: "GET", path: "/api/accounts" });
-  if (!Array.isArray(data)) throw new ShapeError();
-  return data.map(accountOf);
 }
 
 async function accountPnl(
@@ -103,7 +72,7 @@ export async function getPeriodPnl(
   client: BackendClient,
   args: { accountId?: number | undefined },
 ): Promise<CallToolResult> {
-  try {
+  return answer(client, async () => {
     const accounts = await accountsFor(client, args.accountId);
     const first = accounts[0];
     // 系统里至少有默认账户，且账户不能删除
@@ -115,13 +84,9 @@ export async function getPeriodPnl(
     const starts = periodStarts(asOfDate);
     if (typeof asOfDate !== "string" || starts === null) throw new ShapeError();
 
-    return success({
+    return {
       asOfDate,
       accounts: await Promise.all(accounts.map((account) => accountPnl(client, account, starts, asOfDate))),
-    });
-  } catch (error) {
-    if (error instanceof BackendFailure) return failureFromBackend(client.baseUrl, error.result);
-    if (error instanceof ShapeError) return unexpectedShape(client.baseUrl);
-    throw error;
-  }
+    };
+  });
 }

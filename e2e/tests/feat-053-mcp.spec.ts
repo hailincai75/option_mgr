@@ -268,7 +268,7 @@ test.describe('FEAT-053 MCP server', () => {
     await mcp?.close()
   })
 
-  test('rules 2/3/6: the original 4 tools (of 19 since FEAT-070), same parameters; types / required / enums; descriptions say 记账 not 下单', async () => {
+  test('rules 2/3/6: the original 4 tools (of 26 since FEAT-072), same parameters; types / required / enums; descriptions say 记账 not 下单', async () => {
     const { tools } = await mcp.client.listTools()
     // FEAT-055 added the 4 stock tools (feat-055-mcp-stock.spec.ts), FEAT-056 the 2 quote tools (feat-056-mcp-quotes.spec.ts),
     // FEAT-057 get_period_pnl (feat-057-mcp-period-pnl.spec.ts), FEAT-058 the last 3 (feat-058-mcp-option-events.spec.ts)
@@ -279,6 +279,8 @@ test.describe('FEAT-053 MCP server', () => {
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
         'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
+        'get_expiration_alerts', 'list_roll_chains', 'get_account_performance', // FEAT-071
+        'list_trades', 'list_closed_trades', 'get_cash_ledger', 'get_pnl_by_symbol', // FEAT-072
       ].sort(),
     )
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]))

@@ -682,7 +682,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('AC8: 19 tools (since FEAT-070); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
+  test('AC8: 26 tools (since FEAT-072); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the other 13 are checked in feat-053 / feat-055 / feat-056 / feat-058
     expect(tools.map((t) => t.name).sort()).toEqual(
@@ -691,6 +691,8 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, PERIOD,
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
         'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
+        'get_expiration_alerts', 'list_roll_chains', 'get_account_performance', // FEAT-071
+        'list_trades', 'list_closed_trades', 'get_cash_ledger', 'get_pnl_by_symbol', // FEAT-072
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!
@@ -706,7 +708,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
       ['a: fees included', /手续费[^。；，]{0,4}(计入|扣除)|(已|包?含|计入|扣除)[^。；，]{0,4}手续费/],
       ['a: realized without dividends / interest', /已实现盈亏不(含|包含|包括|计入)[^。；]{0,4}股息[^。；]{0,4}利息/],
       ['a: they are separate fields, not to be added (FEAT-070)', /单独列出[^。；]{0,4}dividends[^。；]{0,4}interest[^。]{0,8}不要加进已实现/],
-      ['a: no account fees, they are on the web pages (FEAT-067)', /不(含|包含|包括|计入)[^。；]{0,4}账户费用[^。；]{0,8}网页/],
+      ['a: no account fees, they are in get_pnl_by_symbol (FEAT-072)', /不(含|包含|包括|计入)[^。；]{0,4}账户费用[^。；]{0,8}get_pnl_by_symbol/],
       ['b: unrealized is a snapshot of now', /unrealized[^。]{0,30}快照/],
       ['b: not the change of a period', /不是[^。]{0,24}变化/],
       ['b: do not add it to a period', /(不要|不能|不可|勿)[^。；]{0,10}加/],

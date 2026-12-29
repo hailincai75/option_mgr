@@ -50,10 +50,10 @@
 | `id`、`tradedAtLocal`、`action` | 交易 id、美东时间、类型 |
 | `contractLabel`、`symbol`、`expirationDate`、`strike`、`optionType`、`multiplier`、`contracts` | |
 | `deliverableSymbol` | 调整后合约（`ZEXA1`）为 `ZEXA`；普通合约等于 `symbol` |
-| `netAmount` | 净额，总是正数；`EXP`、`ASG`、`EXR` 为 `"0.00"` |
+| `netAmount` | 净额，总是正数；`EXP`、`ASG`、`EXR`、`SPLIT_REMOVE` 为 `"0.00"`。`SPLIT_OPEN` 是原开仓结转来的同一笔权利金，不是新收付（`cashChange` `"0.00"`） |
 | `cashChange` | 现金变动，带正负。`ASG` / `EXR` 是买入 / 卖出股票的现金 |
-| `realizedPnl` | 开仓为 `null` |
-| `coveredLots` | 被平的批次：`tradeId`、`action`、`tradedAtLocal`、`contracts`、`netAmount`；开仓为 `null` |
+| `realizedPnl` | 开仓（含 `SPLIT_OPEN`）为 `null`；`SPLIT_REMOVE` 为 `"0.00"`，不是 `null` |
+| `coveredLots` | 被平的批次：`tradeId`、`action`、`tradedAtLocal`、`contracts`、`netAmount`（按现金方向带正负）；开仓为 `null`。`SPLIT_REMOVE` 有值：被移除的批次 |
 | `carriedFrom` | 只有 `SPLIT_OPEN` 有值：原开仓的 `tradeId`、`action`、`tradedAtLocal` |
 | `note`、`hasAuditLog` | 备注、是否修改过 |
 
@@ -72,10 +72,12 @@
 | `split` | 只有拆股有值：`ratioLabel`、`effectiveDate`、`sharesBefore`、`sharesAfter` |
 | `note`、`hasAuditLog` | |
 
+`SPLIT_REMOVE` 只是把旧合约移走，不是平仓，不出现在 `list_closed_trades`。
+
 去掉：UTC 时间、`createdAt`、`ledgerEntryId`、`frozenChange`、`assignment` / `exercise` 明细、`expiredDirection`、`splitDirection`、`adjustedContract`、`editable` / `deletable`、拆股的批次和期权明细。
 
 ### 说明（description）
-> 只读：按账户列出以前记录的交易，最近的在前。kind 必填：OPTION 期权（开仓、平仓、作废、被指派、行权、拆股调整）或 STOCK 股票（买入、卖出、转入、被指派 / 行权生成的记录、拆股、零股现金），两种分开查。accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。可按 symbol、actions（可多个）、startDate / endDate（可只填一端）筛选；expirationDate、strike、optionType 只用于 OPTION。查 ZEXA 会带出拆股调整后的 ZEXA1 合约。【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部，也不要自己把列表加起来当合计。【日期】都是美东；作废按到期日，被指派 / 行权按其日期。【金额】netAmount、amount 是正数的总额，cashChange 是带正负的现金变动。被指派 / 行权的现金记在期权记录上，生成的股票记录 cashChange 为 0.00，不要重复计算。开仓收付的权利金不是盈亏；盈亏看 realizedPnl，不含股息、利息、费用，开仓为 null，不是 0。hasAuditLog 为 true 表示修改过。【分工】现在持有什么、批次用 list_option_positions、list_stock_positions；每一笔平仓的结果用 list_closed_trades；任意时间范围和每个标的的盈亏、股息、费用用 get_pnl_by_symbol；当月 / 本季 / 今年的已实现用 get_period_pnl；展期的来龙去脉用 list_roll_chains；入金、出金、股息用 get_cash_ledger。【记错了】本 MCP 不能修改或删除，请用户到网页处理。本工具不连接券商、不下任何真实订单。
+> 只读：按账户列出以前记录的交易，最近的在前。kind 必填：OPTION 期权（开仓、平仓、作废、被指派、行权、拆股调整）或 STOCK 股票（买入、卖出、转入、被指派 / 行权生成的记录、拆股、零股现金），两种分开查。accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。可按 symbol、actions（可多个）、startDate / endDate（可只填一端）筛选；expirationDate、strike、optionType 只用于 OPTION。查 ZEXA 会带出拆股调整后的 ZEXA1 合约。【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部，也不要自己把列表加起来当合计。【日期】都是美东；作废按到期日，被指派 / 行权按其日期。【金额】netAmount、amount 是正数的总额，cashChange 是带正负的现金变动。被指派 / 行权的现金记在期权记录上，生成的股票记录 cashChange 为 0.00，不要重复计算。SPLIT_OPEN 的 netAmount 是原开仓结转来的同一笔权利金，不是新收付，不要重复计算。开仓收付的权利金不是盈亏；盈亏看 realizedPnl，不含股息、利息、费用，开仓为 null，不是 0。hasAuditLog 为 true 表示修改过。【分工】现在持有什么、批次用 list_option_positions、list_stock_positions；每一笔平仓的结果用 list_closed_trades；任意时间范围和每个标的的盈亏、股息、费用用 get_pnl_by_symbol；当月 / 本季 / 今年的已实现用 get_period_pnl；展期的来龙去脉用 list_roll_chains；入金、出金、股息用 get_cash_ledger。【记错了】本 MCP 不能修改或删除，请用户到网页处理。本工具不连接券商、不下任何真实订单。
 
 ### 示例（验收 1，只列甲的第一行）
 ```json
@@ -298,7 +300,7 @@
 - 新文件 `mcp/src/tradeRecords.ts`（`list_trades`、`list_closed_trades`）、`cashLedger.ts`、`pnlBySymbol.ts`；账户、分页、失败转换用 FEAT-071 的 `accountQueries.ts`；`server.ts` 注册。
 - `cashIncome.ts` 文件头"本 MCP 没有查看资金流水的工具"的注释同步修改；逻辑不变。
 - `docs/architecture.md` 的 MCP 一节同步。
-- 测试：每条验收至少一个；另测流水提前停、跨页命中、`totalItems` 变化和重复行时失败、第 2 页 4xx 时失败、未知 `sourceType` 归入 `TRADE`、不存在的日期、`range` 总是发送、缺字段时失败、说明长度。
+- 测试：每条验收至少一个；共用夹具在 `mcp/test/accountHarness.ts`；另测流水提前停、跨页命中、`totalItems` 变化和重复行时失败、第 2 页 4xx 时失败、未知 `sourceType` 归入 `TRADE`、不存在的日期、`range` 总是发送、缺字段时失败、说明长度。
 
 ## 会受影响的旧测试
 

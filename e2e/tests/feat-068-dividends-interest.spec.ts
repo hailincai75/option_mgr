@@ -3,8 +3,8 @@ import { gotoTab, navAnalysis, pickCustomRange } from '../support/analysis'
 import { nyInstant, setBackendNow } from '../support/clock'
 import { apiTransfer, expect, test } from '../support/fixtures'
 import {
-  colorOf, DASH, dialog, expectComposition, expectNoReload, go, id, JIA, m, markDocument, seedH, seedJ, shot, submitEdit, X_REMARK, X_TIME,
-  YI,
+  colorOf, DASH, dialog, dialogSettled, expectComposition, expectNoReload, go, id, JIA, m, markDocument, seedH, seedJ, shot, submitEdit,
+  X_REMARK, X_TIME, YI,
 } from '../support/income'
 
 /**
@@ -217,6 +217,7 @@ test.describe('FEAT-068 股息、利息：资金页和审计', () => {
     await id(ledgerRow(page, X_REMARK), 'cash-ledger-delete').click()
     const del = dialog(page, 'transfer-delete-modal')
     await expect(id(del, 'transfer-delete-summary')).toHaveText('股息 +50.00，2026-12-21 10:00')
+    await dialogSettled(del)
     await id(del, 'transfer-delete-confirm').click()
     await expect(del).toContainText(`可用现金不足：删除后 2026-12-22 10:00 时可用现金将变为 ${m('30.00')}`)
     await del.getByRole('button', { name: /取\s*消/ }).click()
@@ -311,6 +312,7 @@ test.describe('FEAT-068 股息、利息：盈亏分析和首页', () => {
 
     await id(ledgerRow(page, X_REMARK), 'cash-ledger-delete').click()
     const del = dialog(page, 'transfer-delete-modal')
+    await dialogSettled(del)
     await id(del, 'transfer-delete-confirm').click()
     await expect(del).toBeHidden()
     await cash.expectSummary('5,046.90', '0.00', '5,046.90')

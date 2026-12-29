@@ -729,7 +729,7 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     }
   })
 
-  test('AC9: 19 tools (4 more since FEAT-060, 1 since FEAT-070); the parameters of the 3 new ones; the old 11 keep theirs', async () => {
+  test('AC9: 26 tools (4 more since FEAT-060, 1 since FEAT-070, 3 since FEAT-071, 4 since FEAT-072); the parameters of the 3 new ones; the old 11 keep theirs', async () => {
     const { tools } = await mcp.client.listTools()
     interface Prop {
       type?: string
@@ -764,8 +764,9 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     }
     expect(tools.map((t) => t.name).sort()).toEqual([...Object.keys(old), ASSIGN, EXERCISE, EXPIRE,
       'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
-      'record_cash_income'].sort())
-    expect(tools).toHaveLength(19) // FEAT-060 added 4 (feat-060-mcp-stock-split.spec.ts), FEAT-070 one
+      'record_cash_income', 'get_expiration_alerts', 'list_roll_chains', 'get_account_performance',
+      'list_trades', 'list_closed_trades', 'get_cash_ledger', 'get_pnl_by_symbol'].sort())
+    expect(tools).toHaveLength(26) // FEAT-060 added 4 (feat-060-mcp-stock-split.spec.ts), FEAT-070 one, FEAT-071 three, FEAT-072 four
     for (const [name, params] of Object.entries(old)) {
       expect(Object.keys(schema(name).props).sort(), name).toEqual([...params].sort())
     }

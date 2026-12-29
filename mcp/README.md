@@ -1,6 +1,6 @@
-# Option Manager MCP server（FEAT-053、FEAT-055 – FEAT-058、FEAT-060、FEAT-070）
+# Option Manager MCP server（FEAT-053、FEAT-055 – FEAT-058、FEAT-060、FEAT-070 – FEAT-072）
 
-本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、被指派 / 行权 / 到期作废、股票买入 / 卖出 / 转入、拆股 / 合股与零股现金、到账的股息和利息**记进 Option Manager**，并刷新报价、查看未实现盈亏和当月 / 本季 / 今年的盈亏。
+本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、被指派 / 行权 / 到期作废、股票买入 / 卖出 / 转入、拆股 / 合股与零股现金、到账的股息和利息**记进 Option Manager**，并刷新报价、查看未实现盈亏、当月 / 本季 / 今年的盈亏、到期和指派提醒、期权展期链、账户历史表现、交易和平仓记录、现金和资金流水、按标的的盈亏和股息。
 
 > **只记账和查看，不下单。** 这个 server 只调用本机 Option Manager 后端的现有 REST 接口（与网页录入完全相同），不连接任何券商、不产生任何真实订单。
 
@@ -63,9 +63,9 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 }
 ```
 
-然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 19 个工具。
+然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 26 个工具。
 
-建议：**不要**把写工具（`record_` 开头的 11 个，以及 `set_adjusted_option_cash`）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。被指派、行权、作废尤其如此：记错后不能修改，也不能用 MCP 删除。六个只读工具（`list_` 开头的 3 个、`get_unrealized_pnl`、`get_period_pnl`、`preview_stock_split`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
+建议：**不要**把写工具（`record_` 开头的 11 个，以及 `set_adjusted_option_cash`）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。被指派、行权、作废尤其如此：记错后不能修改，也不能用 MCP 删除。13 个只读工具（`list_` 开头的 6 个、`get_` 开头的 6 个、`preview_stock_split`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
 
 如果想在所有项目都能用，也可以登记到用户范围（`claude mcp add --scope user ...`），内容相同。
 
@@ -106,12 +106,19 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | `record_fractional_cash` | `POST /api/stock-splits/{fractionId}/fraction-cash` | `accountId`、`fractionId`（= `pendingFractions[].splitTradeId`）、`amount`（到账总额）、`cashDate`（美东到账日期）；可选 `note` | 后端 `FRACTION_CASH` 股票记录（`amount`、`soldCost`、`realizedPnl`、`cashChange`） |
 | `set_adjusted_option_cash` | `PUT /api/adjusted-contracts/deliverable-cash` | `accountId`、调整后合约四要素（`symbol` 为新代码，如 `ZEXA1`）、`cashPerContract`（字符串） | 后端调整后合约（交割标的、每张股数、每张现金、`deliverableCashPending`、`adjustmentLabel`） |
 | `record_cash_income` | `GET /api/cash/ledger`（查重）+ `POST /api/cash/transfers` | `accountId`、`type`（`DIVIDEND` 股息 / `INTEREST` 利息）、`amount`（实际到账，正数）、`receivedAtLocal`（到账时间，美东 `YYYY-MM-DDTHH:mm`）；可选 `symbol`（只用于股息）、`note`、`allowDuplicate` | 后端资金记录（`id`、`type`、`symbol`、`amount`、`occurredAtLocal` 等） |
+| `get_expiration_alerts` | `GET /api/expiration-alerts` | 可选 `accountId`；不传 = 所有账户 | 每个账户需关注的和 7 天内到期的期权，见"到期提醒、展期链、账户表现" |
+| `list_roll_chains` | `GET /api/option-rolls/chains`、`/suggestions` | 可选 `accountId`、`status`（`IN_PROGRESS` 默认 / `ENDED` / `ALL`）、`symbol`、`includeRows`、`page`、`size` | 每个账户的展期链和可能的展期 |
+| `get_account_performance` | `GET /api/account-value-history` | 可选 `accountId`、`range`（默认 `ALL`）、`startDate` / `endDate`（只用于 `CUSTOM`）、`includeDaily`、`page` / `size`（只用于每日数据） | 每个账户的总值、净投入、区间盈亏和来源 |
+| `list_trades` | `GET /api/option-trades` 或 `GET /api/stock-trades` | `kind`（`OPTION` / `STOCK`）；可选 `accountId`、`symbol`、`actions`、`startDate` / `endDate`、`page` / `size`；只用于期权的 `expirationDate`、`strike`、`optionType` | 每个账户的交易记录 |
+| `list_closed_trades` | `GET /api/closed-trades` | 可选 `accountId`、`type`、`symbol`、`startDate` / `endDate`、`page` / `size` | 每笔平仓的结果，以及全部符合条件的笔数和盈亏合计 |
+| `get_cash_ledger` | `GET /api/cash/summary` + `GET /api/cash/ledger` | 可选 `accountId`、`types`（默认不含 `TRADE`）、`startDate` / `endDate`、`page` / `size` | 现在的总现金、冻结、可用，以及资金流水 |
+| `get_pnl_by_symbol` | `GET /api/pnl-summary` | 可选 `accountId`、`range`（默认 `ALL`）、`startDate` / `endDate`（只用于 `CUSTOM`） | 每个标的的已实现盈亏和股息，以及账户的股息、利息、费用 |
 
 `list_option_positions` 每个持仓：`symbol`、`expirationDate`、`strike`、`optionType`、`contractLabel`、`multiplier`、`direction`（`SHORT`/`LONG`）、`contracts`、`closeAction`（`BTC`/`STC`）、`closable`、`allowedCloseContracts`、`openingNetTotal`、`frozenCash`、`dte`、`expirationStatus`、`daysPastExpiration`、`remainingTradingDays`、`expiresOnAdhocClosure`（后端有就带），记录到期结果用的 `expiryPending`、`expirable`、`expiryContracts`、`assignable`、`assignChoices`、`assignmentDateMax`、`exercisable`、`exerciseChoices`、`exerciseDateMax`，FEAT-060 起还有 `averageNetPerContract` 和调整后合约的 `adjusted`、`adjustedContractId`、`adjustmentLabel`、`deliverableSymbol`、`deliverableSharesPerContract`、`deliverableCashPerContract`、`deliverableCashPending`（交割现金未定）、`splitRatioLabel`、`splitEffectiveDate`、`valuationSource`、`valuationLabel`，以及 `lots[]`：`tradeId`、`action`（结转批次为 `SPLIT_OPEN`）、`tradedAtLocal`、`remainingContracts`、`remainingNetAmount`、`remainingFrozen`、`closeDefault`、`note`、`carriedFrom`（结转批次的原开仓批次）。不带行情、Greeks、未实现盈亏。没有持仓时返回 `[]`。
 
 `list_stock_positions` 每个持仓：`symbol`、`shares`、`coveredShares`（被 call 覆盖）、`availableShares`（可卖）、`totalCost`、`averageCost`，以及 `lots[]`（FIFO 顺序）：`tradeId`、`type`（`BUY` 买入 / `TRANSFER_IN` 转入 / `ASSIGN_BUY` 被指派得到 / `EXERCISE_BUY` 行权得到）、`tradedAtLocal`、`tradeDate`（只有转入有值）、`originalShares`、`remainingShares`、`originalCost`、`remainingCost`、`note`、`splitAdjustments[]`（该批次经历的拆股 / 合股：`ratioLabel`、`effectiveDate`、`sharesBefore`、`sharesAfter` 等）；持仓另有 `pendingFractionalShares` 和 `pendingFractions[]`（待现金入账的零股，`splitTradeId` 即 `record_fractional_cash` 的 `fractionId`）。`originalShares` 是录入时的股数，有调整信息时以 `remainingShares` 为准；待入账零股不算持股，只有待入账零股的标的也有一行（`shares` 0）。不带行情、市值、未实现盈亏。没有持仓时返回 `[]`。
 
-三个股票写工具、被指派 / 行权 / 作废工具和 `record_cash_income` 不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl`、`get_period_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
+三个股票写工具、被指派 / 行权 / 作废工具和 `record_cash_income` 不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes` 和 `get_` 开头的工具、`list_roll_chains` 也一样（如给 `refresh_quotes` 传 `symbol`）。
 
 ### 被指派、行权、到期作废（FEAT-058）
 
@@ -146,7 +153,7 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 - **时间**：填到账日，不是除息日。只知道日期时用当天 09:30（今天还没到 09:30 就用当前时间），并在复述里说明
 - **不能用它记**：预扣税、付给券商的利息、入金、出金、费用（到网页资金页记录）；零股现金用 `record_fractional_cash`
 - **以前按入金记的**：到网页资金页把类型改成股息或利息，不要再录一次
-- **超时、断线或 5xx**：可能已经记入。本 MCP 没有查看资金流水的工具，所以用同样的参数再调一次（不加 `allowDuplicate`），由防重复检查判断
+- **超时、断线或 5xx**：可能已经记入。用同样的参数再调一次（不加 `allowDuplicate`），由防重复检查判断；可以用 `get_cash_ledger` 核对
 - 不能修改或删除，记错到网页资金页处理
 
 ### 刷新报价与查看盈亏（FEAT-056）
@@ -183,12 +190,50 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 读数字时注意：
 - 周期数字**只是已实现盈亏**，不含仍持有的持仓；`unrealized` 是现在的快照，不是周期内的变化，两者不要相加
 - 已实现盈亏不含股息、利息，它们单独列出（`dividends`、`interest`），不要加进已实现
-- 不含账户费用（FEAT-067，券商收取的、不属于某笔交易的费用），费用在网页的盈亏分析页（总览）里看
+- 不含账户费用（FEAT-067，券商收取的、不属于某笔交易的费用），费用用 `get_pnl_by_symbol` 看
 - 三个周期互相包含，不能相加；没有跨账户合计，需要时由调用方自己加
 - 被指派 / 行权的期权记 1 笔，盈亏 = 被覆盖开仓批次的开仓净额（含手续费），计入 `option`；权利金不计入股票成本或卖出实收（FEAT-061）
 - `closedCount` 是记录数：一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1）
 - 已到期待处理的持仓（见 `excludedLabel`）还没有计入已实现盈亏，记录被指派 / 行权 / 作废后才计入
 - 任一后端请求失败，整个工具返回失败，不返回一部分账户或周期。读取途中有人录入交易时，各周期可能取自前后两个时刻，再读一次即一致
+
+### 到期提醒、展期链、账户表现（FEAT-071）
+
+三个都只读，不触发报价刷新。字段见 `docs/api/FEAT-071.md`。返回 `accounts[]`（顺序同 `list_accounts`，含没有数据的账户），没有跨账户合计；`null` 表示不适用或算不出，不是 0。任一后端请求失败，整个工具返回失败。
+
+**分页**：`page` 默认 1，`size` 默认 20、最多 100，对每个账户分别计算。`totalItems` 是总条数，`remaining` 是后面还有几条；大于 0 时另有 `message`。
+
+**`get_expiration_alerts`** 内容与首页卡片相同：
+- `attention[]` 需关注，`upcoming[]` 7 天内到期，`unjudgedLabel` 是没有判断价内 / 价外的较远空头
+- 价内不等于已被指派，不能据此记录结果；没有除息日数据
+- 查持仓或盈亏的三个工具（`list_option_positions`、`get_unrealized_pnl`、`get_period_pnl`）的说明会让 AI 顺便查一次提醒，每次对话最多一次（Q372）。这靠说明引导，不能保证每次都做到
+
+**`list_roll_chains`** 与策略页的"展期链"相同：
+- `inProgressCount`、`endedCount` 按 `symbol` 过滤，不受 `status` 影响
+- `cumulativeNet`（累计净收）含还没平仓的权利金，不等于已赚到的钱
+- 明细行的 `rollNetAmount` 是整次展期的净额，同一次的几行相同，不能相加
+- `suggestions[]` 是可能的展期，不受参数影响；要在网页确认或忽略
+
+**`get_account_performance`** 按每日收盘价，不是现在的价格：
+- 默认只有汇总；`includeDaily: true` 另带每日数据 `days[]`，最近的在前。没有它却传 `page` / `size` 会报错
+- `breakdown` 的 `total.pnl` 等于 `rangePnl`，已包含股息、利息、费用、待入账零股和未归类差额，不要再加一次
+- 区间盈亏 `rangePnl` 至少要有两个有总值的日子；各账户的不要相加当作网页"全部账户"的数字
+
+### 交易、平仓、资金流水、按标的的盈亏（FEAT-072）
+
+四个都只读，账户、分页、失败的规则同上一节。字段见 `docs/api/FEAT-072.md`。
+
+**`list_trades`**：期权和股票分开查。股票行的 `action` 就是后端的 `type`。被指派 / 行权的现金记在期权记录上，生成的股票记录 `cashChange` 为 `"0.00"`。`SPLIT_OPEN` 的 `netAmount` 是原开仓结转来的同一笔权利金，不是新收付。
+
+**`list_closed_trades`**：`closedCount`、`realizedPnlTotal` 是全部符合条件的，不只是这一页。一次 call 被指派或 put 行权算 2 笔。
+
+**`get_cash_ledger`**：
+- 三个现金数总是现在的，不随日期变化
+- 默认不列交易收付，`tradeRowCount` 是同一日期范围内没有列出的条数
+- 后端的流水没有筛选，所以按时间倒序每次读 100 条再过滤；给了 `startDate` 会提前停
+- 读取途中有人改了流水时返回 `读取资金流水时数据有变动，请再调用一次`
+
+**`get_pnl_by_symbol`**：已实现盈亏不含股息、利息、账户费用。`symbol` 为 `null` 的一行是没有填标的的股息。
 
 ### 录入股票容易弄错的三处
 
@@ -240,4 +285,4 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 
 ## 不提供
 
-修改 / 删除（含拆股、零股入账、股息、利息）、查询资金流水、清空调整后合约的交割现金、入金、出金、费用（Q291）；选择哪一笔期权批次被指派 / 行权（Q260，总是最早的整笔批次）；根据行情判断到期结果；设置 / 清除手动价、只刷新某个标的或账户、Greeks；跨账户合计，上个月 / 去年或任意日期范围的盈亏，已实现盈亏的逐笔、按标的明细，按标的的股息；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。
+修改 / 删除（含拆股、零股入账、股息、利息）、清空调整后合约的交割现金、入金、出金、费用（Q291）；选择哪一笔期权批次被指派 / 行权（Q260，总是最早的整笔批次）；根据行情判断到期结果；设置 / 清除手动价、只刷新某个标的或账户、Greeks；确认或忽略展期提示、手动关联展期；跨账户合计；dryRun（Q290）。这些请在 Option Manager 网页上做。

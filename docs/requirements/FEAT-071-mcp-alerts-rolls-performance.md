@@ -1,10 +1,10 @@
 # FEAT-071: MCP 查看到期提醒、展期链、账户表现
 
-- **Status:** Approved
+- **Status:** Verified
 - **Priority:** P1
 - **Depends on:** FEAT-053 / 056 / 057 / 070（MCP server 和已有工具）、FEAT-065（到期提醒）、FEAT-024（展期链）、FEAT-064 / 066 / 069（账户表现、区间拆分、时间范围）
 - **Scope:**
-  - [ ] Backend: MCP server（backend-dev 实现，只改 `mcp/` 和文档；**预计不改 `backend/`**，见"现有接口核对"）
+  - [x] Backend: Done — MCP server（backend-dev 实现，只改 `mcp/` 和文档；**预计不改 `backend/`**，见"现有接口核对"）
   - Frontend: N/A
 
 ## 背景 / 用户故事
@@ -111,3 +111,20 @@
 
 ## Open Questions
 无。Q372 已定（B，用户 2026-12-29，见 decisions.md）。
+
+## Implementation Notes
+### Backend（只有 MCP）
+契约见 `docs/api/FEAT-071.md`。`backend/` 没有改动。
+
+**改动**（`mcp/`）
+- 新文件 `src/expirationAlerts.ts`、`rollChains.ts`、`accountPerformance.ts`；共用的取账户、失败转换、分页在 `src/accountQueries.ts`（前两项从 `periodPnl.ts` 移出，`get_period_pnl` 行为不变）。
+- `server.ts` 注册三个工具（共 22 个），三个旧工具的说明各加一句（规则 8）。`README.md`。
+
+**决定**
+- 展期链保持后端的次序：进行中在前（最近到期的先），已结束在后（最近结束的先）。
+- 没有 `includeDaily: true` 却传 `page` / `size` 时报错，不忽略。
+- 区间拆分多带一项 `unclassified`（未归类差额），正常为 `null`；有值时不带出会让各项加起来对不上。
+
+**测试**：`test/accountQueries.test.ts`（验收 1–9，模拟 HTTP，含 500、15 秒超时、连不上、后端缺字段或类型不对、未知参数）。
+
+**已知限制**：规则 8 靠工具说明引导，不能保证每次对话都会顺便查。没有对真实后端运行，由 QA 的 E2E 覆盖。

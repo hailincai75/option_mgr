@@ -502,7 +502,7 @@ test.describe('FEAT-055 MCP stock tools', () => {
     expect((await restTrades(2)).totalItems).toBe(101)
   })
 
-  test('AC8: the 4 stock tools (of 14 since FEAT-058) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
+  test('AC8: the 4 stock tools (of 26 since FEAT-072) and their parameters; no tradedAtLocal on transfer, no tradeDate on buy / sell', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the original 4 are checked in feat-053-mcp.spec.ts, the 2 quote tools in
     // feat-056-mcp-quotes.spec.ts, get_period_pnl in feat-057-mcp-period-pnl.spec.ts, the last 3 in
@@ -513,6 +513,8 @@ test.describe('FEAT-055 MCP stock tools', () => {
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
         'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
+        'get_expiration_alerts', 'list_roll_chains', 'get_account_performance', // FEAT-071
+        'list_trades', 'list_closed_trades', 'get_cash_ledger', 'get_pnl_by_symbol', // FEAT-072
       ].sort(),
     )
     interface Prop {

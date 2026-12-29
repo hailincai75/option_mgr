@@ -133,6 +133,12 @@ export async function go(page: Page, path: string, now = NOW): Promise<void> {
 /** The visible dialog of an antd modal (its test id is on a zero-size root). */
 export const dialog = (page: Page, testId: string): Locator => id(page, testId).getByRole('dialog')
 
+/** Waits for the end of the opening animation: a click during it can miss the button, which is still moving. */
+export async function dialogSettled(d: Locator): Promise<void> {
+  await expect(d).toBeVisible()
+  await expect(d).not.toHaveClass(/ant-zoom/)
+}
+
 export async function submitEdit(d: Locator): Promise<void> {
   await id(d, 'transfer-edit-submit').click()
   await expect(d).toBeHidden()

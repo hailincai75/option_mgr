@@ -1,20 +1,27 @@
 /**
- * MCP server：注册 19 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
- * FEAT-058 被指派 / 行权 / 作废 3 个，FEAT-060 拆股 / 合股、零股入账、交割现金 4 个，FEAT-070 股息 / 利息 1 个）。
+ * MCP server：注册 26 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
+ * FEAT-058 被指派 / 行权 / 作废 3 个，FEAT-060 拆股 / 合股、零股入账、交割现金 4 个，FEAT-070 股息 / 利息 1 个，
+ * FEAT-071 到期提醒、展期链、账户表现 3 个，FEAT-072 交易、平仓、资金流水、按标的的盈亏 4 个）。
  * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { ANALYSIS_RANGES, getAccountPerformance } from "./accountPerformance.js";
 import { BackendClient, type FetchLike } from "./backend.js";
 import { recordCashIncome } from "./cashIncome.js";
+import { getCashLedger, LEDGER_TYPES } from "./cashLedger.js";
 import { resolveApiUrl } from "./config.js";
+import { getExpirationAlerts } from "./expirationAlerts.js";
 import { recordOptionAssignment, recordOptionExercise, recordOptionExpiration } from "./optionEvents.js";
 import { getPeriodPnl } from "./periodPnl.js";
+import { getPnlBySymbol } from "./pnlBySymbol.js";
 import { getUnrealizedPnl, REFRESH_TIMEOUT_MS, refreshQuotes } from "./quotes.js";
+import { listRollChains, ROLL_STATUSES } from "./rollChains.js";
 import { previewStockSplit, recordFractionalCash, recordStockSplit, setAdjustedOptionCash } from "./splits.js";
 import { listStockPositions, recordStockBuy, recordStockSell, recordStockTransferIn } from "./stocks.js";
+import { listClosedTrades, listTrades } from "./tradeRecords.js";
 import { failureText, listAccounts, listOptionPositions, recordOptionClose, recordOptionOpen } from "./tools.js";
 
 export const SERVER_NAME = "option-manager";
@@ -153,6 +160,9 @@ const SPLIT_ERROR_NOTE = "后端拒绝时返回它的 httpStatus、code 和中�
 
 const NO_ORDER_NOTE = "本工具不连接券商、不下任何真实订单。";
 const USE_PNL_NOTE = "看价格和盈亏用 get_unrealized_pnl。";
+/** FEAT-071 规则 8（Q372 B） */
+const CHECK_ALERTS_NOTE =
+  "本次对话还没查过到期提醒时，顺便调一次 get_expiration_alerts，有需关注的就告诉用户；每次对话最多一次。";
 
 const STRING_AMOUNT = (label: string) => ({ error: `${label}请用字符串（如 "120.35"），不要用数字` });
 
@@ -160,6 +170,53 @@ const accountId = z
   .number({ error: "accountId 必须是整数账户 id（先用 list_accounts 查）" })
   .int({ error: "accountId 必须是整数账户 id（先用 list_accounts 查）" })
   .describe("账户 id（整数），先用 list_accounts 查");
+
+const optionalAccountId = accountId.optional().describe("账户 id（整数，用 list_accounts 查），可选；不传 = 所有账户");
+/** 默认值（1 / 20）在处理函数里给，这样才分得清有没有传 */
+const pageFields = {
+  page: z
+    .number({ error: "page 请用从 1 开始的整数" })
+    .int({ error: "page 请用从 1 开始的整数" })
+    .min(1, { error: "page 请用从 1 开始的整数" })
+    .optional()
+    .describe("第几页，默认 1；对每个账户分别计算"),
+  size: z
+    .number({ error: "size 请用 1 到 100 的整数" })
+    .int({ error: "size 请用 1 到 100 的整数" })
+    .min(1, { error: "size 请用 1 到 100 的整数" })
+    .max(100, { error: "size 请用 1 到 100 的整数" })
+    .optional()
+    .describe("每页条数，默认 20，最多 100"),
+};
+const rangeFields = {
+  range: z
+    .enum(ANALYSIS_RANGES, { error: `range 只能是 ${ANALYSIS_RANGES.join("、")}` })
+    .optional()
+    .describe("时间范围，默认 ALL；CUSTOM 时至少填 startDate、endDate 之一"),
+  startDate: z
+    .string({ error: "startDate 请用字符串 YYYY-MM-DD（美东日期）" })
+    .optional()
+    .describe("只用于 CUSTOM：开始日期（含），美东 YYYY-MM-DD"),
+  endDate: z
+    .string({ error: "endDate 请用字符串 YYYY-MM-DD（美东日期）" })
+    .optional()
+    .describe("只用于 CUSTOM：结束日期（含），美东 YYYY-MM-DD"),
+};
+
+/** 不限范围类型的日期筛选（FEAT-072） */
+const dateFilter = (field: string, label: string) =>
+  z
+    .string({ error: `${field} 请用字符串 YYYY-MM-DD（美东日期）` })
+    .optional()
+    .describe(`可选，${label}（含），美东 YYYY-MM-DD；可只填一端`);
+const recordFilters = {
+  symbol: z
+    .string({ error: "symbol 请用字符串" })
+    .optional()
+    .describe("可选，只看该标的（大小写不敏感）；查 ZEXA 会带出 ZEXA1"),
+  startDate: dateFilter("startDate", "开始日期"),
+  endDate: dateFilter("endDate", "结束日期"),
+};
 
 const contractFields = {
   symbol: z.string({ error: "symbol 请用字符串" }).describe("标的，如 IXQZ（大小写不敏感）"),
@@ -326,6 +383,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "symbol 过滤也匹配 deliverableSymbol（查 ZEXA 会带出 ZEXA1）。" +
         USE_PNL_NOTE +
         ACCOUNT_NOTE +
+        CHECK_ALERTS_NOTE +
         COMMON_NOTE,
       inputSchema: {
         accountId,
@@ -672,6 +730,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "合计不含这些持仓，要把 excludedLabel 告诉用户。" +
         "数字都由后端算好，不要自己重新计算。" +
         "看当月 / 本季 / 今年的已实现盈亏用 get_period_pnl。" +
+        CHECK_ALERTS_NOTE +
         NO_ORDER_NOTE,
       inputSchema: strict({ accountId }),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
@@ -690,7 +749,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。" +
         "【只是已实现】周期数字只含已平仓、作废、被指派、行权的期权和已卖出的股票，不含仍持有的持仓；手续费已计入。" +
         "已实现盈亏不含股息、利息，它们单独列出（dividends、interest），不要加进已实现。" +
-        "不含账户费用，费用在网页的盈亏分析页（总览）里看。" +
+        "不含账户费用，费用用 get_pnl_by_symbol 看。" +
         "【快照不是周期变化】unrealized 是现在的快照，不是本月 / 本季 / 今年的变化；不要把它加进某个周期，也不要用它推算周期变化。" +
         "【归属日期】平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，都是美东；开仓收付的权利金在平仓前不计入。" +
         "【被指派 / 行权的权利金】这样的期权记 1 笔，盈亏 = 被覆盖开仓批次的开仓净额（含手续费），计入 option，归属被指派 / 行权日。" +
@@ -701,8 +760,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "处理后会算到到期日或指派 / 行权日所在的周期。" +
         "【报价】快照用的是库里最近一次报价，本工具不触发刷新；想要最新价先调 refresh_quotes，" +
         "想看报价时间和各持仓明细用 get_unrealized_pnl。" +
+        CHECK_ALERTS_NOTE +
         NO_ORDER_NOTE,
-      inputSchema: strict({ accountId: accountId.optional().describe("账户 id（整数），可选；不传 = 所有账户") }),
+      inputSchema: strict({ accountId: optionalAccountId }),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (args) => withClient((c) => getPeriodPnl(c, args)),
@@ -853,6 +913,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "【超时或 5xx】可能已经记入：用同样的参数再调一次，不加 allowDuplicate，由防重复检查判断。" +
         "【记错的后果】本 MCP 不能修改或删除，只能请用户到网页资金页处理。" +
         "成功时返回后端的资金记录（id、type、symbol、amount、occurredAtLocal）。" +
+        "可以用 get_cash_ledger 核对是否已经记入。" +
         ACCOUNT_NOTE +
         SPLIT_ERROR_NOTE,
       inputSchema: strict({
@@ -876,6 +937,237 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => withClient((c) => recordCashIncome(c, args)),
+  );
+
+  // FEAT-071：说明全文与 docs/api/FEAT-071.md 相同；各短于 2048 个字符
+  server.registerTool(
+    "get_expiration_alerts",
+    {
+      title: "按账户查看期权的到期和指派提醒",
+      description:
+        "只读：按账户列出期权的到期和指派提醒，内容与网页首页相同。" +
+        "attention 是需关注的（已过期未处理、今天到期、价内或接近行权价的空头、报价不可用等，原因在 reasons），upcoming 是 7 天内到期的其它持仓。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项，没有跨账户个数。" +
+        "【什么时候查】用户问持仓或盈亏时，如果本次对话还没查过，顺便查一次，有需关注的就告诉用户；每次对话最多顺便查一次。用户直接问到期、指派时随时可查。" +
+        "【报价】用的是库里最近一次的报价，本工具不触发刷新；想要最新价先调 refresh_quotes。报数字时带上报价时间；标有「报价已过期」时要告诉用户。" +
+        "【只是提醒】价内不等于已被指派。不能据此记录被指派、行权或作废，实际结果必须由用户或券商确认。" +
+        "【未判断的】unjudgedLabel 不为空时要告诉用户：这些较远到期的空头没有判断价内 / 价外。" +
+        "【没有除息日数据】call 可能因除息提前被指派，这里不会提示。只陈述事实，不给操作建议。" +
+        "【null】表示不适用或算不出，不是 0。" +
+        "【分工】批次、可平张数、可记录的张数和日期用 list_option_positions；市值和未实现盈亏用 get_unrealized_pnl。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({ accountId: optionalAccountId }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getExpirationAlerts(c, args)),
+  );
+
+  server.registerTool(
+    "list_roll_chains",
+    {
+      title: "按账户查看期权展期链",
+      description:
+        "只读：按账户列出期权展期链（平掉旧合约、换到新合约的一串交易），与网页策略页的「展期链」相同。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项，没有跨账户合计。" +
+        "默认只列进行中的；status 用 ENDED 看已结束的，ALL 看全部。" +
+        "inProgressCount、endedCount 不受 status 影响，用户问某个标的时，已结束的也有就告诉他。" +
+        "symbol 填股票代码，拆股 / 合股后仍填股票代码（如 ZEXA，不填 ZEXA1）。includeRows: true 带每笔明细。" +
+        "【金额】cumulativeNet 累计净收含还没平仓的权利金，不等于已赚到的钱；realizedPnl 是已实现；currentPnl 是进行中的当前盈亏，finalPnl 是已结束的最终盈亏。" +
+        "null 表示不适用或算不出（原因在 currentPnlLabel），不是 0。rollNetAmount 是整次展期的净额，同一次的几行带相同的值，不要相加。" +
+        "链不含股票盈亏，也不含账户费用和股息。" +
+        "【可能的展期】suggestions 不为空时，相关的链可能还不完整：要告诉用户，并请用户到网页策略页的「展期链」确认；本工具不能确认或忽略。" +
+        "suggestions 总是该账户的全部提示，不按 status、symbol 过滤。" +
+        "【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部。" +
+        "【分工】没有展期过的仓位不在这里，用 list_option_positions。当前盈亏用库里最近一次报价，想要最新价先调 refresh_quotes。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({
+        accountId: optionalAccountId,
+        status: z
+          .enum(ROLL_STATUSES, { error: "status 只能是 IN_PROGRESS、ENDED、ALL" })
+          .optional()
+          .describe("默认 IN_PROGRESS 进行中；ENDED 已结束；ALL 全部"),
+        symbol: z
+          .string({ error: "symbol 请用字符串" })
+          .optional()
+          .describe("可选，只看该标的的链，填股票代码，如 ZEXA（大小写不敏感）"),
+        includeRows: z
+          .boolean({ error: "includeRows 请用 true 或 false" })
+          .optional()
+          .describe("默认 false；true 时每条链带每笔明细 rows"),
+        ...pageFields,
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => listRollChains(c, args)),
+  );
+
+  server.registerTool(
+    "get_account_performance",
+    {
+      title: "按账户查看历史表现",
+      description:
+        "只读：按账户查看历史表现（每日收盘的账户总值、净投入、累计盈亏，以及一段时间的盈亏和来源），与网页的盈亏分析相同。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。" +
+        "range 默认 ALL；CUSTOM 时用 startDate / endDate（美东 YYYY-MM-DD，可只填一端），其它范围不能带日期。" +
+        "默认只返回汇总；includeDaily: true 另按天列出，最近的在前，page、size 只用于每日数据，汇总不受分页影响。" +
+        "【按收盘价】latest 是范围内最后一个有总值的日子，不是现在；报数字时带上日期。现在的未实现盈亏用 get_unrealized_pnl，两者不要相减。" +
+        "【净投入】netInvested 是入金减出金，再加转入股票的成本，不是盈亏；入金、出金不影响 rangePnl。" +
+        "【区间盈亏】rangePnl 是从 rangePnlFromDate 收盘到 rangePnlToDate 收盘的变化，至少要有两个有总值的日子。" +
+        "breakdown 是它的来源：股票、期权的已实现和未实现的变化，以及股息、利息、费用、待入账零股。" +
+        "total.pnl 已包含股息、利息、费用、待入账零股和未归类差额，不要再加一次。" +
+        "【估算和缺口】estimatedCount 或 gapCount 大于 0 时要告诉用户；includeDaily 可以看到是哪些天和原因。null 表示没有或算不出，不是 0。" +
+        "【不能相加】各账户的 rangePnl 不要相加当作网页「全部账户」的数字：账户开始的日期不同，结果可能不一样。" +
+        "【没有列完】remaining 大于 0 时告诉用户还有多少天没列出。" +
+        "【分工】当月 / 本季 / 今年的已实现盈亏用 get_period_pnl。不含收益率、回撤或与指数的对比，不要自己推算。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({
+        accountId: optionalAccountId,
+        ...rangeFields,
+        includeDaily: z
+          .boolean({ error: "includeDaily 请用 true 或 false" })
+          .optional()
+          .describe("默认 false，只返回汇总；true 时另带每日数据 days"),
+        page: pageFields.page.describe("第几页，默认 1；只用于每日数据"),
+        size: pageFields.size.describe("每页天数，默认 20，最多 100；只用于每日数据"),
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getAccountPerformance(c, args)),
+  );
+
+  // FEAT-072：说明全文与 docs/api/FEAT-072.md 相同；各短于 2048 个字符
+  server.registerTool(
+    "list_trades",
+    {
+      title: "按账户查看交易记录",
+      description:
+        "只读：按账户列出以前记录的交易，最近的在前。" +
+        "kind 必填：OPTION 期权（开仓、平仓、作废、被指派、行权、拆股调整）或 STOCK 股票（买入、卖出、转入、被指派 / 行权生成的记录、拆股、零股现金），两种分开查。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。" +
+        "可按 symbol、actions（可多个）、startDate / endDate（可只填一端）筛选；expirationDate、strike、optionType 只用于 OPTION。" +
+        "查 ZEXA 会带出拆股调整后的 ZEXA1 合约。" +
+        "【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部，也不要自己把列表加起来当合计。" +
+        "【日期】都是美东；作废按到期日，被指派 / 行权按其日期。" +
+        "【金额】netAmount、amount 是正数的总额，cashChange 是带正负的现金变动。" +
+        "被指派 / 行权的现金记在期权记录上，生成的股票记录 cashChange 为 0.00，不要重复计算。SPLIT_OPEN 的 netAmount 是原开仓结转来的同一笔权利金，不是新收付，不要重复计算。" +
+        "开仓收付的权利金不是盈亏；盈亏看 realizedPnl，不含股息、利息、费用，开仓为 null，不是 0。hasAuditLog 为 true 表示修改过。" +
+        "【分工】现在持有什么、批次用 list_option_positions、list_stock_positions；每一笔平仓的结果用 list_closed_trades；任意时间范围和每个标的的盈亏、股息、费用用 get_pnl_by_symbol；当月 / 本季 / 今年的已实现用 get_period_pnl；展期的来龙去脉用 list_roll_chains；入金、出金、股息用 get_cash_ledger。" +
+        "【记错了】本 MCP 不能修改或删除，请用户到网页处理。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({
+        kind: z
+          .enum(["OPTION", "STOCK"], { error: "kind 必须是 OPTION（期权）或 STOCK（股票）" })
+          .describe("OPTION 期权 / STOCK 股票"),
+        accountId: optionalAccountId,
+        ...recordFilters,
+        actions: z
+          .array(z.string({ error: "actions 请用字符串数组" }).regex(/\S/, { error: "actions 至少填一个类型，不要填空白" }), {
+            error: "actions 请用字符串数组",
+          })
+          .min(1, { error: "actions 至少填一个类型，不要填空白" })
+          .optional()
+          .describe(
+            "可选，可多个。OPTION：STO、BTO 开仓，BTC、STC 平仓，EXP 作废，ASG 被指派，EXR 行权，SPLIT_REMOVE、SPLIT_OPEN 拆股调整；" +
+              "STOCK：BUY、SELL、TRANSFER_IN 转入，ASSIGN_BUY、ASSIGN_SELL 被指派，EXERCISE_BUY、EXERCISE_SELL 行权，SPLIT 拆股，FRACTION_CASH 零股现金",
+          ),
+        expirationDate: contractFields.expirationDate.optional().describe("可选，只用于 OPTION：到期日 YYYY-MM-DD"),
+        strike: contractFields.strike.optional().describe("可选，只用于 OPTION：行权价，字符串，如 \"50\""),
+        optionType: z
+          .enum(["CALL", "PUT"], { error: "optionType 只能是 CALL 或 PUT" })
+          .optional()
+          .describe("可选，只用于 OPTION：CALL 或 PUT"),
+        ...pageFields,
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => listTrades(c, args)),
+  );
+
+  server.registerTool(
+    "list_closed_trades",
+    {
+      title: "按账户查看每一笔平仓",
+      description:
+        "只读：按账户列出每一笔平仓的结果，最近的在前：期权的平仓（BTC / STC）、作废（EXP）、被指派（ASG）、行权（EXR），以及股票的卖出（SELL、ASSIGN_SELL、EXERCISE_SELL、FRACTION_CASH 零股现金）。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项，没有跨账户合计。" +
+        "可按 type、symbol、startDate / endDate（平仓日期，可只填一端）筛选；查 ZEXA 会带出拆股调整后的 ZEXA1 合约。" +
+        "【合计】closedCount、realizedPnlTotal 是全部符合条件的，不只是这一页；直接用它们，不要自己把列表加起来。" +
+        "【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部。" +
+        "【日期】都是美东；平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期。" +
+        "【盈亏】realizedPnl 已计入手续费，不含股息、利息、账户费用，也不含仍持有的持仓。openingNetTotal、closeNetAmount 按现金方向带正负。" +
+        "【笔数】一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1），不要用笔数算胜率。null 表示不适用，不是 0。" +
+        "【分工】包括开仓在内的所有记录用 list_trades；每个标的赚了多少、股息、费用用 get_pnl_by_symbol；当月 / 本季 / 今年的已实现合计用 get_period_pnl；某次展期的来龙去脉用 list_roll_chains。" +
+        "【记错了】本 MCP 不能修改或删除，请用户到网页处理。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({
+        accountId: optionalAccountId,
+        type: z
+          .enum(["OPTION", "STOCK"], { error: "type 只能是 OPTION 或 STOCK" })
+          .optional()
+          .describe("可选，OPTION 期权 / STOCK 股票；不传 = 都要"),
+        ...recordFilters,
+        ...pageFields,
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => listClosedTrades(c, args)),
+  );
+
+  server.registerTool(
+    "get_cash_ledger",
+    {
+      title: "按账户查看现金和资金流水",
+      description:
+        "只读：按账户查看现在的现金（totalCash 总现金、frozenCash 冻结、availableCash 可用）和资金流水，最近的在前。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项，没有跨账户合计。" +
+        "【类型】types 可多个：DEPOSIT 入金、WITHDRAWAL 出金、FEE 费用、DIVIDEND 股息、INTEREST 利息、TRADE 买卖期权和股票的收付（含被指派、行权、零股现金）。" +
+        "默认不含 TRADE；tradeRowCount 是同一日期范围内没有列出的交易收付条数，加上 TRADE 可以列出。" +
+        "可用 startDate / endDate（美东，可只填一端）筛选；三个现金数总是现在的，不随日期变化。" +
+        "【怎么读】amount 带正负。balanceAfter 是这一笔之后该账户自己的现金，不含持仓市值，也计入了没有列出的交易收付。symbol 只有股息才有，null 表示没有填。" +
+        "【不是盈亏】入金、出金不是盈亏；交易收付（如开仓权利金）也不是，已实现盈亏用 get_pnl_by_symbol 或 list_closed_trades 看。" +
+        "以前按入金记录、还没改类型的股息在这里是入金。" +
+        "【没有列完】remaining 大于 0 时告诉用户还有多少条，不要把一页当作全部，也不要自己把列表加起来当合计；股息、利息、费用的合计用 get_pnl_by_symbol。" +
+        "【分工】每笔交易的明细用 list_trades；持仓市值用 get_unrealized_pnl。" +
+        "【记错了】本 MCP 不能修改或删除，请用户到网页资金页处理。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({
+        accountId: optionalAccountId,
+        types: z
+          .array(z.enum(LEDGER_TYPES, { error: `types 只能是 ${LEDGER_TYPES.join("、")}` }), { error: "types 请用数组" })
+          .min(1, { error: "types 至少填一个类型" })
+          .optional()
+          .describe(
+            "可选，可多个：DEPOSIT 入金、WITHDRAWAL 出金、FEE 费用、DIVIDEND 股息、INTEREST 利息、TRADE 交易收付；默认除 TRADE 外都要",
+          ),
+        startDate: recordFilters.startDate,
+        endDate: recordFilters.endDate,
+        ...pageFields,
+      }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getCashLedger(c, args)),
+  );
+
+  server.registerTool(
+    "get_pnl_by_symbol",
+    {
+      title: "按账户查看每个标的的已实现盈亏和股息",
+      description:
+        "只读：按账户查看一段时间内每个标的的已实现盈亏和股息，另有该账户在这段时间的已实现合计（realizedPnlTotal，option 期权、stock 股票）、股息、利息、账户费用；与网页盈亏分析「已实现」的按标的表相同。" +
+        "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项，没有跨账户合计。" +
+        "range 默认 ALL；CUSTOM 时用 startDate / endDate（美东 YYYY-MM-DD，可只填一端），其它范围不能带日期。" +
+        "【分开看】已实现盈亏不含股息、利息、账户费用，不要加进已实现；accountFees 是负数。也不含仍持有的持仓，未实现盈亏用 get_unrealized_pnl。" +
+        "【按标的】symbols 已按后端的次序排好。symbol 为 null 的一行是没有填标的的股息。拆股调整后合约（如 ZEXA1）的盈亏归在 ZEXA 下；股息按录入时填的代码。" +
+        "以前按入金记录、还没改类型的股息不在这里。null 表示没有，合计直接用后端给出的。" +
+        "【日期】都是美东；平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，开仓收付的权利金在平仓前不计入。" +
+        "【笔数】一次 call 被指派或 put 行权算 2 笔（期权 1 + 股票 1），不要用笔数算胜率。" +
+        "【分工】当月 / 本季 / 今年的已实现合计用 get_period_pnl；每一笔平仓用 list_closed_trades；每一笔股息、利息、费用用 get_cash_ledger。" +
+        "【记错了】本 MCP 不能修改或删除，请用户到网页处理。" +
+        NO_ORDER_NOTE,
+      inputSchema: strict({ accountId: optionalAccountId, ...rangeFields }),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => withClient((c) => getPnlBySymbol(c, args)),
   );
 
   return server;
