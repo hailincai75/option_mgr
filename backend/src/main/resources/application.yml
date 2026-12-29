@@ -1,5 +1,7 @@
 server:
   port: 8080
+  # No login, so this computer only. The H2 AUTO_SERVER port is bound the same way in OptionMgrApplication.
+  address: 127.0.0.1
   error:
     # Never leak internals through Boot's fallback /error page either.
     include-stacktrace: never

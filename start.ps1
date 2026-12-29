@@ -57,7 +57,8 @@ function Wait-Http([string]$url, [string]$name) {
 }
 
 # The first start after a dependency change can take a couple of minutes on both sides.
-if ((Wait-Http 'http://localhost:8080/api/health' 'backend') -and ($BackendOnly -or (Wait-Http 'http://localhost:5173/' 'frontend'))) {
+# 127.0.0.1, not localhost: the backend listens on IPv4 only, and Windows PowerShell spends the 2 s timeout on ::1 first.
+if ((Wait-Http 'http://127.0.0.1:8080/api/health' 'backend') -and ($BackendOnly -or (Wait-Http 'http://localhost:5173/' 'frontend'))) {
     if (-not $NoBrowser) { Start-Process 'http://localhost:5173' }
     Write-Host 'Option Manager is running at http://localhost:5173'
 }

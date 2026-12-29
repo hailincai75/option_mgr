@@ -38,7 +38,7 @@ com.optionmgr
 规则：controller 不直接用 repository；domain 不 import `org.springframework.*`；金额一律 `BigDecimal` 并显式指定 scale 与 `RoundingMode`。
 
 ### 配置
-- `src/main/resources/application.yml`：端口 8080；H2 文件库 `backend/data/optionmgr.mv.db`（相对运行目录，`data/` 被 git 忽略；`MODE=PostgreSQL` 方便以后迁移），`AUTO_SERVER=TRUE` 允许外部工具同时连接
+- `src/main/resources/application.yml`：端口 8080，只监听 `127.0.0.1`（没有登录，局域网不能访问；H2 的 `AUTO_SERVER` 端口由 `OptionMgrApplication` 设 `h2.bindAddress`，同样只限本机）；H2 文件库 `backend/data/optionmgr.mv.db`（相对运行目录，`data/` 被 git 忽略；`MODE=PostgreSQL` 方便以后迁移），`AUTO_SERVER=TRUE` 允许本机的其它工具同时连接
 - 测试：`build.gradle.kts` 为所有测试设置 `spring.profiles.active=test`，`application-test.yml` 换成内存库 `jdbc:h2:mem:optionmgr-test`，不碰开发数据。QA 的 `systemtest/` 同样适用
 - E2E：`application-e2e.yml`（profile `e2e`）内存库 `jdbc:h2:mem:e2e` + 重置端点，见下"E2E 测试支持"
 - JPA `ddl-auto: validate`，`open-in-view: false`。**schema 只由 Flyway 管理**：`src/main/resources/db/migration/V<n>__<desc>.sql`，只新增，不修改已有迁移。`V1__init.sql` 是空基线
@@ -321,7 +321,7 @@ com.optionmgr
 - 被指派 / 行权 / 作废（FEAT-058）：三种记录不能修改、MCP 不能删除，所以靠 description 要求结果由用户或券商确认（Q314，工具不比对行情）。每个工具自带全部说明并短于 2048 个字符（有的客户端会截断更长的），防止记错类型的内容在最前。作废一律走批量接口（Q312）；被指派 / 行权按同合约、类型、张数查重，不看日期（Q313）
 - 这三个工具的写请求只发一次。`BackendResult` 的 `unreachable.notSent` 区分"连接没有建立"（ECONNREFUSED 等，用 Q286 提示）与"可能已送达"（超时、断线）；后者以及 5xx、非 JSON 的响应都提示"可能已经记入，不要直接重试"。其它写工具的提示不变
 - 拆股 / 合股（FEAT-060）：`preview_stock_split`（`POST /api/stock-splits/preview`，只读，Q325）、`record_stock_split`（先 `GET /api/stock-trades?type=SPLIT` 按同标的同比例查重、不看生效日（Q326），再 `POST /api/stock-splits`；`adjustedOptions` 映射为后端 `optionAdjustments`）、`record_fractional_cash`（`POST /api/stock-splits/{fractionId}/fraction-cash`，不查重）、`set_adjusted_option_cash`（`PUT /api/adjusted-contracts/deliverable-cash`，不查重、不能清空）。三个写工具都用 `writeOnce`，各带自己的"可能已经记入，先核对"提示。`list_stock_positions` 带出 `pendingFractions[]` / `splitAdjustments[]`（Q327），`list_option_positions` 带出 `averageNetPerContract` 与 FEAT-062 调整后合约字段，`symbol` 过滤也匹配 `deliverableSymbol`
-- 后端接口变化（字段改名、错误格式变化、FEAT-049 登录）时要同步检查 `mcp/`
+- 后端接口变化（字段改名、错误格式变化）时要同步检查 `mcp/`
 
 ## Frontend（frontend-dev 维护）
 
