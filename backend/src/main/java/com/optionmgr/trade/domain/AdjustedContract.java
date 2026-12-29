@@ -61,13 +61,18 @@ public record AdjustedContract(long id, long accountId, long splitTradeId, Insta
         return "调整后（" + body + "）";
     }
 
+    /** Exact worth of what one contract delivers at price {@code price}: S·P + C (cash null counts as 0). */
+    public BigDecimal deliverablePerContract(BigDecimal price) {
+        return price.multiply(BigDecimal.valueOf(deliverableSharesPerContract))
+                .add(deliverableCashPerContract == null ? BigDecimal.ZERO : deliverableCashPerContract);
+    }
+
     /**
      * Rule 7: exact value of one contract's deliverable at price {@code price} (cash null counts as 0):
      * call max(0, S·P + C − K·M), put max(0, K·M − S·P − C).
      */
     public BigDecimal valuePerContract(BigDecimal price) {
-        BigDecimal deliverable = price.multiply(BigDecimal.valueOf(deliverableSharesPerContract))
-                .add(deliverableCashPerContract == null ? BigDecimal.ZERO : deliverableCashPerContract);
+        BigDecimal deliverable = deliverablePerContract(price);
         BigDecimal strikeValue = original.strike().multiply(BigDecimal.valueOf(multiplier));
         BigDecimal v = original.optionType() == OptionType.CALL ? deliverable.subtract(strikeValue)
                 : strikeValue.subtract(deliverable);

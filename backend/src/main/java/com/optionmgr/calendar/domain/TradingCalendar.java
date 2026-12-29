@@ -2,6 +2,9 @@ package com.optionmgr.calendar.domain;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -17,6 +20,9 @@ import java.util.TreeSet;
  * closes are trading days, Q122); all other years use the NYSE rules. Pure Java, immutable snapshot.
  */
 public final class TradingCalendar {
+
+    /** FEAT-065: the regular close, New York. */
+    public static final LocalTime REGULAR_CLOSE = LocalTime.of(16, 0);
 
     private final Map<LocalDate, ExchangeHoliday> finnhub = new HashMap<>();
     private final SortedSet<Integer> coveredYears = new TreeSet<>();
@@ -58,6 +64,39 @@ public final class TradingCalendar {
 
     public boolean isTradingDay(LocalDate date) {
         return nonTradingDay(date).isEmpty();
+    }
+
+    /**
+     * FEAT-065: the early close time (New York) of a trading day, from the stored tradingHour ("09:30-13:00" -> 13:00).
+     * Empty for a normal or non-trading day, a year from the rules, an unreadable tradingHour or an end not before
+     * 16:00. Used by the alerts only: records keep the 16:00 / 17:30 rules (Q122).
+     */
+    public Optional<LocalTime> earlyClose(LocalDate date) {
+        ExchangeHoliday h = finnhub.get(date);
+        if (h == null || h.closedAllDay() || !isTradingDay(date)) {
+            return Optional.empty();
+        }
+        String hours = h.tradingHour();
+        try {
+            LocalTime end = LocalTime.parse(hours.substring(hours.indexOf('-') + 1).strip());
+            return hours.indexOf('-') > 0 && end.isBefore(REGULAR_CLOSE) ? Optional.of(end) : Optional.empty();
+        } catch (DateTimeParseException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** FEAT-065: the close time (New York) of a trading day: its early close, else 16:00. */
+    public LocalTime closeTime(LocalDate tradingDay) {
+        return earlyClose(tradingDay).orElse(REGULAR_CLOSE);
+    }
+
+    /** FEAT-065: the latest close of a trading day that is not after {@code newYork}. */
+    public LocalDateTime lastClose(LocalDateTime newYork) {
+        LocalDate d = newYork.toLocalDate();
+        while (!isTradingDay(d) || newYork.isBefore(d.atTime(closeTime(d)))) {
+            d = d.minusDays(1);
+        }
+        return d.atTime(closeTime(d));
     }
 
     /** All non-trading days in [from, to], ascending; empty when from is after to. */

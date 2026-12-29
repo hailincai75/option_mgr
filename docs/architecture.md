@@ -26,6 +26,7 @@ com.optionmgr
 ├── valuation/         FEAT-017 未实现盈亏与市值（见下"未实现盈亏"）；FEAT-018/019 Greeks；FEAT-023 按标的盈亏
 ├── performance/       FEAT-064 账户总值历史（只读，见下"账户总值历史"）
 ├── roll/              FEAT-024 展期链：/api/option-rolls（见下"展期链"）
+├── alert/             FEAT-065 到期 / 指派提醒（只读，见下"到期 / 指派提醒"）
 ├── statistics/        FEAT-031 统计图表（只读，见下"统计图表"）
 ├── testsupport/       仅 `e2e` profile：POST /api/test-support/reset（见下"E2E 测试支持"）
 └── <feature>/         以后的功能，例如 position/
@@ -261,6 +262,14 @@ com.optionmgr
 - **加迁移时**：回退迁移的测试要一起改（`MigrationV24PremiumNotInStockCostTest` 的 `UNDO_V26`、`MigrationV18CloseLotsTest` 的新表排除、systemtest 的 `V26OptionRollLinkUndo`），失败夹具现为 `V27__simulated_failure.sql`
 - **测试**：`roll/domain/RollDomainTest`、`roll/web/RollControllerTest`（场景 R，验收 1–10）
 
+### 到期 / 指派提醒（FEAT-065，后端）
+- **只读、实时计算、不存提醒**（无迁移）。`GET /api/expiration-alerts`（`AccountScope`，支持 `ALL`），首页卡片和角标共用，后端不加缓存
+- **`alert/domain`**（纯 Java）：`AlertAssessment`（一个持仓的分组、原因、标签、未判断种类，规则只在这一处）、`Moneyness`（差额、5%，用未取整的值；调整后合约用 `AdjustedContract.deliverablePerContract`）、`AlertQuote`（报价是否过期、时间文案）、`Settlement`（指派 / 行权的现金和股数）、`ExpirationPhase`、`Unjudged`（计数和整行文案）
+- **接入**：`ExpirationAlertService` 用 `OptionPositionService.currentPositions` 和一个 `QuoteBook`，所以 DTE、覆盖、标的价与持仓行一致
+- **日历**：`TradingCalendar.earlyClose / closeTime / lastClose` 读提前收盘时间，只供本功能使用；记账、行情时刻、补记窗口仍按 16:00（Q122）
+- **两种"过期"不同**：这里只看标的报价时间；持仓行的 `fetchFailed` / `staleLabel` 看最近一次拉取是否成功
+- **测试**：`alert/domain/AlertAssessmentTest`（规则与边界）、`alert/web/ExpirationAlertControllerTest`（场景 D，验收 1–10）、`TradingCalendarTest.earlyCloseAndLastClose`
+
 ### 统计图表（FEAT-031）
 - **只读、实时计算、不存库**（无迁移、无新错误码）。新包 `statistics/`：`domain/StatisticsRange`（四种范围 → 美东起止日期、月份轴，Q273 / Q274）、`domain/RealizedStatistics`（图 A 月度与累计、图 C 排序、图 D 胜负 / 直方图 1-2-5 组宽、图 E 结束方式，HALF_UP）、`domain/PremiumStatistics`（图 B，Q280）、`domain/ExpirationWeeks`（图 F，周一至周日 + 已过期组，Q282 / Q283），全部纯 Java
 - **复用口径**：`statistics/service/StatisticsService` 的已实现记录 = `ClosedTradeService.all(accountId, 同范围 filter)`（即 `GET /api/closed-trades` 的行），月度和按标的数字由 `PnlSummary.of(...)` 计算（与 `GET /api/pnl-summary` 同一段代码）；图 B 读 `OptionTradeSpecifications.matching`（BTO / STO / BTC / STC + 同日期范围，按成交时间）；图 F 用 `OptionPositionService.currentPositions(accountId)`（持仓页同一重放，`frozenCash` / `asOfDate`）。`ALL` 范围不带日期读取，起点 = 最早记录所在月 1 日
@@ -451,3 +460,14 @@ frontend/
   - 取消关联确认框：`roll-unlink-modal`、`roll-unlink-summary`、`roll-unlink-warning`、`roll-unlink-error`（`data-error-code`）、`roll-unlink-confirm`、`roll-unlink-cancel`
   - 可能的展期：`rolls-suggestions`（0 笔时不存在）、`rolls-suggestions-title`（`可能的展期（4）`）、`rolls-suggestions-error` / `rolls-suggestions-retry`、`rolls-action-error`（关联 / 不是展期失败，`data-error-code`）；每笔平仓一行 `rolls-suggestion-row`（`data-close-trade-id`）：`rolls-suggestion-close`、`rolls-suggestion-open`（候选文字，`data-open-trade-id`）、`rolls-suggestion-check`（该候选的 checkbox input，`data-open-trade-id`）、`rolls-suggestion-link`（`关联所选`，未勾选时禁用）、`rolls-suggestion-dismiss`（`不是展期`）。候选默认不勾选
   - 手动关联对话框：`roll-manual-modal`、`roll-manual-closes-{loading|error|retry|empty}`、`roll-manual-close-row`（`data-trade-id`，点整行选中）、`roll-manual-close-links`（该平仓已有的关联）、`roll-manual-opens`、`roll-manual-opens-{loading|error|retry|empty}`、`roll-manual-open`（开仓文字，`data-open-trade-id`）、`roll-manual-check`（checkbox input，`data-open-trade-id`；已关联的为勾选且禁用）、`roll-manual-open-note`（`已关联（自动）` / `已关联（手动）` / `以前取消过`）、`roll-manual-error`（`data-error-code`）、`roll-manual-submit`、`roll-manual-cancel`
+
+### 到期 / 指派提醒（FEAT-065）
+- 卡片 `components/alerts/ExpirationAlertsCard`（首页，临时休市提醒之下）和角标 `ExpirationAlertsBadge`（`App.tsx` 页头，Option Manager 标题右侧，单独一个到 `/` 的链接，`nav-home` 不变）共用 `useExpirationAlerts`：`GET /api/expiration-alerts`，key `['expiration-alerts']`（+ 账户），每 5 分钟轮询，标签页回到前台时重查。失败（含轮询失败）时不显示旧数据。
+- `useAccountQuery` 新增可选 `refetchInterval`、`refetchOnWindowFocus`；不传时沿用 QueryClient 默认，其它查询不变。
+- 分组、个数、标签、文案全部取后端，前端不判断、不计算。`refreshAfterChange`、`refreshQuotes`、账户新增 / 改名、作废 / 批量作废 / 调整到期日被拒绝后都失效该 key。
+- 单元测试：`mockFetch()` 默认用空提醒回答该接口（与账户列表相同），需要自己回答的测试传 `{ expirationAlerts: false }`。
+- **testid**
+  - 角标：`nav-alerts-badge`（链接，文字为个数；`data-state` = `count` / `error`，失败时文字为 `!`、`title` 为 `提醒加载失败`；0 个和加载中时不存在）
+  - 卡片：`expiration-alerts`、`expiration-alerts-title`、`expiration-alerts-loading`、`expiration-alerts-failed`（标题 `提醒加载失败`）、`expiration-alerts-error`（错误原文）、`expiration-alerts-retry`、`expiration-alerts-empty`、`expiration-alerts-unjudged`（`unjudged.label` 原文，`null` 时不存在）、`expiration-alerts-note`（底部说明，始终显示）
+  - 两组：`expiration-alerts-attention`、`expiration-alerts-upcoming`（两组都为空时不存在；只有一组为空时该组显示标题和 `无`）；标题 `expiration-alerts-attention-title`（`需关注（4）`）、`expiration-alerts-upcoming-title`（`7 天内到期（2）`）
+  - 行 `expiration-alert-row`（`data-contract`、`data-account-id`、`data-group`、`data-phase`、`data-far`；点整行跳转），行内：`expiration-alert-account`（仅全部账户）、`expiration-alert-contract`（链接）、`expiration-alert-direction`（`空头` / `多头`）、`expiration-alert-contracts`（`2 张`）、`expiration-alert-adjustment`（调整后合约说明）、`expiration-alert-status`（`statusLabel`）、`expiration-alert-moneyness`（`moneynessLabel`，`data-moneyness`）、`expiration-alert-quote`（`quote.label`）、`expiration-alert-settlement`（`settlement.label`）、`expiration-alert-settlement-note`、`expiration-alert-tag`（每个标签一个，`data-code` = 契约 `tags[].code`；覆盖标签为 `COVERED` / `UNCOVERED`，文字 `已覆盖 100 股` / `未覆盖`）。后端为 `null` 的项没有对应 testid，格内为 `—`

@@ -45,7 +45,7 @@
 
 检查顺序与位置同 FEAT-033（在请求体校验之前）：缺失 / 空白 → `ACCOUNT_REQUIRED`；是 `ALL` → 若接口支持全部账户则继续，否则见下表；不是整数 → `BAD_REQUEST`；账户不存在 → `ACCOUNT_NOT_FOUND`。
 
-**接受 `ALL` 的接口（共 7 个，全部是 GET）**：
+**接受 `ALL` 的接口（最初 7 个，到 FEAT-065 共 16 个，全部是 GET）**：
 
 | 接口 | 需求视图 |
 |------|---------|
@@ -62,6 +62,9 @@
 | `GET /api/cash/ledger`（FEAT-046 起） | 资金页流水区 |
 | `GET /api/positions/underlying-summary`（FEAT-047 起） | 策略页卡片摘要 |
 | `GET /api/positions/greeks-summary`（FEAT-047 起） | 持仓页按标的 Greeks 汇总 |
+| `GET /api/account-value-history`（FEAT-064 起） | 账户总值历史 |
+| `GET /api/option-rolls/chains`（FEAT-024 起） | 展期链 |
+| `GET /api/expiration-alerts`（FEAT-065 起） | 首页提醒卡片、左上角角标 |
 
 **其它要求账户的接口收到 `ALL`**：
 

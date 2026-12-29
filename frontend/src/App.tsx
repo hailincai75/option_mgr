@@ -5,6 +5,7 @@ import { useAccount } from './account/AccountContext'
 import { ALL_ACCOUNTS_READ_ONLY_HINT } from './account/allAccountsLabels'
 import { AccountProvider, type AccountsStatus } from './account/AccountProvider'
 import { ApiError } from './api/client'
+import { ExpirationAlertsBadge } from './components/alerts/ExpirationAlertsBadge'
 import { AccountSwitcher } from './components/account/AccountSwitcher'
 import { SingleAccountOnly } from './components/account/AllAccountsPlaceholder'
 import { AccountsPage } from './pages/AccountsPage'
@@ -147,11 +148,14 @@ function AppLayout({ status }: { status: AccountsStatus }) {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 16, paddingInline: 24 }}>
-        <Link to="/" data-testid="nav-home">
-          <Typography.Title level={4} style={{ color: '#fff', margin: 0, whiteSpace: 'nowrap' }}>
-            Option Manager
-          </Typography.Title>
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Link to="/" data-testid="nav-home">
+            <Typography.Title level={4} style={{ color: '#fff', margin: 0, whiteSpace: 'nowrap' }}>
+              Option Manager
+            </Typography.Title>
+          </Link>
+          <ExpirationAlertsBadge />
+        </div>
         <ConfigProvider theme={NAV_THEME}>
           <Menu
             theme="dark"

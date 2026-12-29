@@ -130,4 +130,21 @@ class TradingCalendarTest {
         assertThat(TradingDayMessages.expirationNotTradingDay(cal.nonTradingDay(d("2026-11-21")).orElseThrow()))
                 .isEqualTo("到期日 2026-11-21 不是美股交易日（星期六）");
     }
+
+    /** FEAT-065: the close time used by the alerts. */
+    @Test
+    void earlyCloseAndLastClose() {
+        assertThat(cal.earlyClose(d("2026-11-27"))).contains(java.time.LocalTime.of(13, 0));
+        assertThat(cal.earlyClose(d("2026-11-26"))).as("closed all day").isEmpty();
+        assertThat(cal.earlyClose(d("2028-11-24"))).as("a year from the rules").isEmpty();
+        assertThat(cal.lastClose(java.time.LocalDateTime.parse("2026-11-27T12:59:59"))).hasToString("2026-11-25T16:00");
+        assertThat(cal.lastClose(java.time.LocalDateTime.parse("2026-11-27T13:00:00"))).hasToString("2026-11-27T13:00");
+        assertThat(cal.lastClose(java.time.LocalDateTime.parse("2026-11-30T09:00:00"))).hasToString("2026-11-27T13:00");
+        for (String hours : List.of("early", "09:30-", "13:00", "09:30-16:00", "09:30-1 pm")) {
+            TradingCalendar odd = new TradingCalendar(
+                    List.of(new ExchangeHoliday(d("2026-11-27"), "Thanksgiving Day", hours)), RULES);
+            assertThat(odd.earlyClose(d("2026-11-27"))).as(hours).isEmpty();
+            assertThat(odd.closeTime(d("2026-11-27"))).as(hours).hasToString("16:00");
+        }
+    }
 }

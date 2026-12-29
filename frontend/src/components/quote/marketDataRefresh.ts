@@ -4,6 +4,7 @@ import { pnlSummaryQueryKeys } from '../../api/dashboard'
 import { marketDataQueryKeys } from '../../api/marketData'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
 import { optionRollQueryKeys } from '../../api/optionRolls'
+import { expirationAlertQueryKeys } from '../../api/expirationAlerts'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
@@ -30,5 +31,7 @@ export async function refreshQuotes(queryClient: QueryClient): Promise<void> {
     queryClient.invalidateQueries({ queryKey: accountValueHistoryQueryKeys.all }),
     // FEAT-024: a chain's 当前盈亏 uses the unrealized P&L of its open lots.
     queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
+    // FEAT-065: in / out of the money and quote age.
+    queryClient.invalidateQueries({ queryKey: expirationAlertQueryKeys.all }),
   ])
 }

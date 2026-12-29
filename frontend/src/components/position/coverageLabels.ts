@@ -1,6 +1,20 @@
 import type { OptionPosition } from '../../api/types'
 import { formatLocalDateTime } from '../../utils/format'
 
+/** The fields the tags need: position rows, and FEAT-065 alert rows. */
+export type CoverageFields = Pick<
+  OptionPosition,
+  | 'symbol'
+  | 'direction'
+  | 'optionType'
+  | 'coveredShares'
+  | 'uncoveredContracts'
+  | 'uncoveredShares'
+  | 'availableShares'
+  | 'uncoveredShortfallAtLocal'
+  | 'uncoveredShortfallHeldShares'
+>
+
 /** One coverage tag on a short-call row (FEAT-039 rule 7 / Q62). */
 export interface CoverageTag {
   kind: 'checked' | 'legacy'
@@ -13,7 +27,7 @@ export interface CoverageTag {
  * 受检 → `已覆盖 {N} 股`; 旧批次 → `未覆盖` (`未覆盖 {k} 张` when the row also has 受检 lots).
  * Returns [] for other rows or when the backend sent no coverage fields.
  */
-export function coverageTags(position: OptionPosition): CoverageTag[] {
+export function coverageTags(position: CoverageFields): CoverageTag[] {
   if (position.direction !== 'SHORT' || position.optionType !== 'CALL') return []
   const covered = position.coveredShares ?? 0
   const legacyContracts = position.uncoveredContracts ?? 0
@@ -35,7 +49,7 @@ export function coverageTags(position: OptionPosition): CoverageTag[] {
   return tags
 }
 
-function legacyHint(position: OptionPosition): string {
+function legacyHint(position: CoverageFields): string {
   const required = String(position.uncoveredShares ?? 0)
   const available = String(position.availableShares ?? 0)
   const head = `上线前录入，未纳入覆盖检查：需要 ${required} 股，当前可用 ${available} 股`

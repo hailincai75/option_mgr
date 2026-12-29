@@ -2561,3 +2561,107 @@ export interface RollLinksResponse {
   closeTradeId: number
   links: RollLink[]
 }
+
+// --- FEAT-065 到期 / 指派提醒 (docs/api/FEAT-065.md) ---
+
+export type ExpirationAlertGroup = 'ATTENTION' | 'UPCOMING'
+export type ExpirationAlertPhase =
+  | 'UPCOMING'
+  | 'TODAY'
+  | 'TODAY_PENDING'
+  | 'TODAY_EXPIRABLE'
+  | 'EXPIRED'
+
+/** `code` for styling / tests, `label` shown as is. */
+export interface ExpirationAlertLabel {
+  code: string
+  label: string
+}
+
+export interface ExpirationAlertQuote {
+  symbol: string
+  price: PriceString
+  source: string
+  quoteTime: InstantString
+  quoteTimeLocal: LocalDateTimeString
+  stale: boolean
+  label: string
+}
+
+export interface ExpirationAlertSettlement {
+  type: 'ASSIGNMENT' | 'EXERCISE'
+  stockSide: 'BUY' | 'DELIVER'
+  cashToPay: MoneyString | null
+  shares: number
+  label: string
+  note: string | null
+}
+
+/** One open contract of one account. */
+export interface ExpirationAlertRow {
+  accountId: number
+  accountName: string
+  symbol: string
+  expirationDate: LocalDateString
+  strike: PriceString
+  optionType: OptionType
+  contractLabel: string
+  direction: PositionDirection
+  contracts: number
+  multiplier: number
+  group: ExpirationAlertGroup
+  far: boolean
+  reasons: ExpirationAlertLabel[]
+  dte: number
+  daysPastExpiration: number
+  remainingTradingDays: number | null
+  phase: ExpirationAlertPhase
+  statusLabel: string
+  /** Positions page filter to open; null = no filter. */
+  expiryFilter: 'expired' | 'today' | '7' | null
+  moneyness: 'ITM' | 'ATM' | 'OTM' | null
+  moneynessLabel: string | null
+  difference: MoneyString | null
+  differencePercent: MoneyString | null
+  differenceBasis: 'PER_SHARE' | 'PER_CONTRACT' | null
+  nearStrike: boolean
+  quote: ExpirationAlertQuote | null
+  settlement: ExpirationAlertSettlement | null
+  coveredShares: number | null
+  uncoveredContracts: number | null
+  uncoveredShares: number | null
+  availableShares: number | null
+  uncoveredShortfallAt: InstantString | null
+  uncoveredShortfallAtLocal: LocalDateTimeString | null
+  uncoveredShortfallHeldShares: number | null
+  adjusted: boolean
+  adjustmentLabel: string | null
+  deliverableSymbol: string
+  deliverableSharesPerContract: number
+  deliverableCashPerContract: MoneyString | null
+  deliverableCashPending: boolean
+  expiresOnAdhocClosure: boolean
+  adhocClosureEventName: string | null
+  earlyCloseTime: string | null
+  tags: ExpirationAlertLabel[]
+}
+
+/** Contract: `GET /api/expiration-alerts` → 200. */
+export interface ExpirationAlertsResponse {
+  asOf: InstantString
+  asOfLocal: LocalDateTimeString
+  asOfDate: LocalDateString
+  /** Also the header badge. */
+  attentionCount: number
+  upcomingCount: number
+  totalCount: number
+  attention: ExpirationAlertRow[]
+  upcoming: ExpirationAlertRow[]
+  unjudged: {
+    total: number
+    noQuoteCount: number
+    quoteStaleCount: number
+    cashPendingCount: number
+    label: string | null
+  }
+}

@@ -7,6 +7,7 @@ import { closedTradeQueryKeys } from '../../api/closedTrades'
 import { dashboardQueryKeys, pnlSummaryQueryKeys } from '../../api/dashboard'
 import { ApiError } from '../../api/client'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
+import { expirationAlertQueryKeys } from '../../api/expirationAlerts'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
@@ -99,6 +100,8 @@ export async function refreshAfterChange(queryClient: QueryClient): Promise<void
     queryClient.invalidateQueries({ queryKey: accountValueHistoryQueryKeys.all }),
     // FEAT-024: roll chains and suggestions are derived from the current option records.
     queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
+    // FEAT-065: expiration / assignment alerts follow the positions.
+    queryClient.invalidateQueries({ queryKey: expirationAlertQueryKeys.all }),
   ])
 }
 

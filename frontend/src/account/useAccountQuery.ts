@@ -9,6 +9,10 @@ interface AccountQueryOptions<T> {
   enabled?: boolean
   /** Keep the previous page's data while the next one loads (paginated lists). */
   keepPrevious?: boolean
+  /** Poll while the tab is visible (default: no polling). */
+  refetchInterval?: number
+  /** Overrides the client's default (off). */
+  refetchOnWindowFocus?: boolean
 }
 
 /**
@@ -26,6 +30,11 @@ export function useAccountQuery<T>(options: AccountQueryOptions<T>): UseQueryRes
     queryFn: ({ signal }) => options.queryFn({ signal }),
     enabled: accountId !== null && (options.enabled ?? true),
     placeholderData: options.keepPrevious ? keepPreviousData : undefined,
+    // Only when given: an explicit undefined would override the client's defaults.
+    ...(options.refetchInterval !== undefined && { refetchInterval: options.refetchInterval }),
+    ...(options.refetchOnWindowFocus !== undefined && {
+      refetchOnWindowFocus: options.refetchOnWindowFocus,
+    }),
   })
   if (accountId !== null || accountsError === null) return query
 

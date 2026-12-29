@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { adhocClosureAlertQueryKeys } from '../../api/adhocClosureAlerts'
 import { optionPositionQueryKeys } from '../../api/optionPositions'
 import { optionRollQueryKeys } from '../../api/optionRolls'
+import { expirationAlertQueryKeys } from '../../api/expirationAlerts'
 import { greeksSummaryQueryKeys } from '../../api/greeksSummary'
 import { underlyingSummaryQueryKeys } from '../../api/underlyingSummary'
 import { unrealizedSummaryQueryKeys } from '../../api/unrealizedSummary'
@@ -92,6 +93,8 @@ export function AdjustExpirationModal({ position, onDone }: AdjustExpirationModa
         queryClient.invalidateQueries({ queryKey: adhocClosureAlertQueryKeys.all }),
         // FEAT-024: roll chains follow the positions.
         queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
+        // FEAT-065: expiration / assignment alerts follow the positions.
+        queryClient.invalidateQueries({ queryKey: expirationAlertQueryKeys.all }),
       ])
     },
   })

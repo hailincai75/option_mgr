@@ -5,6 +5,7 @@ import { useState, type HTMLAttributes } from 'react'
 import { useAccount } from '../account/AccountContext'
 import { accountQueryKeys, createAccount, updateAccount } from '../api/accounts'
 import { auditLogQueryKeys } from '../api/auditLog'
+import { expirationAlertQueryKeys } from '../api/expirationAlerts'
 import { optionRollQueryKeys } from '../api/optionRolls'
 import type { Account } from '../api/types'
 import { applySubmitError, toRule, type SubmitError } from '../components/trade/tradeFormSupport'
@@ -64,6 +65,8 @@ function AccountFormModal({ editing, onDone }: AccountFormModalProps) {
         queryClient.invalidateQueries({ queryKey: auditLogQueryKeys.all }),
         // FEAT-024: chains carry the account's current name.
         queryClient.invalidateQueries({ queryKey: optionRollQueryKeys.all }),
+        // FEAT-065: alert rows carry the account name.
+        queryClient.invalidateQueries({ queryKey: expirationAlertQueryKeys.all }),
       ])
       onDone()
     },
