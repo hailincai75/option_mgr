@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** FEAT-007 cash account API; FEAT-005 edit / delete of deposits and withdrawals. */
+/** FEAT-007 cash account API; FEAT-005 edit / delete of deposits and withdrawals; FEAT-067 fees. */
 @RestController
 @RequestMapping("/api/cash")
 public class CashController {
@@ -72,7 +72,7 @@ public class CashController {
                 r.ledgerEntry().getId(), t.getCreatedAt());
     }
 
-    /** FEAT-005: edit a deposit / withdrawal (same body as POST). */
+    /** FEAT-005: edit a deposit / withdrawal / fee (same body as POST). */
     @PutMapping("/transfers/{id}")
     public TransferResponse updateTransfer(AccountRef account, @PathVariable long id, @Valid @RequestBody CreateTransferRequest req) {
         CashTransferService.Result r = edits.update(account.id(), id, new CashTransferService.Command(
@@ -82,7 +82,7 @@ public class CashController {
                 r.ledgerEntry().getId(), t.getCreatedAt());
     }
 
-    /** FEAT-005: delete a deposit / withdrawal. */
+    /** FEAT-005: delete a deposit / withdrawal / fee. */
     @DeleteMapping("/transfers/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteTransfer(AccountRef account, @PathVariable long id) {
@@ -103,7 +103,7 @@ public class CashController {
         }
         AccountRows.Page<AccountRows.Row<LedgerLine>> p = AccountRows.page(AccountRows.sorted(rows, LEDGER_ORDER),
                 page, size);
-        // hasAuditLog of the page's deposit / withdrawal lines, per account
+        // hasAuditLog of the page's deposit / withdrawal / fee lines, per account
         Map<Long, List<LedgerLine>> byAccount = new LinkedHashMap<>();
         p.items().forEach(r -> byAccount.computeIfAbsent(r.accountId(), a -> new ArrayList<>()).add(r.value()));
         Map<Long, LedgerLine> flagged = new HashMap<>();

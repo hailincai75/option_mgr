@@ -54,6 +54,7 @@ class Feat066RangePnlBreakdownSystemTest extends Feat066RangePnlBreakdownSystemT
                       "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "-150.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "-100.00", "pnl": "-150.00" },
                       "option": { "realizedPnl": "68.70", "unrealizedPnlChange": "-39.35", "unrealizedPnlFrom": "-1.30", "unrealizedPnlTo": "-40.65", "pnl": "29.35" },
                       "total": { "realizedPnl": "68.70", "unrealizedPnlChange": "-189.35", "unrealizedPnlFrom": "48.70", "unrealizedPnlTo": "-140.65", "pnl": "-120.65" },
+                      "accountFees": null,
                       "pendingFraction": null,
                       "unclassified": null
                     }

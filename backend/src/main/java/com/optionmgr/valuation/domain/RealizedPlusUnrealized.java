@@ -21,4 +21,13 @@ public record RealizedPlusUnrealized(BigDecimal option, BigDecimal stock, BigDec
                 realized.stock().realizedPnl().add(unrealized.stock().unrealizedPnl()),
                 realized.all().realizedPnl().add(unrealized.total().unrealizedPnl()));
     }
+
+    /**
+     * FEAT-067: the total after the account fees, which are in none of the three sums.
+     *
+     * @param accountFees negative, or null without fees (then the result is null too)
+     */
+    public BigDecimal totalAfterFees(BigDecimal accountFees) {
+        return accountFees == null ? null : total.add(accountFees);
+    }
 }

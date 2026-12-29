@@ -26,7 +26,7 @@ import { decimalSign, EMPTY_VALUE, formatMoney } from '../utils/format'
 
 /** Page note (FEAT-040 requirement wording). */
 const PNL_NOTE =
-  '已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。'
+  '已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（单独列出）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。'
 
 function SignedMoney({
   value,
@@ -238,6 +238,8 @@ export function PnlSummaryPage() {
       </div>
     )
   } else {
+    // FEAT-067: absent from an older backend.
+    const accountFees = data.accountFees ?? null
     const totalsRow = (testIdPrefix: string) => (
       <Table.Summary.Row data-testid={`${testIdPrefix}-total-row`}>
         <Table.Summary.Cell index={0}>
@@ -271,12 +273,19 @@ export function PnlSummaryPage() {
           >
             {breakdownText('期权', data.option)} · {breakdownText('股票', data.stock)}
           </Typography.Text>
+          {accountFees !== null && (
+            <div data-testid="pnl-account-fees-line">
+              账户费用 <SignedMoney value={accountFees} testId="pnl-account-fees" />
+              （不计入笔数，也不在下面的表格里）
+            </div>
+          )}
         </div>
         {/* FEAT-063: below the totals, above the tables; independent of the date range. */}
         {data.unrealized !== undefined && (
           <PnlUnrealizedBlock
             unrealized={data.unrealized}
             combined={data.realizedPlusUnrealized ?? null}
+            combinedAfterFees={data.realizedPlusUnrealizedAfterFees ?? null}
           />
         )}
         {data.closedCount === 0 ? (

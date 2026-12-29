@@ -11,6 +11,7 @@ import type {
   AuditStockSelectedLot,
 } from '../../api/types'
 import { EMPTY_VALUE, formatDateTimeSecondsNY, formatMoney } from '../../utils/format'
+import { transferTypeLabel } from '../cash/transferTypes'
 import { splitDeliverableText } from '../stock/splitOptions'
 import { stockTypeLabel } from '../stock/stockLabels'
 import { auditStockLotsText } from '../stock/stockLots'
@@ -268,7 +269,7 @@ function formatValue(
     case 'stockType':
       return stockTypeLabel(text)
     case 'transferType':
-      return text === 'DEPOSIT' ? '入金' : text === 'WITHDRAWAL' ? '出金' : text
+      return transferTypeLabel(text)
     case 'text':
     case 'lots':
     case 'stockLots':
@@ -278,7 +279,7 @@ function formatValue(
 }
 
 /**
- * "期权交易 #2" / "入金 #1" / "出金 #3" (transfer kind from the snapshot before the change) /
+ * "期权交易 #2" / "入金 #1" / "出金 #3" / "费用 #4" (transfer kind from the snapshot before the change) /
  * "账户 #1" (FEAT-033) / "股票交易 #12" (FEAT-011).
  */
 function objectLabel(record: AuditRecord): string {
@@ -287,7 +288,8 @@ function objectLabel(record: AuditRecord): string {
   if (record.objectType === 'STOCK_TRADE') return `股票交易 #${String(record.objectId)}`
   if (record.objectType === 'ADJUSTED_CONTRACT') return `调整后合约 #${String(record.objectId)}`
   if (record.objectType === 'CASH_TRANSFER') {
-    const kind = (record.before ?? record.after)?.type === 'WITHDRAWAL' ? '出金' : '入金'
+    const type = (record.before ?? record.after)?.type
+    const kind = typeof type === 'string' ? transferTypeLabel(type) : '入金/出金'
     return `${kind} #${String(record.objectId)}`
   }
   return `${record.objectType} #${String(record.objectId)}`

@@ -194,10 +194,15 @@ class MigrationV24PremiumNotInStockCostTest {
     private static final List<String> UNDO_V26 = List.of("DROP TABLE option_roll_link",
             "DELETE FROM \"flyway_schema_history\" WHERE version = '26'");
 
+    /** Undoes V27 (FEAT-067): only the history row, its wider check does not matter here and it can run again. */
+    private static final List<String> UNDO_V27 =
+            List.of("DELETE FROM \"flyway_schema_history\" WHERE version = '27'");
+
     /** Puts the database back to "last migration V23, old amounts". */
     private static void backToPreV24(JdbcTemplate db, Map<String, Long> ids) {
         AMOUNTS.forEach((kind, a) -> db.update("UPDATE stock_trade SET amount = ? WHERE id = ?", new BigDecimal(a[1]),
                 ids.get(kind)));
+        UNDO_V27.forEach(db::execute);
         UNDO_V26.forEach(db::execute);
         UNDO_V25.forEach(db::execute);
         assertThat(db.update("DELETE FROM \"flyway_schema_history\" WHERE version = '24'")).isEqualTo(1);
@@ -224,7 +229,7 @@ class MigrationV24PremiumNotInStockCostTest {
         List<Map<String, Object>> lotsBefore = db.queryForList("SELECT * FROM stock_sell_lot ORDER BY sell_trade_id, "
                 + "lot_trade_id");
 
-        assertThat(flyway(url).migrate().migrationsExecuted).as("V24 to V26").isEqualTo(3);
+        assertThat(flyway(url).migrate().migrationsExecuted).as("V24 to V27").isEqualTo(4);
 
         AMOUNTS.forEach((kind, a) -> assertThat(amount(db, ids.get(kind))).as(kind).isEqualByComparingTo(a[0]));
         assertThat(amount(db, ids.get("BUY"))).isEqualByComparingTo("8000.00");

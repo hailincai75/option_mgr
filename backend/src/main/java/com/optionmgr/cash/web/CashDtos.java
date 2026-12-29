@@ -58,7 +58,7 @@ public final class CashDtos {
                                       BigDecimal amount, BigDecimal balanceAfter, BigDecimal frozenChange,
                                       String description,
                                       String remark,
-                                      /* DEPOSIT / WITHDRAWAL: stored flag of the cash transfer (set when it is edited);
+                                      /* DEPOSIT / WITHDRAWAL / FEE: stored flag of the cash transfer (set when it is edited);
                                          other source types: always false */
                                       boolean hasAuditLog) {
     }

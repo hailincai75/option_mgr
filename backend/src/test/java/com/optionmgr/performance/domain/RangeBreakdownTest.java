@@ -2,6 +2,7 @@ package com.optionmgr.performance.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.optionmgr.cash.domain.AccountFee;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.performance.domain.AccountHistory.CashEntry;
 import com.optionmgr.performance.domain.AccountHistory.FractionCash;
@@ -66,6 +67,7 @@ class RangeBreakdownTest {
     static final class Records {
         final long account;
         final List<CashEntry> cash = new ArrayList<>();
+        final List<AccountFee> fees = new ArrayList<>();
         final Map<ContractKey, List<LotTrade>> options = new HashMap<>();
         final Map<String, List<StockRecord>> stocks = new HashMap<>();
         final List<FractionCash> fractionCash = new ArrayList<>();
@@ -84,6 +86,12 @@ class RangeBreakdownTest {
         Records cash(String at, String amount) {
             cash.add(new CashEntry(ny(at), bd(amount), false));
             return this;
+        }
+
+        /** FEAT-067; the ledger entry of a FEE is not a transfer. */
+        Records fee(String at, String amount) {
+            fees.add(new AccountFee(ny(at), bd(amount)));
+            return cash(at, "-" + amount);
         }
 
         /** Also writes the cash entry: the option's net, or the stock leg's cash of an ASG / EXR. */
@@ -117,7 +125,7 @@ class RangeBreakdownTest {
         }
 
         AccountHistory build() {
-            return new AccountHistory(account, "测试" + account, cash, options, stocks, fractionCash, adjusted, Map.of());
+            return new AccountHistory(account, "测试" + account, cash, fees, options, stocks, fractionCash, adjusted, Map.of());
         }
     }
 
@@ -182,7 +190,7 @@ class RangeBreakdownTest {
             if (d.valued()) {
                 PnlParts p = d.parts();
                 assertThat(p.stockRealized().add(p.optionRealized()).add(p.stockUnrealized())
-                        .add(p.optionUnrealized()).subtract(p.pendingFractionCost())).as(d.date().toString())
+                        .add(p.optionUnrealized()).subtract(p.pendingFractionCost()).subtract(p.accountFees())).as(d.date().toString())
                         .isEqualTo(d.cumulativePnl());
             }
         }
@@ -306,6 +314,94 @@ class RangeBreakdownTest {
         assertThat(one.breakdown()).isNull();
         assertThat(one.rangePnl()).isNull();
         assertThat(new ValueCurve(List.of()).breakdown()).isNull();
+    }
+
+    // ---------------------------------------------------------------- FEAT-067 account fees
+
+    /** Scenario F without its fee: 12-16 has no short put. */
+    static Records f() {
+        return new Records(1).transfer("12-14 08:00", "10000.00")
+                .stock("12-14 10:00", StockTradeType.BUY, "ZEXA", 100, "5000.00")
+                .option("12-14 10:01", TradeAction.STO, C55, "149.35")
+                .transfer("12-15 09:00", "-1000.00")
+                .option("12-16 11:00", TradeAction.BTC, C55, "-80.65");
+    }
+
+    static String fees(RangeBreakdown b) {
+        return b.rangePnl() + " " + b.accountFees() + " " + b.netInvestedChange();
+    }
+
+    @Test
+    void feat067_feeIsALossAndNotInvested() {
+        price(C55, "12-15", "1.60");
+        RangeBreakdown b = breakdown("12-14", "12-16", f().fee("12-15 11:00", "25.00"));
+        assertRows(b, "94.35", "0.00 / 50.00 (50.00 -> 100.00) / 50.00", "68.70 / 0.65 (-0.65 -> 0.00) / 69.35",
+                "68.70 / 50.65 (49.35 -> 100.00) / 94.35");
+        assertThat(fees(b)).isEqualTo("94.35 -25.00 -1000.00");
+        assertThat(b.from().cumulativePnl()).hasToString("49.35");
+        assertThat(b.to().cumulativePnl()).hasToString("143.70");
+        assertThat(fees(breakdown("12-14", "12-16", f()))).as("no fee").isEqualTo("119.35 0.00 -1000.00");
+    }
+
+    /** By New York date: the first day's fees are in the start, however late; the last day's count. */
+    @Test
+    void feat067_firstAndLastDay_weekend() {
+        price(C55, "12-15", "1.60");
+        price("ZEXA", "12-21", "52.00");
+        Records r = f().fee("12-14 00:00", "1.00").fee("12-15 23:59", "2.00").fee("12-16 23:59", "4.00")
+                .fee("12-19 12:00", "8.00").fee("12-20 23:59", "16.00");
+        assertThat(breakdown("12-14", "12-15", r).accountFees()).hasToString("-2.00");
+        assertThat(breakdown("12-15", "12-16", r).accountFees()).hasToString("-4.00");
+        assertThat(breakdown("12-16", "12-18", r).accountFees()).as("weekend not yet").hasToString("0.00");
+        assertThat(breakdown("12-18", "12-21", r).accountFees()).as("on Monday").hasToString("-24.00");
+        assertThat(breakdown("12-14", "12-21", r).accountFees()).hasToString("-30.00");
+    }
+
+    @Test
+    void feat067_feeOnAGapDay_andOnTheFirstRecordDay() {
+        price(C55, "12-15", "1.60");
+        // 12-17 has no close prices: the fee is in the next valued point
+        Records r = f().fee("12-17 10:00", "3.00");
+        assertThat(curve("12-17", "12-17", r).points().get(0).valued()).isFalse();
+        assertThat(breakdown("12-16", "12-18", r).accountFees()).hasToString("-3.00");
+        // two accounts: the fees are added
+        Records other = new Records(2).transfer("12-14 09:00", "2000.00").fee("12-16 10:00", "10.00");
+        assertThat(fees(breakdown("12-14", "12-16", f().fee("12-15 11:00", "25.00"), other)))
+                .isEqualTo("84.35 -35.00 -1000.00");
+    }
+
+    @Test
+    void feat067_withAPendingFraction() {
+        RangeBreakdown b = breakdown("12-15", "12-16", c().fee("12-16 11:00", "15.00"));
+        assertThat(fees(b)).isEqualTo("-51.00 -15.00 0.00");
+        assertThat(b.pendingFraction()).hasToString("-40.00");
+    }
+
+    /** The fees are not read from the ledger, so a ledger that disagrees with them is found. */
+    @Test
+    void feat067_feeAndLedgerDisagree_isUnclassified() {
+        price(C55, "12-15", "1.60");
+        AccountFee fee = new AccountFee(ny("12-15 11:00"), bd("25.00"));
+        // the entry is still a withdrawal: net invested is 25.00 too low
+        Records type = f().transfer("12-15 11:00", "-25.00");
+        type.fees.add(fee);
+        assertThat(unclassified(type, "12-14", "12-16")).isEqualTo("25.00");
+        // the other way round: a FEE entry whose record is a withdrawal
+        assertThat(unclassified(f().cash("12-15 11:00", "-25.00"), "12-14", "12-16")).isEqualTo("-25.00");
+        Records amount = f().cash("12-15 11:00", "-20.00");
+        amount.fees.add(fee);
+        assertThat(unclassified(amount, "12-14", "12-16")).isEqualTo("5.00");
+        Records date = f().cash("12-16 11:00", "-25.00");
+        date.fees.add(fee);
+        assertThat(unclassified(date, "12-14", "12-15")).isEqualTo("25.00");
+        assertThat(unclassified(date, "12-14", "12-16")).isEqualTo("0.00");
+    }
+
+    String unclassified(Records r, String from, String to) {
+        AccountHistory h = r.build();
+        RangeBreakdown b = RangeBreakdown.of(h.at(day(from), prices), h.at(day(to), prices));
+        assertThat(b.total().pnl()).as("the total row still adds up").isEqualTo(b.rangePnl());
+        return b.unclassified().toString();
     }
 
     /** Every kind of realized record, lot cost rounding, a weekend record and a fraction settled on the split date. */

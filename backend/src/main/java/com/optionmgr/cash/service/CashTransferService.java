@@ -20,7 +20,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FEAT-007: add a deposit or withdrawal. */
+/** FEAT-007: add a deposit or withdrawal; FEAT-067: or an account fee. */
 @Service
 public class CashTransferService {
 
@@ -38,7 +38,7 @@ public class CashTransferService {
     }
 
     /**
-     * @param type            deposit or withdrawal
+     * @param type            deposit, withdrawal or fee
      * @param amount          positive, at most 2 decimals (already validated by the web layer)
      * @param occurredAtLocal New York wall-clock time
      * @param remark          optional; blank is stored as null
@@ -67,7 +67,7 @@ public class CashTransferService {
 
         ledger.lockAccount(accountId);
         // Deposits only add cash, so they can never make any point negative (spec: always allowed).
-        if (cmd.type() == TransferType.WITHDRAWAL) {
+        if (cmd.type() != TransferType.DEPOSIT) {
             InsertionCheck check = ledger.checkInsertion(accountId, occurredAt, signed, Money.ZERO);
             if (!check.allowed()) {
                 throw new ApiException(ErrorCode.CASH_INSUFFICIENT,

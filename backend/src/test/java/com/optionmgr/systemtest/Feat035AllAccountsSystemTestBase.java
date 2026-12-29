@@ -459,11 +459,35 @@ abstract class Feat035AllAccountsSystemTestBase extends Feat016QuoteSystemTestBa
 
     // ============================================================================================== FEAT-063
 
-    /** pnl-summary without the FEAT-063 snapshot fields (the realized part, unchanged since FEAT-008 / 040). */
+    /**
+     * pnl-summary without the FEAT-063 snapshot and the FEAT-067 fee fields (the realized part, unchanged since
+     * FEAT-008 / 040); the fee fields must be there (checked by {@link #assertPnlFeesConsistent}).
+     */
     static JsonNode realizedPart(JsonNode pnl) {
         ObjectNode c = pnl.deepCopy();
-        c.remove(List.of("unrealized", "realizedPlusUnrealized"));
+        assertPnlFeesConsistent(pnl);
+        c.remove(List.of("unrealized", "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees"));
         return c;
+    }
+
+    /**
+     * FEAT-067 contract: {@code accountFees} is null or a negative amount; {@code realizedPlusUnrealizedAfterFees} =
+     * {@code realizedPlusUnrealized.total} + {@code accountFees}, null with a date range or without fees.
+     */
+    static void assertPnlFeesConsistent(JsonNode pnl) {
+        assertThat(fieldNames(pnl)).contains("accountFees", "realizedPlusUnrealizedAfterFees");
+        JsonNode fees = pnl.get("accountFees");
+        JsonNode after = pnl.get("realizedPlusUnrealizedAfterFees");
+        if (!fees.isNull()) {
+            assertThat(fees.isTextual()).isTrue();
+            assertThat(fees.asText()).as("fees are negative, scale 2").matches("-\\d+\\.\\d{2}").isNotEqualTo("-0.00");
+        }
+        if (fees.isNull() || !pnl.get("startDate").isNull() || !pnl.get("endDate").isNull()) {
+            assertThat(after.isNull()).as("扣除费用后合计 null with a date or without fees: %s", pnl).isTrue();
+        } else {
+            assertThat(after.asText()).as("扣除费用后合计")
+                    .isEqualTo(plus(pnl.get("realizedPlusUnrealized").get("total"), fees));
+        }
     }
 
     /**
@@ -472,6 +496,7 @@ abstract class Feat035AllAccountsSystemTestBase extends Feat016QuoteSystemTestBa
      * given, {@code null} when startDate or endDate is given (Q339 A).
      */
     void assertPnlUnrealizedConsistent(String scope, JsonNode pnl) {
+        assertPnlFeesConsistent(pnl);
         JsonNode u = pnl.get("unrealized");
         assertThat(u).as("unrealized never null").isNotNull();
         assertThat(u.isObject()).isTrue();

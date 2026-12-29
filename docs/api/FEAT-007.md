@@ -1,5 +1,7 @@
 # FEAT-007 资金账户（入金/出金、现金汇总、现金流水）
 
+> **FEAT-067 修订**：`type` 和流水 `sourceType` 新取值 `FEE`（账户费用）：规则与现金检查同出金，流水金额为负，不计入净投入。见 [FEAT-067.md](FEAT-067.md)。
+
 > **FEAT-028 起新增**：`sourceType` 新取值 `STOCK_FRACTION_CASH`（零股现金入账，`sourceId` = `FRACTION_CASH` 股票记录 id，时间 = 到账日 16:00）。见 [FEAT-028.md](FEAT-028.md)。
 
 > **FEAT-035 修订**：`GET /api/cash/summary` 接受 `X-Account-Id: ALL`（顶层为全部账户之和），新增 `accounts[]`（每账户一行；单账户时只有该账户）；流水与入金 / 出金写接口不接受 `ALL`。见 [FEAT-035.md](FEAT-035.md)。

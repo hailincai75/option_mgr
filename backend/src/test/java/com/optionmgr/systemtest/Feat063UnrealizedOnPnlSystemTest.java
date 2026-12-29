@@ -161,7 +161,9 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
                       "option": { "closedCount": 0, "realizedPnl": "0.00" }, "stock": { "closedCount": 1, "realizedPnl": "150.00" } }
                   ],
                   "unrealized": %s,
-                  "realizedPlusUnrealized": { "option": "-90.00", "stock": "350.00", "total": "260.00" }
+                  "realizedPlusUnrealized": { "option": "-90.00", "stock": "350.00", "total": "260.00" },
+                  "accountFees": null,
+                  "realizedPlusUnrealizedAfterFees": null
                 }""".formatted(U_A)));
         assertPnlUnrealizedConsistent(A, pnl);
     }
@@ -317,7 +319,7 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
         assertThat(rpu(all)).isEqualTo("-40.00 | 350.00 | 310.00");
         assertThat(fieldNames(all)).as("Q340 A: no per-account rows").containsExactlyInAnyOrder("startDate", "endDate",
                 "closedCount", "realizedPnlTotal", "option", "stock", "bySymbol", "byMonth", "unrealized",
-                "realizedPlusUnrealized");
+                "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees");
         assertThat(fieldNames(all.get("unrealized"))).containsExactlyInAnyOrder("asOfDate", "option", "stock",
                 "total", "excludedLabel", "quotesLastSuccessAt", "quotesLastSuccessAtLocal");
         assertSameAsPositionsPage(ALL, all);
@@ -366,7 +368,9 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
                     "quotesLastSuccessAt": null,
                     "quotesLastSuccessAtLocal": null
                   },
-                  "realizedPlusUnrealized": { "option": "0.00", "stock": "0.00", "total": "0.00" }
+                  "realizedPlusUnrealized": { "option": "0.00", "stock": "0.00", "total": "0.00" },
+                  "accountFees": null,
+                  "realizedPlusUnrealizedAfterFees": null
                 }"""));
         assertPnlUnrealizedConsistent(A, pnl);
     }

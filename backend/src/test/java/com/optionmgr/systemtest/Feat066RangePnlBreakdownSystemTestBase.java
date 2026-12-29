@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpMethod;
@@ -27,7 +28,8 @@ import org.springframework.http.HttpMethod;
  * <p>{@link #history(String, String)} checks on every response, besides the FEAT-064 shape: field sets, signs and
  * scale, {@code from} / {@code to} = the points, every sum of the contract, realized = {@code GET /api/pnl-summary}
  * from the day after {@code from.date}, {@code unclassified} null, and {@code pendingFraction} recomputed from the
- * P&L summary up to each end point (累计盈亏 = 已实现 + 未实现 − 待入账).
+ * P&L summary up to each end point (累计盈亏 = 已实现 + 未实现 − 待入账 − 累计费用). Since FEAT-067 {@code accountFees} is checked
+ * against the FEE rows of the ledger and the P&L summary of the same dates, and the rows of the table include it.
  */
 abstract class Feat066RangePnlBreakdownSystemTestBase extends Feat064ValueHistorySystemTestBase {
 
@@ -42,7 +44,7 @@ abstract class Feat066RangePnlBreakdownSystemTestBase extends Feat064ValueHistor
     static final String OCC_ZLONG = "ZEXA261218C00050000";
 
     static final List<String> BREAKDOWN_FIELDS = List.of("from", "to", "change", "stock", "option", "total",
-            "pendingFraction", "unclassified");
+            "accountFees", "pendingFraction", "unclassified");
     static final List<String> CHANGE_FIELDS = List.of("totalValue", "netInvested", "cumulativePnl");
     static final List<String> ROW_FIELDS_066 = List.of("realizedPnl", "unrealizedPnlChange", "unrealizedPnlFrom",
             "unrealizedPnlTo", "pnl");
@@ -278,6 +280,15 @@ abstract class Feat066RangePnlBreakdownSystemTestBase extends Feat064ValueHistor
             assertThat(pending.signum()).as("0 is sent as null").isNotZero();
         }
         assertThat(b.get("unclassified").isNull()).as("no 未归类差额: %s", b).isTrue();
+        // FEAT-067: 费用 of from < date <= to, null without any
+        BigDecimal fees = BigDecimal.ZERO;
+        if (!b.get("accountFees").isNull()) {
+            assertMoney(b.get("accountFees"), "accountFees");
+            fees = amount(b.get("accountFees"));
+            assertThat(fees.signum()).as("费用 is negative; none is sent as null").isNegative();
+        }
+        assertThat(fees).as("费用 = FEE ledger rows of the range").isEqualByComparingTo(ledgerFees(account,
+                b.get("from").get("date").asText(), b.get("to").get("date").asText()));
 
         for (String r : List.of("stock", "option", "total")) {
             JsonNode n = b.get(r);
@@ -296,7 +307,7 @@ abstract class Feat066RangePnlBreakdownSystemTestBase extends Feat064ValueHistor
         }
         assertThat(b.get("total").get("pnl")).as("合计行 = 区间盈亏").isEqualTo(s.get("rangePnl"));
         assertThat(amount(b.get("total").get("pnl"))).as("合计行 = 各行之和").isEqualByComparingTo(
-                amount(b.get("stock").get("pnl")).add(amount(b.get("option").get("pnl"))).add(pending));
+                amount(b.get("stock").get("pnl")).add(amount(b.get("option").get("pnl"))).add(fees).add(pending));
 
         // independent sources: 盈亏汇总
         String from = b.get("from").get("date").asText();
@@ -307,15 +318,32 @@ abstract class Feat066RangePnlBreakdownSystemTestBase extends Feat064ValueHistor
                     .isEqualTo(range.get(r).get("realizedPnl").asText());
         }
         assertThat(b.get("total").get("realizedPnl").asText()).isEqualTo(range.get("realizedPnlTotal").asText());
+        assertThat(b.get("accountFees")).as("费用 = 盈亏汇总 %s 之后 ~ %s", from, to).isEqualTo(range.get("accountFees"));
         BigDecimal pendingFrom = pendingCost(account, b.get("from"), b.get("total").get("unrealizedPnlFrom"));
         BigDecimal pendingTo = pendingCost(account, b.get("to"), b.get("total").get("unrealizedPnlTo"));
         assertThat(pending).as("待入账零股 = 期初 − 期末").isEqualByComparingTo(pendingFrom.subtract(pendingTo));
     }
 
-    /** 待入账零股成本 at the end of the day = 已实现 up to that date + 未实现 − 累计盈亏; never negative. */
+    /** Σ amount (negative) of the FEE ledger rows with from < New York date <= to. */
+    private BigDecimal ledgerFees(String account, String from, String to) {
+        JsonNode ledger = okAs(account, LEDGER + "?size=100");
+        assertThat(ledger.get("totalItems").asInt()).as("one page is enough").isLessThanOrEqualTo(100);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (JsonNode e : ledger.get("items")) {
+            LocalDate day = Instant.parse(e.get("occurredAt").asText()).atZone(NY).toLocalDate();
+            if (e.get("sourceType").asText().equals("FEE") && day.isAfter(LocalDate.parse(from))
+                    && !day.isAfter(LocalDate.parse(to))) {
+                sum = sum.add(amount(e.get("amount")));
+            }
+        }
+        return sum;
+    }
+
+    /** 待入账零股成本 at the end of the day = 已实现 up to that date + 未实现 − 累计费用 − 累计盈亏; never negative. */
     private BigDecimal pendingCost(String account, JsonNode end, JsonNode unrealized) {
         JsonNode upTo = okAs(account, PNL + "?endDate=" + end.get("date").asText());
-        BigDecimal cost = amount(upTo.get("realizedPnlTotal")).add(amount(unrealized))
+        BigDecimal fees = upTo.get("accountFees").isNull() ? BigDecimal.ZERO : amount(upTo.get("accountFees"));
+        BigDecimal cost = amount(upTo.get("realizedPnlTotal")).add(amount(unrealized)).add(fees)
                 .subtract(amount(end.get("cumulativePnl")));
         assertThat(cost.signum()).as("pending fraction cost %s at %s", cost, end).isNotNegative();
         return cost;

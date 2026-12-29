@@ -700,6 +700,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
       ['a: not the positions still held', /不(含|包含|包括|计入)[^。；]{0,10}(持有|未平仓|持仓)/],
       ['a: fees included', /手续费[^。；，]{0,4}(计入|扣除)|(已|包?含|计入|扣除)[^。；，]{0,4}手续费/],
       ['a: no dividends / interest', /不(含|包含|包括|计入)[^。；]{0,20}股息[^。；]{0,4}利息/],
+      ['a: no account fees, they are on the web pages (FEAT-067)', /不(含|包含|包括|计入)[^。；]{0,4}账户费用[^。；]{0,8}网页/],
       ['b: unrealized is a snapshot of now', /unrealized[^。]{0,30}快照/],
       ['b: not the change of a period', /不是[^。]{0,24}变化/],
       ['b: do not add it to a period', /(不要|不能|不可|勿)[^。；]{0,10}加/],

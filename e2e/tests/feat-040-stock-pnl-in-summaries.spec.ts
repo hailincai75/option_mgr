@@ -594,7 +594,7 @@ test.describe('FEAT-040 股票已实现盈亏并入已平仓、盈亏汇总、�
       const headers = (await page.getByTestId(card).locator('thead th').allTextContents()).map((h) => h.trim())
       expect(headers.slice(1)).toEqual(['笔数', '期权', '股票', '合计'])
     }
-    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
+    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（单独列出）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
     // colors: QRTV stock red, XYZ option red / stock green, '—' neutral; split columns are not links
     const qrtv = page.getByTestId('pnl-symbol-row').nth(1)
     expect(await colorOf(qrtv.getByTestId('pnl-symbol-stock'))).toBe('red')

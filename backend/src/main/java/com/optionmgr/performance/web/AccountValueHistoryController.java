@@ -74,14 +74,16 @@ public class AccountValueHistoryController {
         }
     }
 
-    /** FEAT-066, see docs/api/FEAT-066.md; {@code pendingFraction} / {@code unclassified} are null when 0.00. */
+    /** FEAT-066, see docs/api/FEAT-066.md; {@code accountFees} (FEAT-067) / {@code pendingFraction} /
+     *  {@code unclassified} are null when 0.00. */
     public record BreakdownPart(LatestPart from, LatestPart to, ChangePart change, SourcePart stock, SourcePart option,
-                                SourcePart total, BigDecimal pendingFraction, BigDecimal unclassified) {
+                                SourcePart total, BigDecimal accountFees, BigDecimal pendingFraction,
+                                BigDecimal unclassified) {
         static BreakdownPart of(RangeBreakdown b) {
             return b == null ? null : new BreakdownPart(LatestPart.of(b.from()), LatestPart.of(b.to()),
                     new ChangePart(b.totalValueChange(), b.netInvestedChange(), b.rangePnl()),
                     SourcePart.of(b.stock()), SourcePart.of(b.option()), SourcePart.of(b.total()),
-                    nullIfZero(b.pendingFraction()), nullIfZero(b.unclassified()));
+                    nullIfZero(b.accountFees()), nullIfZero(b.pendingFraction()), nullIfZero(b.unclassified()));
         }
 
         private static BigDecimal nullIfZero(BigDecimal amount) {

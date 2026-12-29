@@ -84,6 +84,21 @@ function SignedTotal({ value, testId }: { value: string; testId: string }) {
   )
 }
 
+/** FEAT-067: account fees, not part of the realized figures above; nothing without any fee. */
+function AccountFeesLine({ fees }: { fees: NonNullable<Dashboard['accountFees']> | null }) {
+  if (fees === null) return null
+  return (
+    <Typography.Text
+      type="secondary"
+      style={{ display: 'block', marginTop: 8, fontSize: 12 }}
+      data-testid="dashboard-account-fees"
+    >
+      账户费用 总计 <SignedTotal value={fees.total} testId="dashboard-account-fees-total" />，本月{' '}
+      <SignedTotal value={fees.currentMonth} testId="dashboard-account-fees-month" />
+    </Typography.Text>
+  )
+}
+
 /** /closed filtered to the current month so far (1st of the month .. today, New York). */
 function currentMonthClosedUrl(dashboard: Dashboard): string {
   const search = toTradeListSearch({
@@ -236,54 +251,57 @@ export function HomePage() {
               query={dashboard}
               testIdPrefix="dashboard-pnl"
               render={(d) => (
-                <Row gutter={16}>
-                  <Col span={12}>
-                    <Statistic
-                      title="总计"
-                      value={d.realizedPnl.total}
-                      formatter={() => (
-                        <span>
-                          <SignedTotal
-                            value={d.realizedPnl.total}
-                            testId="dashboard-realized-total"
-                          />
-                          <Typography.Text type="secondary" style={{ fontSize: 14 }}>
-                            （
-                            <span data-testid="dashboard-realized-count">
-                              {d.realizedPnl.closedCount}
-                            </span>{' '}
-                            笔）
-                          </Typography.Text>
-                        </span>
-                      )}
-                    />
-                  </Col>
-                  <Col span={12}>
-                    <Statistic
-                      title={
-                        <Link to={currentMonthClosedUrl(d)} data-testid="dashboard-month-link">
-                          本月（<span data-testid="dashboard-month">{d.currentMonth}</span>）
-                        </Link>
-                      }
-                      value={d.currentMonthRealizedPnl.total}
-                      formatter={() => (
-                        <span>
-                          <SignedTotal
-                            value={d.currentMonthRealizedPnl.total}
-                            testId="dashboard-month-total"
-                          />
-                          <Typography.Text type="secondary" style={{ fontSize: 14 }}>
-                            （
-                            <span data-testid="dashboard-month-count">
-                              {d.currentMonthRealizedPnl.closedCount}
-                            </span>{' '}
-                            笔）
-                          </Typography.Text>
-                        </span>
-                      )}
-                    />
-                  </Col>
-                </Row>
+                <>
+                  <Row gutter={16}>
+                    <Col span={12}>
+                      <Statistic
+                        title="总计"
+                        value={d.realizedPnl.total}
+                        formatter={() => (
+                          <span>
+                            <SignedTotal
+                              value={d.realizedPnl.total}
+                              testId="dashboard-realized-total"
+                            />
+                            <Typography.Text type="secondary" style={{ fontSize: 14 }}>
+                              （
+                              <span data-testid="dashboard-realized-count">
+                                {d.realizedPnl.closedCount}
+                              </span>{' '}
+                              笔）
+                            </Typography.Text>
+                          </span>
+                        )}
+                      />
+                    </Col>
+                    <Col span={12}>
+                      <Statistic
+                        title={
+                          <Link to={currentMonthClosedUrl(d)} data-testid="dashboard-month-link">
+                            本月（<span data-testid="dashboard-month">{d.currentMonth}</span>）
+                          </Link>
+                        }
+                        value={d.currentMonthRealizedPnl.total}
+                        formatter={() => (
+                          <span>
+                            <SignedTotal
+                              value={d.currentMonthRealizedPnl.total}
+                              testId="dashboard-month-total"
+                            />
+                            <Typography.Text type="secondary" style={{ fontSize: 14 }}>
+                              （
+                              <span data-testid="dashboard-month-count">
+                                {d.currentMonthRealizedPnl.closedCount}
+                              </span>{' '}
+                              笔）
+                            </Typography.Text>
+                          </span>
+                        )}
+                      />
+                    </Col>
+                  </Row>
+                  <AccountFeesLine fees={d.accountFees ?? null} />
+                </>
               )}
             />
           </Card>

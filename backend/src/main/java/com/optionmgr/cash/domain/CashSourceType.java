@@ -7,6 +7,9 @@ package com.optionmgr.cash.domain;
 public enum CashSourceType {
     DEPOSIT,
     WITHDRAWAL,
+    /** FEAT-067 account fee (e.g. for a corporate action); source id = cash_transfer.id; amount = -fee, frozen change 0.
+     *  Not part of the net invested amount. */
+    FEE,
     /** FEAT-001 opening option trade (BTO / STO); source id = option_trade.id. */
     OPTION_OPEN,
     /** FEAT-004 closing option trade (BTC / STC); source id = option_trade.id. Its frozen change may be corrected

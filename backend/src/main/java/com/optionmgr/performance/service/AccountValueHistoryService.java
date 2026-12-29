@@ -5,6 +5,7 @@ import com.optionmgr.calendar.domain.TradingCalendar;
 import com.optionmgr.calendar.service.TradingCalendarService;
 import com.optionmgr.cash.domain.CashSourceType;
 import com.optionmgr.cash.repository.CashLedgerEntryRepository;
+import com.optionmgr.cash.service.AccountFeeService;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.performance.domain.AccountHistory;
 import com.optionmgr.performance.domain.ClosePrices;
@@ -46,6 +47,7 @@ public class AccountValueHistoryService {
     private static final int CARRY_LOOKBACK_DAYS = 21;
 
     private final CashLedgerEntryRepository ledger;
+    private final AccountFeeService fees;
     private final OptionPositionService options;
     private final StockPositionService stocks;
     private final StockTradeRepository stockTrades;
@@ -56,14 +58,15 @@ public class AccountValueHistoryService {
     private final TradingCalendarService calendar;
     private final Clock clock;
 
-    public AccountValueHistoryService(CashLedgerEntryRepository ledger, OptionPositionService options,
-                                      StockPositionService stocks, StockTradeRepository stockTrades,
-                                      AdjustedContractService adjusted,
+    public AccountValueHistoryService(CashLedgerEntryRepository ledger, AccountFeeService fees,
+                                      OptionPositionService options, StockPositionService stocks,
+                                      StockTradeRepository stockTrades, AdjustedContractService adjusted,
                                       ExpirationAdjustmentRepository expirationAdjustments,
                                       UnderlyingQuoteCloseRepository underlyingCloses,
                                       OptionQuoteCloseRepository optionCloses, TradingCalendarService calendar,
                                       Clock clock) {
         this.ledger = ledger;
+        this.fees = fees;
         this.options = options;
         this.stocks = stocks;
         this.stockTrades = stockTrades;
@@ -123,6 +126,7 @@ public class AccountValueHistoryService {
 
     private AccountHistory load(AccountScope.Member account) {
         long id = account.id();
+        // Net invested = deposits and withdrawals only; a fee entry (FEAT-067) is cash that is gone, i.e. a loss.
         List<AccountHistory.CashEntry> cash = ledger.findAllByAccountIdOrderByOccurredAtAscIdAsc(id).stream()
                 .map(e -> new AccountHistory.CashEntry(e.getOccurredAt(), e.getAmount(),
                         e.getSourceType() == CashSourceType.DEPOSIT || e.getSourceType() == CashSourceType.WITHDRAWAL))
@@ -134,7 +138,7 @@ public class AccountValueHistoryService {
                 stockTrades.findByAccountIdAndTypeOrderByTradedAtAscIdAsc(id, StockTradeType.FRACTION_CASH).stream()
                         .map(t -> new AccountHistory.FractionCash(t.getSplitTradeId(), t.getTradedAt(), t.getAmount()))
                         .toList();
-        return new AccountHistory(id, account.name(), cash, options.replayInput(id), stocks.bySymbol(id),
-                fractionCash, adjusted.byAccount(id), oldContracts);
+        return new AccountHistory(id, account.name(), cash, fees.fees(List.of(id)).fees(), options.replayInput(id),
+                stocks.bySymbol(id), fractionCash, adjusted.byAccount(id), oldContracts);
     }
 }

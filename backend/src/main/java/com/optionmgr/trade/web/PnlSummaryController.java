@@ -1,6 +1,7 @@
 package com.optionmgr.trade.web;
 
 import com.optionmgr.account.web.AccountScope;
+import com.optionmgr.cash.domain.AccountFees;
 import com.optionmgr.trade.domain.PnlSummary;
 import com.optionmgr.trade.domain.TradeFilter;
 import com.optionmgr.trade.service.PnlSummaryService;
@@ -19,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * FEAT-008: home overview and realized P&amp;L summary (read-only); FEAT-040 includes stock sales; FEAT-063 adds the
- * current unrealized snapshot and the all-time realized + unrealized sums to the summary (new fields only).
+ * current unrealized snapshot and the all-time realized + unrealized sums to the summary; FEAT-067 adds the account fees
+ * to both (new fields only).
  */
 @RestController
 public class PnlSummaryController {
@@ -58,9 +60,16 @@ public class PnlSummaryController {
     public record StockPositionsPart(int positionCount) {
     }
 
+    /** FEAT-067: account fees, negative; null in the response when there never was one. */
+    public record AccountFeesPart(BigDecimal total, BigDecimal currentMonth) {
+        static AccountFeesPart of(AccountFees.Overview o) {
+            return o == null ? null : new AccountFeesPart(o.total(), o.currentMonth());
+        }
+    }
+
     public record DashboardResponse(String asOfDate, String currentMonth, CashPart cash, PnlPart realizedPnl,
                                     PnlPart currentMonthRealizedPnl, PositionsPart positions,
-                                    StockPositionsPart stockPositions) {
+                                    StockPositionsPart stockPositions, AccountFeesPart accountFees) {
     }
 
     /** FEAT-040 (Q91): count and realized P&amp;L of one record type. */
@@ -76,10 +85,12 @@ public class PnlSummaryController {
     public record MonthRow(String month, int closedCount, BigDecimal realizedPnl, TypePart option, TypePart stock) {
     }
 
+    /** FEAT-067: {@code accountFees} is negative; both new fields are null without fees in the range. */
     public record PnlSummaryResponse(String startDate, String endDate, int closedCount, BigDecimal realizedPnlTotal,
                                      TypePart option, TypePart stock, List<SymbolRow> bySymbol,
                                      List<MonthRow> byMonth, UnrealizedPart unrealized,
-                                     RealizedPlusUnrealizedPart realizedPlusUnrealized) {
+                                     RealizedPlusUnrealizedPart realizedPlusUnrealized, BigDecimal accountFees,
+                                     BigDecimal realizedPlusUnrealizedAfterFees) {
     }
 
     @GetMapping("/api/dashboard")
@@ -91,7 +102,7 @@ public class PnlSummaryController {
                 new PnlPart(d.currentMonthRealized().closedCount(), d.currentMonthRealized().realizedPnl()),
                 new PositionsPart(d.positionCount(), d.frozenTotal(), d.expiringWithin7DaysCount(),
                         d.expiredUnprocessedCount()),
-                new StockPositionsPart(d.stockPositionCount()));
+                new StockPositionsPart(d.stockPositionCount()), AccountFeesPart.of(d.accountFees()));
     }
 
     @GetMapping("/api/pnl-summary")
@@ -115,6 +126,7 @@ public class PnlSummaryController {
                 s.byMonth().stream().map(g -> new MonthRow(g.month().toString(), g.breakdown().all().closedCount(),
                         g.breakdown().all().realizedPnl(), TypePart.of(g.breakdown().option()),
                         TypePart.of(g.breakdown().stock()))).toList(),
-                unrealized, RealizedPlusUnrealizedPart.of(r.realizedPlusUnrealized()));
+                unrealized, RealizedPlusUnrealizedPart.of(r.realizedPlusUnrealized()), r.accountFees(),
+                r.afterFees());
     }
 }

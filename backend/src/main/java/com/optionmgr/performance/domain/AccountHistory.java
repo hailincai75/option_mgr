@@ -1,5 +1,6 @@
 package com.optionmgr.performance.domain;
 
+import com.optionmgr.cash.domain.AccountFee;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.stock.domain.SplitOutcome;
@@ -41,7 +42,7 @@ public final class AccountHistory {
     /**
      * One cash ledger entry.
      *
-     * @param transfer a deposit / withdrawal: changes the net invested amount too (rule 3)
+     * @param transfer a deposit / withdrawal: changes the net invested amount too (rule 3); false for a FEAT-067 fee
      */
     public record CashEntry(Instant at, BigDecimal amount, boolean transfer) {
     }
@@ -73,12 +74,16 @@ public final class AccountHistory {
     private final DayLadder<BigDecimal> stockRealized = new DayLadder<>(Money.ZERO);
     private final DayLadder<BigDecimal> optionRealized = new DayLadder<>(Money.ZERO);
     private final DayLadder<BigDecimal> pendingFractionCost = new DayLadder<>(Money.ZERO);
+    /** FEAT-067: account fees since the first record, positive. */
+    private final DayLadder<BigDecimal> accountFees = new DayLadder<>(Money.ZERO);
     private final Map<String, NavigableSet<LocalDate>> splits = new HashMap<>();
     private final Map<ContractKey, AdjustedContract> adjusted;
     private final Map<ContractKey, ContractKey> beforeExpirationAdjustment;
 
     /**
      * @param cashEntries                every ledger entry, any order
+     * @param fees                       FEAT-067: every account fee, from the entered transfers and not from the ledger
+     *                                   (their ledger entries are in cashEntries, with transfer = false)
      * @param optionTrades               every option record by contract
      * @param stockRecords               every replayed stock record by symbol (with stored lot selections)
      * @param fractionCash               FEAT-066: the received fraction cash (its ledger entries are in cashEntries)
@@ -86,6 +91,7 @@ public final class AccountHistory {
      * @param beforeExpirationAdjustment FEAT-043: contract -&gt; the contract it was before its adjustment
      */
     public AccountHistory(long accountId, String accountName, Collection<CashEntry> cashEntries,
+                          Collection<AccountFee> fees,
                           Map<ContractKey, ? extends Collection<LotTrade>> optionTrades,
                           Map<String, ? extends Collection<StockRecord>> stockRecords,
                           Collection<FractionCash> fractionCash,
@@ -152,6 +158,9 @@ public final class AccountHistory {
         accumulate(stockRealizedByDate, stockRealized);
         accumulate(optionRealizedByDate, optionRealized);
         accumulate(pendingByDate, pendingFractionCost);
+        Map<LocalDate, BigDecimal> feesByDate = new TreeMap<>();
+        fees.forEach(f -> feesByDate.merge(f.date(), f.amount(), BigDecimal::add));
+        accumulate(feesByDate, accountFees);
         this.firstRecordDate = dates.isEmpty() ? null : dates.first();
     }
 
@@ -264,7 +273,7 @@ public final class AccountHistory {
         }
         return new DayValue(day, status, cash.at(day), stockValue, optionValue, netInvested.at(day), reasons,
                 new PnlParts(stockRealized.at(day), optionRealized.at(day), stockUnrealized, optionUnrealized,
-                        pendingFractionCost.at(day)));
+                        pendingFractionCost.at(day), accountFees.at(day)));
     }
 
     private record Valued(RowValuation row, DayPrice price) {

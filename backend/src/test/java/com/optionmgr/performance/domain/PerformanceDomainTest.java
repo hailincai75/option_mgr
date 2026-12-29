@@ -107,7 +107,7 @@ class PerformanceDomainTest {
     AccountHistory account(Map<ContractKey, List<LotTrade>> options, Map<String, List<StockRecord>> stocks,
                            Map<ContractKey, AdjustedContract> adjusted, Map<ContractKey, ContractKey> old) {
         return new AccountHistory(1, "测试甲", List.of(new AccountHistory.CashEntry(ny("2026-12-14T09:00:00"),
-                bd("1000.00"), true)), options, stocks, List.of(), adjusted, old);
+                bd("1000.00"), true)), List.of(), options, stocks, List.of(), adjusted, old);
     }
 
     @Test

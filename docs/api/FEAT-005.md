@@ -1,5 +1,7 @@
 # FEAT-005 修改 / 删除交易与入金出金（含审计）
 
+> **FEAT-067 修订**：资金记录的 `type` 新取值 `FEE`（账户费用），三种类型可互相修改；审计 `objectType` 仍为 `CASH_TRANSFER`，文案为"费用"。见 [FEAT-067.md](FEAT-067.md)。
+
 > **FEAT-062 修订**：对 `SPLIT_REMOVE` / `SPLIT_OPEN` 的 `PUT` / `DELETE` → 422 `OPTION_TRADE_FROM_SPLIT`；拆股时点及之前（原时间或新时间）→ 422 `STOCK_SPLIT_LOCKED`；审计 `objectType` 新取值 `ADJUSTED_CONTRACT`（交割现金修改）。见 [FEAT-062.md](FEAT-062.md)。
 
 > **FEAT-051 修订（行为变化）**：平仓（BTC / STC）的 `PUT` 可带 `lotTradeIds` 修改被平批次（Q256），平仓的 `contracts` 改为可省略（= 批次张数之和，带了必须相等）；新接口 `GET /api/option-trades/{id}/close-lot-choices` 给修改表单的可选批次。平仓保存被平批次，下文"之后平仓的被平批次按新历史得出""释放冻结有变化的平仓…被改正"对 BTC / STC **不再成立**：修改开仓张数、把开仓时间改到选中它的平仓之后、删除被选中的开仓 → 422 `CLOSE_LOTS_INVALID`（删除文案改为 `该开仓被 … 的 BTC 1 张平掉（所选批次 …），请先修改或删除那笔平仓`）；BTC 的 `frozenChange` 不再出现在 `sideEffects`（`EXP` / `ASG` 照旧）。审计 `before` / `after` 新增 `selectedLots`，`changes` 新增 `selectedLots`（`被平批次`）。见 [FEAT-051.md](FEAT-051.md)。

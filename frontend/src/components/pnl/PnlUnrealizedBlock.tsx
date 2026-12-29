@@ -1,6 +1,6 @@
 import { Card, Space, Typography } from 'antd'
 import { Link } from 'react-router-dom'
-import type { PnlRealizedPlusUnrealized, PnlUnrealized } from '../../api/types'
+import type { MoneyString, PnlRealizedPlusUnrealized, PnlUnrealized } from '../../api/types'
 import { decimalSign, formatLocalDateTime, formatMoney } from '../../utils/format'
 import { SIGNED_MONEY_COLORS } from '../trade/tradeLabels'
 import { PNL_COMBINED_RANGE_HINT, PNL_UNREALIZED_NOTE, PNL_UNREALIZED_TITLE } from './pnlUnrealized'
@@ -31,6 +31,8 @@ interface PnlUnrealizedBlockProps {
   unrealized: PnlUnrealized
   /** null while a date range is selected (Q339). */
   combined: PnlRealizedPlusUnrealized | null
+  /** FEAT-067 扣除费用后合计; null while a date range is selected or without fees. */
+  combinedAfterFees: MoneyString | null
 }
 
 /**
@@ -38,7 +40,11 @@ interface PnlUnrealizedBlockProps {
  * (not affected by the date range, no 市值 — Q342), the quote time (Q341), the 未计入 sentence and
  * 已实现 + 当前未实现 (only without a date range, Q339). Every number is the backend's.
  */
-export function PnlUnrealizedBlock({ unrealized, combined }: PnlUnrealizedBlockProps) {
+export function PnlUnrealizedBlock({
+  unrealized,
+  combined,
+  combinedAfterFees,
+}: PnlUnrealizedBlockProps) {
   return (
     <Card
       size="small"
@@ -88,6 +94,12 @@ export function PnlUnrealizedBlock({ unrealized, combined }: PnlUnrealizedBlockP
                 <Signed value={combined[part.key]} testId={`pnl-combined-${part.key}`} strong />
               </span>
             ))}
+          </Typography.Text>
+        )}
+        {combinedAfterFees !== null && (
+          <Typography.Text strong data-testid="pnl-combined-after-fees-line">
+            扣除费用后合计{' '}
+            <Signed value={combinedAfterFees} testId="pnl-combined-after-fees" strong />
           </Typography.Text>
         )}
         <Typography.Text type="secondary" style={{ fontSize: 12 }} data-testid="pnl-unrealized-note">

@@ -1,5 +1,7 @@
 # FEAT-066 区间盈亏的说明和拆分
 
+> **FEAT-067 修订**：`breakdown` 新增 `accountFees`（区间内的费用，没有时 `null`），`total.pnl` 和 `unclassified` 的等式都加上这一项；下文的等式以 FEAT-067 为准。见 [FEAT-067.md](FEAT-067.md)。
+
 需求：`docs/requirements/FEAT-066-range-pnl-breakdown.md`；Q359 = B（给出期初和期末的未实现盈亏）。标的和账户名均为虚构，数字与需求场景 W 一致。
 
 **兼容性一览**

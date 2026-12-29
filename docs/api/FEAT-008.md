@@ -1,5 +1,7 @@
 # FEAT-008 盈亏汇总与首页概览
 
+> **FEAT-067 修订**：`GET /api/pnl-summary` 新增 `accountFees`、`realizedPlusUnrealizedAfterFees`，`GET /api/dashboard` 新增 `accountFees`；已实现的数字和笔数不含费用，不变。见 [FEAT-067.md](FEAT-067.md)。
+
 > **FEAT-063 修订**：`GET /api/pnl-summary` 新增顶层 `unrealized`（当前未实现快照，不受日期范围影响，= `unrealized-summary` + 行情时间）与 `realizedPlusUnrealized`（只在不带日期时有值，否则 `null`）；已有字段不变。见 [FEAT-063.md](FEAT-063.md)。
 
 > **FEAT-062 修订**：`bySymbol` 按 `deliverableSymbol` 归属（调整后合约 ZEXA1 的平仓计入 ZEXA）；`SPLIT_*` 记录不计笔数与金额。见 [FEAT-062.md](FEAT-062.md)。

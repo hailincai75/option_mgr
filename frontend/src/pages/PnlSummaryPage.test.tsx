@@ -168,7 +168,7 @@ describe('PnlSummaryPage', () => {
     expect(within(xyz).getByTestId('pnl-symbol-pnl')).toHaveStyle({ color: '#cf1322' })
     expect(queries).toEqual([''])
     expect(byTestId('pnl-note')).toHaveTextContent(
-      '已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。',
+      '已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（单独列出）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。',
     )
   })
 

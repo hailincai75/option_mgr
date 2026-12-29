@@ -32,13 +32,14 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FEAT-005: edit or delete a deposit / withdrawal (Q24, Q40), replayed under Q19 and audited (Q12). */
+/** FEAT-005: edit or delete a deposit / withdrawal / fee (Q24, Q40), replayed under Q19 and audited (Q12). */
 @Service
 public class CashTransferEditService {
 
     public static final String NO_CHANGES_MESSAGE = "没有修改";
 
-    private static final Set<CashSourceType> TRANSFER_SOURCES = Set.of(CashSourceType.DEPOSIT, CashSourceType.WITHDRAWAL);
+    private static final Set<CashSourceType> TRANSFER_SOURCES =
+            Set.of(CashSourceType.DEPOSIT, CashSourceType.WITHDRAWAL, CashSourceType.FEE);
     private static final DateTimeFormatter LOCAL_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
 
     private final CashTransferRepository transfers;
@@ -128,7 +129,11 @@ public class CashTransferEditService {
     }
 
     private static String typeLabel(Object type) {
-        return type == TransferType.DEPOSIT ? "入金" : "出金";
+        return switch ((TransferType) type) {
+            case DEPOSIT -> "入金";
+            case WITHDRAWAL -> "出金";
+            case FEE -> "费用";
+        };
     }
 
     private static String summary(Map<String, Object> s) {

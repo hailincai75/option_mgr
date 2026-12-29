@@ -1,6 +1,8 @@
 package com.optionmgr.trade.service;
 
+import com.optionmgr.cash.domain.AccountFees;
 import com.optionmgr.cash.domain.CashBalance;
+import com.optionmgr.cash.service.AccountFeeService;
 import com.optionmgr.cash.service.CashLedgerService;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
@@ -37,25 +39,30 @@ public class PnlSummaryService {
     private final OptionPositionService positions;
     private final StockPositionService stockPositions;
     private final CashLedgerService ledger;
+    private final AccountFeeService fees;
     private final Clock clock;
 
     public PnlSummaryService(ClosedTradeService closedTrades, OptionPositionService positions,
-                             StockPositionService stockPositions, CashLedgerService ledger, Clock clock) {
+                             StockPositionService stockPositions, CashLedgerService ledger, AccountFeeService fees,
+                             Clock clock) {
         this.closedTrades = closedTrades;
         this.positions = positions;
         this.stockPositions = stockPositions;
         this.ledger = ledger;
+        this.fees = fees;
         this.clock = clock;
     }
 
     /**
      * Home overview. Realized P&amp;L includes stock sales (FEAT-040); the option position figures count options only;
      * {@code stockPositionCount} = symbols with shares &gt; 0 (Q89); over several accounts the distinct symbols (the
-     * same symbol held in two accounts counts 1, FEAT-035).
+     * same symbol held in two accounts counts 1, FEAT-035). {@code accountFees} (FEAT-067) is null without fees and is
+     * not part of the realized P&amp;L.
      */
     public record Dashboard(LocalDate asOfDate, YearMonth currentMonth, CashBalance cash, PnlSummary.Group realized,
                             PnlSummary.Group currentMonthRealized, int positionCount, BigDecimal frozenTotal,
-                            int expiringWithin7DaysCount, int expiredUnprocessedCount, int stockPositionCount) {
+                            int expiringWithin7DaysCount, int expiredUnprocessedCount, int stockPositionCount,
+                            AccountFees.Overview accountFees) {
     }
 
     /**
@@ -125,6 +132,6 @@ public class PnlSummaryService {
             stockPositions.currentPositions(accountId).forEach(p -> stockSymbols.add(p.symbol()));
         }
         return new Dashboard(today, month, cash, all.total().all(), thisMonth.total().all(), positionCount,
-                frozenTotal, expiring, expired, stockSymbols.size());
+                frozenTotal, expiring, expired, stockSymbols.size(), fees.fees(accountIds).overview(month));
     }
 }

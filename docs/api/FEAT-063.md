@@ -1,5 +1,7 @@
 # FEAT-063 盈亏汇总页显示当前未实现盈亏
 
+> **FEAT-067 修订**：新增 `accountFees` 和 `realizedPlusUnrealizedAfterFees`（扣除费用后合计）；`realizedPlusUnrealized` 不变，不含费用。见 [FEAT-067.md](FEAT-067.md)。
+
 口径全部已定：Q339–Q342（全部按 A），以及引用的 FEAT-017（Q152–Q161）、FEAT-035（Q216 / Q222）、FEAT-062 规则 7、Q91。只读：**没有写操作、没有数据库迁移、没有新错误码、不改任何计算口径**。示例标的均为虚构（IXQZ、ZEXA、QRTV），数字与需求场景 U 一致（今天 2026-12-11 星期五，10:00 行情拉取成功）。
 
 **兼容性一览**

@@ -69,8 +69,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   },
 })
 
+export type TransferType = 'DEPOSIT' | 'WITHDRAWAL' | 'FEE'
+
+const TRANSFER_LABEL: Record<TransferType, string> = { DEPOSIT: '入金', WITHDRAWAL: '出金', FEE: '费用' }
+
 export interface TransferInput {
-  type?: 'DEPOSIT' | 'WITHDRAWAL'
+  type?: TransferType
   amount?: string
   time?: string
   remark?: string
@@ -87,7 +91,7 @@ export interface LedgerRow {
 
 /** Seeds data directly through the backend API (used for "Given" states; the "When" goes through the UI). */
 export async function apiTransfer(
-  type: 'DEPOSIT' | 'WITHDRAWAL',
+  type: TransferType,
   amount: string,
   occurredAtLocal: string,
   remark: string | null = null,
@@ -132,6 +136,7 @@ export class CashPage {
   readonly summaryAvailable: Locator
   readonly typeDeposit: Locator
   readonly typeWithdrawal: Locator
+  readonly typeFee: Locator
   readonly amount: Locator
   readonly time: Locator
   readonly remark: Locator
@@ -148,6 +153,7 @@ export class CashPage {
     this.summaryAvailable = page.getByTestId('cash-summary-available')
     this.typeDeposit = page.getByTestId('cash-transfer-type-deposit')
     this.typeWithdrawal = page.getByTestId('cash-transfer-type-withdrawal')
+    this.typeFee = page.getByTestId('cash-transfer-type-fee')
     this.amount = page.getByTestId('cash-transfer-amount')
     this.time = page.getByTestId('cash-transfer-time')
     this.remark = page.getByTestId('cash-transfer-remark')
@@ -174,8 +180,8 @@ export class CashPage {
       .locator('.ant-form-item-explain-error')
   }
 
-  async chooseType(type: 'DEPOSIT' | 'WITHDRAWAL'): Promise<void> {
-    await (type === 'DEPOSIT' ? this.typeDeposit : this.typeWithdrawal).click()
+  async chooseType(type: TransferType): Promise<void> {
+    await { DEPOSIT: this.typeDeposit, WITHDRAWAL: this.typeWithdrawal, FEE: this.typeFee }[type].click()
   }
 
   async fill(input: TransferInput): Promise<void> {
@@ -189,7 +195,7 @@ export class CashPage {
   async save(input: TransferInput): Promise<void> {
     await this.fill(input)
     await this.submit.click()
-    const text = input.type === 'WITHDRAWAL' ? '出金已保存' : '入金已保存'
+    const text = `${TRANSFER_LABEL[input.type ?? 'DEPOSIT']}已保存`
     await expect(this.page.locator('.ant-message').getByText(text).last()).toBeVisible()
     await expect(this.submit).not.toHaveClass(/ant-btn-loading/)
   }

@@ -14,13 +14,13 @@ import { AccountNameCell } from '../account/AccountNameCell'
 import { HistoryLink } from '../account/HistoryLink'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { EditTransferModal } from './EditTransferModal'
+import { isTransferType, LEDGER_FEE_HINT, TRANSFER_TYPE_LABELS } from './transferTypes'
 import type { CashLedgerEntry, CashSourceType } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatDateTimeNY, formatMoney } from '../../utils/format'
 import { QueryError } from '../QueryError'
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
-  DEPOSIT: '入金',
-  WITHDRAWAL: '出金',
+  ...TRANSFER_TYPE_LABELS,
   OPTION_OPEN: '期权开仓',
   OPTION_CLOSE: '期权平仓',
   OPTION_EXPIRE: '到期作废',
@@ -134,11 +134,11 @@ function buildColumns(allAccounts: boolean): ColumnsType<CashLedgerEntry> {
 }
 
 /**
- * Only deposits / withdrawals are edited here; option rows are edited in the trade list and stock
+ * Only deposits / withdrawals / fees are edited here; option rows are edited in the trade list and stock
  * rows (FEAT-011) on the 股票 page.
  */
 function isTransfer(entry: CashLedgerEntry): boolean {
-  return entry.sourceType === 'DEPOSIT' || entry.sourceType === 'WITHDRAWAL'
+  return isTransferType(entry.sourceType)
 }
 
 function isStockEntry(entry: CashLedgerEntry): boolean {
@@ -167,7 +167,7 @@ function historyLink(entry: CashLedgerEntry) {
 }
 
 /**
- * FEAT-046: in 全部账户 mode only 历史 on deposit / withdrawal rows with audit records (Q231); 修改 /
+ * FEAT-046: in 全部账户 mode only 历史 on deposit / withdrawal / fee rows with audit records (Q231); 修改 /
  * 删除 (Q217) and the 在交易列表中修改 / 在股票交易中修改 links (Q232) are hidden.
  */
 function actionsColumn(
@@ -228,7 +228,7 @@ interface CashLedgerTableProps {
 }
 
 /**
- * Paginated cash ledger (`GET /api/cash/ledger`), newest first. Deposit / withdrawal rows have
+ * Paginated cash ledger (`GET /api/cash/ledger`), newest first. Deposit / withdrawal / fee rows have
  * 修改 / 删除 / 历史 (FEAT-005). FEAT-046: in 全部账户 mode the merged ledger of all accounts with a
  * 账户 column and 账户余额 (Q228); read-only.
  */
@@ -259,6 +259,16 @@ export function CashLedgerTable({
         />
       ) : (
         <>
+          {/* 全部账户 has no 修改 button. */}
+          {!allAccounts && (
+            <Typography.Paragraph
+              type="secondary"
+              style={{ fontSize: 12, marginBottom: 8 }}
+              data-testid="cash-ledger-fee-hint"
+            >
+              {LEDGER_FEE_HINT}
+            </Typography.Paragraph>
+          )}
           <Table<CashLedgerEntry>
             rowKey="id"
             size="small"

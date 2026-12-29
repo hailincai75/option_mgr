@@ -18,6 +18,7 @@ const AC1: RangePnlBreakdown = {
   stock: { realizedPnl: '0.00', unrealizedPnlChange: '-150.00', unrealizedPnlFrom: '50.00', unrealizedPnlTo: '-100.00', pnl: '-150.00' },
   option: { realizedPnl: '68.70', unrealizedPnlChange: '-39.35', unrealizedPnlFrom: '-1.30', unrealizedPnlTo: '-40.65', pnl: '29.35' },
   total: { realizedPnl: '68.70', unrealizedPnlChange: '-189.35', unrealizedPnlFrom: '48.70', unrealizedPnlTo: '-140.65', pnl: '-120.65' },
+  accountFees: null,
   pendingFraction: null,
   unclassified: null,
 }
@@ -28,6 +29,7 @@ const AC2: RangePnlBreakdown = {
   stock: { realizedPnl: '0.00', unrealizedPnlChange: '-200.00', unrealizedPnlFrom: '100.00', unrealizedPnlTo: '-100.00', pnl: '-200.00' },
   option: { realizedPnl: '119.35', unrealizedPnlChange: '90.65', unrealizedPnlFrom: '-90.65', unrealizedPnlTo: '0.00', pnl: '210.00' },
   total: { realizedPnl: '119.35', unrealizedPnlChange: '-109.35', unrealizedPnlFrom: '9.35', unrealizedPnlTo: '-100.00', pnl: '10.00' },
+  accountFees: null,
   pendingFraction: null,
   unclassified: null,
 }
@@ -38,6 +40,7 @@ const AC7: RangePnlBreakdown = {
   stock: { realizedPnl: '0.00', unrealizedPnlChange: '-26.00', unrealizedPnlFrom: '50.00', unrealizedPnlTo: '24.00', pnl: '-26.00' },
   option: { realizedPnl: '0.00', unrealizedPnlChange: '30.00', unrealizedPnlFrom: '19.35', unrealizedPnlTo: '49.35', pnl: '30.00' },
   total: { realizedPnl: '0.00', unrealizedPnlChange: '4.00', unrealizedPnlFrom: '69.35', unrealizedPnlTo: '73.35', pnl: '-36.00' },
+  accountFees: null,
   pendingFraction: '-40.00',
   unclassified: null,
 }

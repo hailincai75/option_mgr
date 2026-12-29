@@ -201,7 +201,7 @@ public class CashLedgerService {
     }
 
     /**
-     * hasAuditLog of one page (lines of one account): DEPOSIT / WITHDRAWAL lines take the stored flag of their cash
+     * hasAuditLog of one page (lines of one account): DEPOSIT / WITHDRAWAL / FEE lines take the stored flag of their cash
      * transfer (one query for the page's transfers, none when the page has none); every other line stays false.
      */
     @Transactional(readOnly = true)
@@ -221,7 +221,8 @@ public class CashLedgerService {
     }
 
     private static boolean isTransfer(LedgerLine l) {
-        return l.sourceType() == CashSourceType.DEPOSIT || l.sourceType() == CashSourceType.WITHDRAWAL;
+        return l.sourceType() == CashSourceType.DEPOSIT || l.sourceType() == CashSourceType.WITHDRAWAL
+                || l.sourceType() == CashSourceType.FEE;
     }
 
     private CashLedgerEntryEntity entry(long accountId, long id) {

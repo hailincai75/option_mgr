@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Form, Input, Radio } from 'antd'
+import { Alert, App, Button, Card, Form, Input } from 'antd'
 import type { Rule } from 'antd/es/form'
 import { useState } from 'react'
 import { createCashTransfer } from '../../api/cash'
@@ -14,6 +14,8 @@ import {
   validateOccurredAt,
   validateRemark,
 } from './cashTransferValidation'
+import { TransferTypeField } from './TransferTypeField'
+import { transferTypeLabel } from './transferTypes'
 
 export interface CashTransferFormValues {
   type?: CashTransferType
@@ -58,7 +60,7 @@ interface CashTransferFormProps {
 }
 
 /**
- * 入金 / 出金 form (`POST /api/cash/transfers`). Time is entered as New York local time and sent
+ * 入金 / 出金 / 费用 form (`POST /api/cash/transfers`). Time is entered as New York local time and sent
  * as-is (`occurredAtLocal`); the backend converts it to UTC. On success all cash queries are
  * invalidated so the summary and ledger refresh. On failure the input is kept: field errors from
  * the backend go under the matching field, other errors (e.g. CASH_INSUFFICIENT) are shown as-is.
@@ -72,7 +74,7 @@ export function CashTransferForm({ onSaved }: CashTransferFormProps) {
   const mutation = useMutation({
     mutationFn: createCashTransfer,
     onSuccess: async (transfer) => {
-      void message.success(transfer.type === 'DEPOSIT' ? '入金已保存' : '出金已保存')
+      void message.success(`${transferTypeLabel(transfer.type)}已保存`)
       form.setFieldsValue(initialValues())
       onSaved?.()
       // Cash changes also change the home dashboard (FEAT-008); refresh everything derived from it.
@@ -109,7 +111,7 @@ export function CashTransferForm({ onSaved }: CashTransferFormProps) {
   }
 
   return (
-    <Card title="入金 / 出金" data-testid="cash-transfer-card">
+    <Card title="入金 / 出金 / 费用" data-testid="cash-transfer-card">
       <Form<CashTransferFormValues>
         form={form}
         layout="vertical"
@@ -118,16 +120,7 @@ export function CashTransferForm({ onSaved }: CashTransferFormProps) {
         data-testid="cash-transfer-form"
         style={{ maxWidth: 480 }}
       >
-        <Form.Item label="类型" name="type" rules={[{ required: true, message: '请选择类型' }]}>
-          <Radio.Group data-testid="cash-transfer-type">
-            <Radio value="DEPOSIT" data-testid="cash-transfer-type-deposit">
-              入金
-            </Radio>
-            <Radio value="WITHDRAWAL" data-testid="cash-transfer-type-withdrawal">
-              出金
-            </Radio>
-          </Radio.Group>
-        </Form.Item>
+        <TransferTypeField testIdPrefix="cash-transfer" />
         <Form.Item label="金额（USD）" name="amount" rules={[toRule(validateAmount)]}>
           <Input
             inputMode="decimal"

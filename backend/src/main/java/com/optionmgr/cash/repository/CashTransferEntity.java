@@ -14,7 +14,7 @@ import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** A deposit or withdrawal as entered by the user (amount positive, scale 2). */
+/** A deposit, withdrawal or account fee (FEAT-067) as entered by the user (amount positive, scale 2). */
 @Entity
 @Table(name = "cash_transfer")
 public class CashTransferEntity {

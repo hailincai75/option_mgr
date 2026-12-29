@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Form, Input, Modal, Radio, Space } from 'antd'
+import { Alert, App, Button, Form, Input, Modal, Space } from 'antd'
 import { useState } from 'react'
 import { updateCashTransfer } from '../../api/cash'
 import type { CashLedgerEntry, CashTransferType } from '../../api/types'
@@ -17,6 +17,8 @@ import {
   validateOccurredAt,
   validateRemark,
 } from './cashTransferValidation'
+import { TransferTypeField } from './TransferTypeField'
+import { isTransferType, transferTypeLabel } from './transferTypes'
 
 interface EditTransferValues {
   type: CashTransferType
@@ -33,13 +35,13 @@ const FIELD_NAMES: readonly (keyof EditTransferValues)[] = [
 ]
 
 interface EditTransferModalProps {
-  /** A DEPOSIT / WITHDRAWAL ledger entry; `sourceId` is the transfer id. */
+  /** A DEPOSIT / WITHDRAWAL / FEE ledger entry; `sourceId` is the transfer id. */
   entry: CashLedgerEntry
   onDone: () => void
 }
 
 /**
- * 修改入金/出金 dialog (FEAT-005, Q24): type, amount, time and remark, prefilled from the ledger
+ * 修改入金 / 出金 / 费用 dialog (FEAT-005, Q24; FEAT-067): type, amount, time and remark, prefilled from the ledger
  * entry (amount without its sign, time in New York). `PUT /api/cash/transfers/{id}`.
  */
 export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
@@ -73,7 +75,7 @@ export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
   return (
     <Modal
       open
-      title={`修改${entry.sourceType === 'DEPOSIT' ? '入金' : '出金'} #${String(entry.sourceId)}`}
+      title={`修改${transferTypeLabel(entry.sourceType)} #${String(entry.sourceId)}`}
       onCancel={onDone}
       footer={null}
       mask={{ closable: false }}
@@ -83,7 +85,7 @@ export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
         form={form}
         layout="vertical"
         initialValues={{
-          type: entry.sourceType === 'WITHDRAWAL' ? 'WITHDRAWAL' : 'DEPOSIT',
+          type: isTransferType(entry.sourceType) ? entry.sourceType : undefined,
           // The ledger amount is signed; the transfer amount is the same digits without the sign.
           amount: entry.amount.replace(/^[-+]/, ''),
           occurredAtLocal: toLocalDateTimeInputNY(entry.occurredAt),
@@ -95,16 +97,7 @@ export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
         }}
         data-testid="transfer-edit-form"
       >
-        <Form.Item label="类型" name="type" rules={[{ required: true, message: '请选择类型' }]}>
-          <Radio.Group>
-            <Radio value="DEPOSIT" data-testid="transfer-edit-type-deposit">
-              入金
-            </Radio>
-            <Radio value="WITHDRAWAL" data-testid="transfer-edit-type-withdrawal">
-              出金
-            </Radio>
-          </Radio.Group>
-        </Form.Item>
+        <TransferTypeField testIdPrefix="transfer-edit" />
         <Form.Item label="金额（USD）" name="amount" required rules={[toRule(validateAmount)]}>
           <Input inputMode="decimal" autoComplete="off" data-testid="transfer-edit-amount" />
         </Form.Item>

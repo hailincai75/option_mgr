@@ -41,6 +41,15 @@ class RealizedPlusUnrealizedTest {
     }
 
     @Test
+    void feat067_totalAfterFees() {
+        RealizedPlusUnrealized r = RealizedPlusUnrealized.of(realized("68.70", "0.00", "68.70"),
+                unrealized("0.00", "100.00", "100.00"), true);
+        assertThat(r.totalAfterFees(new BigDecimal("-25.00"))).hasToString("143.70");
+        assertThat(r.total()).hasToString("168.70");
+        assertThat(r.totalAfterFees(null)).isNull();
+    }
+
+    @Test
     void q339_nullWhenADateRangeIsSelected() {
         assertThat(RealizedPlusUnrealized.of(realized("-180.00", "0.00", "-180.00"),
                 unrealized("90.00", "200.00", "290.00"), false)).isNull();

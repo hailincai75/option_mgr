@@ -1,5 +1,7 @@
 # 列表行的 `hasAuditLog`（"历史"链接只在有审计记录时显示）
 
+> **FEAT-067 修订**：流水中 `sourceType` 为 `FEE` 的行与 `DEPOSIT` / `WITHDRAWAL` 相同，取资金记录的标记。见 [FEAT-067.md](FEAT-067.md)。
+
 > **FEAT-046 修订**：`X-Account-Id: ALL` 下 4 个列表的 `hasAuditLog` 不变（取该行记录上的标记）。审计接口仍不接受 `ALL`（Q225），所以前端点"历史"时先切换到该行 `accountId` 再查审计（Q231 B）。见 [FEAT-046.md](FEAT-046.md)。
 
 **新增字段，兼容变更**：没有新接口、没有删改字段；不认识该字段的客户端可以忽略它。数据库迁移 `V6__has_audit_log.sql` 只给 `option_trade`、`cash_transfer` 加了一列（见下），不影响任何已有字段的值。

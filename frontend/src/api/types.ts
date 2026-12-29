@@ -94,7 +94,11 @@ export interface RowAccountFields {
 }
 
 /** `POST /api/cash/transfers` → `type`. */
-export type CashTransferType = 'DEPOSIT' | 'WITHDRAWAL'
+export type CashTransferType =
+  | 'DEPOSIT'
+  | 'WITHDRAWAL'
+  /** FEAT-067 费用: lowers cash like a withdrawal, but not 净投入. */
+  | 'FEE'
 
 /** Contract: `POST /api/cash/transfers` request body. */
 export interface CreateCashTransferRequest {
@@ -123,8 +127,7 @@ export interface CashTransfer {
  * displayed as-is, so the type stays open.
  */
 export type CashSourceType =
-  | 'DEPOSIT'
-  | 'WITHDRAWAL'
+  | CashTransferType
   | 'OPTION_OPEN'
   | 'OPTION_CLOSE'
   /** FEAT-012: 到期作废 of a short put (amount "0.00", frozenChange negative). */
@@ -1192,6 +1195,11 @@ export interface Dashboard {
   cash: CashSummary
   realizedPnl: RealizedPnlFigure
   currentMonthRealizedPnl: RealizedPnlFigure
+  /**
+   * FEAT-067: account fees, already negative and not part of the realized figures; null = never
+   * any (optional for older responses). `currentMonth` is "0.00" when only this month has none.
+   */
+  accountFees?: { total: MoneyString; currentMonth: MoneyString } | null
   positions: {
     positionCount: number
     frozenTotal: MoneyString
@@ -1252,6 +1260,13 @@ export interface PnlSummary {
   unrealized?: PnlUnrealized
   /** FEAT-063 (Q339): realized + current unrealized; only without a date range, else null. */
   realizedPlusUnrealized?: PnlRealizedPlusUnrealized | null
+  /**
+   * FEAT-067: account fees in the date range, already negative, not part of any other total;
+   * null = none (optional for older responses).
+   */
+  accountFees?: MoneyString | null
+  /** FEAT-067: backend sum; null with a date range or without fees. */
+  realizedPlusUnrealizedAfterFees?: MoneyString | null
 }
 
 /** FEAT-063: `pnl-summary.unrealized` = the FEAT-017 unrealized-summary + quote time (Q341). */
@@ -2418,6 +2433,11 @@ export interface RangePnlBreakdown {
   total: RangePnlSource
   /** Null when zero: the row is not shown. */
   pendingFraction: MoneyString | null
+  /**
+   * FEAT-067: account fees in the range, already negative; null = none (optional for older
+   * responses). Included in `total.pnl`.
+   */
+  accountFees?: MoneyString | null
   unclassified: MoneyString | null
 }
 
