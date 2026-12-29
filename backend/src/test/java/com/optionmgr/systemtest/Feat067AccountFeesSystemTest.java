@@ -38,10 +38,12 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
         assertThat(transferRow(JIA, 3).get("hasAuditLog").asBoolean()).isFalse();
 
         assertThat(convertX()).isEqualTo(parse("""
-                { "id": 3, "type": "FEE", "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z", "remark": "合股手续费",
+                { "id": 3, "type": "FEE", "symbol": null, "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z",
+                  "occurredAtLocal": "2026-12-15T11:00:00", "remark": "合股手续费",
                   "ledgerEntryId": 5, "createdAt": "2026-12-15T16:05:00Z" }"""));
         assertThat(transferRow(JIA, 3)).isEqualTo(parse("""
                 { "accountId": 1, "accountName": "测试甲", "id": 5, "occurredAt": "2026-12-15T16:00:00Z",
+                  "occurredAtLocal": "2026-12-15T11:00:00", "symbol": null,
                   "sourceType": "FEE", "sourceId": 3, "amount": "-25.00", "balanceAfter": "4124.35",
                   "frozenChange": "0.00", "description": null, "remark": "合股手续费", "hasAuditLog": true }"""));
         assertThat(cashLine(JIA)).isEqualTo("4043.70 0.00 4043.70");
@@ -55,8 +57,8 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
         assertThat(a).isEqualTo(parse("""
                 { "operatedAt": "2026-12-16T22:00:00Z", "operation": "UPDATE", "objectType": "CASH_TRANSFER", "objectId": 3,
                   "summary": "出金 25.00",
-                  "before": { "id": 3, "type": "WITHDRAWAL", "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z", "occurredAtLocal": "2026-12-15T11:00:00", "remark": "合股手续费" },
-                  "after": { "id": 3, "type": "FEE", "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z", "occurredAtLocal": "2026-12-15T11:00:00", "remark": "合股手续费" },
+                  "before": { "id": 3, "type": "WITHDRAWAL", "symbol": null, "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z", "occurredAtLocal": "2026-12-15T11:00:00", "remark": "合股手续费" },
+                  "after": { "id": 3, "type": "FEE", "symbol": null, "amount": "25.00", "occurredAt": "2026-12-15T16:00:00Z", "occurredAtLocal": "2026-12-15T11:00:00", "remark": "合股手续费" },
                   "changes": [ { "field": "type", "label": "类型", "before": "出金", "after": "费用", "text": "类型：出金 → 费用" } ],
                   "sideEffects": [], "expirationAdjustment": null }"""));
         assertThat(transferAudits(JIA, 2)).isEmpty();
@@ -78,7 +80,7 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                   "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "50.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "100.00", "pnl": "50.00" },
                   "option": { "realizedPnl": "68.70", "unrealizedPnlChange": "0.65", "unrealizedPnlFrom": "-0.65", "unrealizedPnlTo": "0.00", "pnl": "69.35" },
                   "total": { "realizedPnl": "68.70", "unrealizedPnlChange": "50.65", "unrealizedPnlFrom": "49.35", "unrealizedPnlTo": "100.00", "pnl": "94.35" },
-                  "accountFees": "-25.00", "pendingFraction": null, "unclassified": null }"""));
+                  "dividends": null, "interest": null, "accountFees": "-25.00", "pendingFraction": null, "unclassified": null }"""));
         assertAc2(history(JIA, "?range=ALL"));
     }
 
@@ -155,12 +157,12 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                     "total": { "marketValue": "5100.00", "unrealizedPnl": "100.00", "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0 },
                     "excludedLabel": null, "quotesLastSuccessAt": "2026-12-16T21:20:00Z", "quotesLastSuccessAtLocal": "2026-12-16T16:20:00" },
                   "realizedPlusUnrealized": { "option": "68.70", "stock": "100.00", "total": "168.70" },
-                  "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "143.70",
+                  "dividends": null, "interest": null, "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "143.70",
                   "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16" },
                   "allTime": {
                     "option": { "realizedPnl": "68.70", "unrealizedPnl": "0.00", "pnl": "68.70" },
                     "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
-                    "beforeFees": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "168.70" },
+                    "dividends": null, "interest": null, "beforeFees": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "168.70" },
                     "accountFees": "-25.00",
                     "total": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "143.70" } },
                   "monthSeries": [
@@ -168,7 +170,10 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                       "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
                   "symbolRanking": [
                     { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
-                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ] }"""));
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
+                  "symbolTable": [
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" }, "dividends": null } ] }"""));
         assertPnlPageEqualsHistory(JIA);
 
         JsonNode day15 = pnl(JIA, days("2026-12-15", "2026-12-15"));
@@ -194,7 +199,7 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                   "currentMonthRealizedPnl": { "closedCount": 1, "total": "68.70" },
                   "positions": { "positionCount": 0, "frozenTotal": "0.00", "expiringWithin7DaysCount": 0, "expiredUnprocessedCount": 0 },
                   "stockPositions": { "positionCount": 1 },
-                  "accountFees": { "total": "-25.00", "currentMonth": "-25.00" } }"""));
+                  "dividends": null, "interest": null, "accountFees": { "total": "-25.00", "currentMonth": "-25.00" } }"""));
     }
 
     /** Every read that shows trades; fees must not appear in any of them (rule 5). */
@@ -276,7 +281,7 @@ class Feat067AccountFeesSystemTest extends Feat067AccountFeesSystemTestBase {
                   "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "-26.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "24.00", "pnl": "-26.00" },
                   "option": { "realizedPnl": "0.00", "unrealizedPnlChange": "0.00", "unrealizedPnlFrom": "0.00", "unrealizedPnlTo": "0.00", "pnl": "0.00" },
                   "total": { "realizedPnl": "0.00", "unrealizedPnlChange": "-26.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "24.00", "pnl": "-81.00" },
-                  "accountFees": "-15.00", "pendingFraction": "-40.00", "unclassified": null }"""));
+                  "dividends": null, "interest": null, "accountFees": "-15.00", "pendingFraction": "-40.00", "unclassified": null }"""));
         JsonNode whole = history(JIA, R1518);
         assertRows(whole, "-28.00", "1.00 -14.00 (50.00 -> 36.00) -13.00", ZERO_ROW, "1.00 -14.00 (50.00 -> 36.00) -28.00",
                 "-15.00", null);

@@ -220,9 +220,9 @@ test.describe('FEAT-063 盈亏汇总页显示当前未实现盈亏', () => {
     expect(await colorOf(id(page, 'pnl-combined-total'))).toBe('green')
     // the tables stay realized only (no unrealized column)
     await gotoTab(page, 'realized')
-    for (const card of ['pnl-by-symbol', 'pnl-by-month']) {
+    for (const [card, sum] of [['pnl-by-symbol', '已实现合计'], ['pnl-by-month', '合计']] as const) { // 已实现合计: FEAT-070
       const headers = (await id(page, card).locator('thead th').allTextContents()).map((h) => h.trim())
-      expect(headers.slice(1)).toEqual(['笔数', '期权', '股票', '合计'])
+      expect(headers.slice(1)).toEqual(['笔数', '期权', '股票', sum])
     }
   })
 

@@ -27,7 +27,7 @@ import org.springframework.http.HttpMethod;
  *
  * <p>Every {@link #history(String, String)} is checked by {@link Feat066RangePnlBreakdownSystemTestBase} (rows add up to
  * {@code total.pnl}, {@code unclassified} null, {@code accountFees} = ledger = P&L summary) and here: 净投入 of each
- * point = DEPOSIT + WITHDRAWAL ledger rows up to that date — never a FEE — and cash = all rows. No test of this feature
+ * point = DEPOSIT + WITHDRAWAL ledger rows up to that date — never a FEE, DIVIDEND or INTEREST — and cash = all rows. No test of this feature
  * records a stock transfer in, the other part of 净投入.
  */
 abstract class Feat067AccountFeesSystemTestBase extends Feat066RangePnlBreakdownSystemTestBase {
@@ -221,11 +221,11 @@ abstract class Feat067AccountFeesSystemTestBase extends Feat066RangePnlBreakdown
         return c.get("totalCash").asText() + " " + c.get("frozenCash").asText() + " " + c.get("availableCash").asText();
     }
 
-    /** The transfer's ledger row (any of the three types). */
+    /** The transfer's ledger row (any of the five types, FEAT-068). */
     JsonNode transferRow(String account, long id) {
         for (JsonNode e : okAs(account, LEDGER + "?size=100").get("items")) {
             if (e.get("sourceId").asLong() == id
-                    && List.of("DEPOSIT", "WITHDRAWAL", "FEE").contains(e.get("sourceType").asText())) {
+                    && List.of("DEPOSIT", "WITHDRAWAL", "FEE", "DIVIDEND", "INTEREST").contains(e.get("sourceType").asText())) {
                 return e;
             }
         }
@@ -239,9 +239,13 @@ abstract class Feat067AccountFeesSystemTestBase extends Feat066RangePnlBreakdown
     /** 扣除费用后合计 (or the combined total without fees) = 累计盈亏 of the last point of 账户表现. */
     void assertPnlPageEqualsHistory(String account) {
         JsonNode p = pnl(account, "");
-        JsonNode shown = p.get("realizedPlusUnrealizedAfterFees").isNull()
-                ? p.get("realizedPlusUnrealized").get("total") : p.get("realizedPlusUnrealizedAfterFees");
-        assertThat(shown.asText()).as("盈亏汇总 = 账户表现 of %s", account)
+        // without fees the after-fees total is null and the combined total leaves dividends and interest out (FEAT-068)
+        BigDecimal shown = p.get("realizedPlusUnrealizedAfterFees").isNull()
+                ? amount(p.get("realizedPlusUnrealized").get("total")).add(income(p))
+                : amount(p.get("realizedPlusUnrealizedAfterFees"));
+        assertThat(p.get("allTime").get("total").get("pnl").asText()).as("累计盈亏 of the card")
+                .isEqualTo(shown.toPlainString());
+        assertThat(shown.toPlainString()).as("盈亏汇总 = 账户表现 of %s", account)
                 .isEqualTo(history(account).get("summary").get("latest").get("cumulativePnl").asText());
     }
 

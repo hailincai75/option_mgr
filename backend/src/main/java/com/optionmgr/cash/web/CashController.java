@@ -20,6 +20,8 @@ import com.optionmgr.cash.web.CashDtos.CreateTransferRequest;
 import com.optionmgr.cash.web.CashDtos.LedgerEntryResponse;
 import com.optionmgr.cash.web.CashDtos.LedgerPageResponse;
 import com.optionmgr.cash.web.CashDtos.TransferResponse;
+import com.optionmgr.cash.repository.CashTransferEntity;
+import com.optionmgr.common.time.MarketTime;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -35,7 +37,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** FEAT-007 cash account API; FEAT-005 edit / delete of deposits and withdrawals; FEAT-067 fees. */
+/** FEAT-007 cash account API; FEAT-005 edit / delete of deposits and withdrawals; FEAT-067 fees; FEAT-068 dividends and interest. */
 @RestController
 @RequestMapping("/api/cash")
 public class CashController {
@@ -43,6 +45,7 @@ public class CashController {
     private final CashLedgerService ledger;
     private final CashTransferService transfers;
     private final CashTransferEditService edits;
+
     public CashController(CashLedgerService ledger, CashTransferService transfers, CashTransferEditService edits) {
         this.ledger = ledger;
         this.transfers = transfers;
@@ -65,24 +68,29 @@ public class CashController {
     @PostMapping("/transfers")
     @ResponseStatus(HttpStatus.CREATED)
     public TransferResponse createTransfer(AccountRef account, @Valid @RequestBody CreateTransferRequest req) {
-        CashTransferService.Result r = transfers.create(account.id(), new CashTransferService.Command(
-                req.type(), req.amount(), req.occurredAtLocal(), req.remark()));
-        var t = r.transfer();
-        return new TransferResponse(t.getId(), t.getType(), t.getAmount(), t.getOccurredAt(), t.getRemark(),
-                r.ledgerEntry().getId(), t.getCreatedAt());
+        CashTransferService.Result r = transfers.create(account.id(), command(req));
+        return response(r);
     }
 
-    /** FEAT-005: edit a deposit / withdrawal / fee (same body as POST). */
+    private static CashTransferService.Command command(CreateTransferRequest req) {
+        return new CashTransferService.Command(req.type(), req.symbol() == null ? null : req.symbol().value(),
+                req.symbol() != null, req.amount(), req.occurredAtLocal(), req.remark());
+    }
+
+    private static TransferResponse response(CashTransferService.Result r) {
+        CashTransferEntity t = r.transfer();
+        return new TransferResponse(t.getId(), t.getType(), t.getSymbol(), t.getAmount(), t.getOccurredAt(),
+                MarketTime.localSeconds(t.getOccurredAt()), t.getRemark(), r.ledgerEntry().getId(), t.getCreatedAt());
+    }
+
+    /** FEAT-005: edit a cash transfer of any type (same body as POST; an absent symbol keeps the stored one). */
     @PutMapping("/transfers/{id}")
     public TransferResponse updateTransfer(AccountRef account, @PathVariable long id, @Valid @RequestBody CreateTransferRequest req) {
-        CashTransferService.Result r = edits.update(account.id(), id, new CashTransferService.Command(
-                req.type(), req.amount(), req.occurredAtLocal(), req.remark()));
-        var t = r.transfer();
-        return new TransferResponse(t.getId(), t.getType(), t.getAmount(), t.getOccurredAt(), t.getRemark(),
-                r.ledgerEntry().getId(), t.getCreatedAt());
+        CashTransferService.Result r = edits.update(account.id(), id, command(req));
+        return response(r);
     }
 
-    /** FEAT-005: delete a deposit / withdrawal / fee. */
+    /** FEAT-005: delete a cash transfer of any type. */
     @DeleteMapping("/transfers/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteTransfer(AccountRef account, @PathVariable long id) {
@@ -103,16 +111,16 @@ public class CashController {
         }
         AccountRows.Page<AccountRows.Row<LedgerLine>> p = AccountRows.page(AccountRows.sorted(rows, LEDGER_ORDER),
                 page, size);
-        // hasAuditLog of the page's deposit / withdrawal / fee lines, per account
+        // hasAuditLog and symbol of the page's cash transfers, per account
         Map<Long, List<LedgerLine>> byAccount = new LinkedHashMap<>();
         p.items().forEach(r -> byAccount.computeIfAbsent(r.accountId(), a -> new ArrayList<>()).add(r.value()));
-        Map<Long, LedgerLine> flagged = new HashMap<>();
-        byAccount.forEach((accountId, lines) -> ledger.withTransferFlags(accountId, lines)
-                .forEach(l -> flagged.put(l.id(), l)));
+        Map<Long, LedgerLine> detailed = new HashMap<>();
+        byAccount.forEach((accountId, lines) -> ledger.withTransferDetails(accountId, lines)
+                .forEach(l -> detailed.put(l.id(), l)));
         return new LedgerPageResponse(p.items().stream().map(r -> {
-            LedgerLine l = flagged.get(r.value().id());
-            return new LedgerEntryResponse(r.accountId(), r.accountName(), l.id(), l.occurredAt(), l.sourceType(),
-                    l.sourceId(), l.amount(), l.balanceAfter(), l.frozenChange(), l.description(), l.remark(),
+            LedgerLine l = detailed.get(r.value().id());
+            return new LedgerEntryResponse(r.accountId(), r.accountName(), l.id(), l.occurredAt(),
+                    MarketTime.localSeconds(l.occurredAt()), l.sourceType(), l.sourceId(), l.symbol(), l.amount(), l.balanceAfter(), l.frozenChange(), l.description(), l.remark(),
                     l.hasAuditLog());
         }).toList(), page, size, p.totalItems(), p.totalPages());
     }

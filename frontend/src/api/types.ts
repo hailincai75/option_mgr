@@ -99,6 +99,9 @@ export type CashTransferType =
   | 'WITHDRAWAL'
   /** FEAT-067 费用: lowers cash like a withdrawal, but not 净投入. */
   | 'FEE'
+  /** FEAT-068 股息 / 利息: raise cash like a deposit, but not 净投入. */
+  | 'DIVIDEND'
+  | 'INTEREST'
 
 /** Contract: `POST /api/cash/transfers` request body. */
 export interface CreateCashTransferRequest {
@@ -109,12 +112,19 @@ export interface CreateCashTransferRequest {
   occurredAtLocal: LocalDateTimeString
   /** At most 500 characters; null / blank = no remark. */
   remark: string | null
+  /**
+   * FEAT-068: only with `DIVIDEND` (rejected with any other type), null = none. Left out in an edit
+   * of a dividend, the old symbol is kept.
+   */
+  symbol?: string | null
 }
 
 /** Contract: `POST /api/cash/transfers` → 201. */
 export interface CashTransfer {
   id: number
   type: CashTransferType
+  /** FEAT-068: a dividend's symbol (optional for older responses). */
+  symbol?: string | null
   amount: MoneyString
   occurredAt: InstantString
   remark: string | null
@@ -149,6 +159,11 @@ export interface CashLedgerEntry extends RowAccountFields {
   occurredAt: InstantString
   sourceType: CashSourceType
   sourceId: number
+  /**
+   * FEAT-068: a dividend's symbol; null without one and for every other type, trades included
+   * (optional for older responses).
+   */
+  symbol?: string | null
   /** Signed: inflow positive, outflow negative. */
   amount: MoneyString
   /** Total cash after this entry (in (occurredAt, id) order). */
@@ -1200,6 +1215,9 @@ export interface Dashboard {
    * any (optional for older responses). `currentMonth` is "0.00" when only this month has none.
    */
   accountFees?: { total: MoneyString; currentMonth: MoneyString } | null
+  /** FEAT-068: positive, otherwise like `accountFees`. */
+  dividends?: { total: MoneyString; currentMonth: MoneyString } | null
+  interest?: { total: MoneyString; currentMonth: MoneyString } | null
   positions: {
     positionCount: number
     frozenTotal: MoneyString
@@ -1227,6 +1245,14 @@ export interface PnlSymbolRow {
   realizedPnl: MoneyString
   option: PnlBreakdown
   stock: PnlBreakdown
+}
+
+/** FEAT-070: a row of the 按标的 table. */
+export interface PnlSymbolTableRow extends Omit<PnlSymbolRow, 'symbol'> {
+  /** Null: the dividends without a symbol (at most one such row, the last). */
+  symbol: string | null
+  /** In the range, not part of `realizedPnl`; null = none. */
+  dividends: MoneyString | null
 }
 
 export interface PnlMonthRow {
@@ -1276,11 +1302,14 @@ export interface PnlAllTimeRow {
 export interface PnlAllTime {
   option: PnlAllTimeRow
   stock: PnlAllTimeRow
-  /** Null without any fee, like `accountFees`. */
+  /** FEAT-068: null = never any (optional for older responses). */
+  dividends?: MoneyString | null
+  interest?: MoneyString | null
+  /** `pnl` includes dividends and interest. Null without any fee, like `accountFees`. */
   beforeFees: PnlAllTimeRow | null
   /** Already negative. */
   accountFees: MoneyString | null
-  /** `pnl` = 累计盈亏, with the fees; the other two are without. */
+  /** `pnl` = 累计盈亏, with dividends, interest and fees; the other two are without. */
   total: PnlAllTimeRow
 }
 
@@ -1304,6 +1333,9 @@ export interface PnlSummary {
   unrealized: PnlUnrealized
   /** FEAT-067: fees in the range, already negative, not part of any other total; null = none. */
   accountFees: MoneyString | null
+  /** FEAT-068: in the range, like `accountFees` but positive (optional for older responses). */
+  dividends?: MoneyString | null
+  interest?: MoneyString | null
   // FEAT-069
   period: ReportPeriod
   allTime: PnlAllTime
@@ -1311,6 +1343,11 @@ export interface PnlSummary {
   monthSeries: PnlMonthRow[]
   /** The rows of `bySymbol`, highest P&L first. */
   symbolRanking: PnlSymbolRow[]
+  /**
+   * FEAT-070: `symbolRanking` with dividends, then the symbols with dividends only, then the ones
+   * without a symbol. In display order; optional for older responses.
+   */
+  symbolTable?: PnlSymbolTableRow[]
 }
 
 /** FEAT-063: `pnl-summary.unrealized` = the FEAT-017 unrealized-summary + quote time (Q341). */
@@ -2153,7 +2190,9 @@ export interface UnderlyingSummaryGroup extends RowAccountFields {
   marketValue: MoneyString | null
   /** Sum of this symbol's OK rows' unrealized P&L; null when no row is included. */
   unrealizedPnl: MoneyString | null
-  /** realized + (unrealized ?? 0); never null. */
+  /** FEAT-070: all-time dividends of the group's account; null = none (optional for older responses). */
+  dividends?: MoneyString | null
+  /** realized + (unrealized ?? 0) + (dividends ?? 0); never null. */
   totalPnl: MoneyString
   /** Sum of the option rows' `openingNetTotal` (short +, long −); null without option positions. */
   netPremium: MoneyString | null
@@ -2431,6 +2470,9 @@ export interface RangePnlBreakdown {
    * responses). Included in `total.pnl`.
    */
   accountFees?: MoneyString | null
+  /** FEAT-068: like `accountFees`, but positive. */
+  dividends?: MoneyString | null
+  interest?: MoneyString | null
   unclassified: MoneyString | null
 }
 

@@ -8,7 +8,6 @@ import com.optionmgr.audit.service.AuditService;
 import com.optionmgr.cash.domain.CashMovement;
 import com.optionmgr.cash.domain.CashReplay;
 import com.optionmgr.cash.domain.CashShortfallMessages;
-import com.optionmgr.cash.domain.CashSourceType;
 import com.optionmgr.cash.domain.ReplayStep;
 import com.optionmgr.cash.domain.TransferType;
 import com.optionmgr.cash.repository.CashLedgerEntryEntity;
@@ -22,7 +21,6 @@ import com.optionmgr.common.time.MarketTime;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,15 +30,12 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FEAT-005: edit or delete a deposit / withdrawal / fee (Q24, Q40), replayed under Q19 and audited (Q12). */
+/** FEAT-005: edit or delete a cash transfer of any type (Q24, Q40), replayed under Q19 and audited (Q12). */
 @Service
 public class CashTransferEditService {
 
     public static final String NO_CHANGES_MESSAGE = "没有修改";
 
-    private static final Set<CashSourceType> TRANSFER_SOURCES =
-            Set.of(CashSourceType.DEPOSIT, CashSourceType.WITHDRAWAL, CashSourceType.FEE);
-    private static final DateTimeFormatter LOCAL_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
 
     private final CashTransferRepository transfers;
     private final CashLedgerService ledger;
@@ -68,7 +63,10 @@ public class CashTransferEditService {
         }
         BigDecimal amount = Money.of(cmd.amount());
         String remark = cmd.remark() == null || cmd.remark().isBlank() ? null : cmd.remark();
-        if (cmd.type() == transfer.getType() && amount.compareTo(transfer.getAmount()) == 0
+        // FEAT-068: a request without the symbol field keeps a dividend's symbol; any other type has none
+        String symbol = cmd.type() == TransferType.DIVIDEND && !cmd.symbolGiven() ? transfer.getSymbol() : cmd.symbol();
+        if (cmd.type() == transfer.getType() && Objects.equals(symbol, transfer.getSymbol())
+                && amount.compareTo(transfer.getAmount()) == 0
                 && occurredAt.equals(transfer.getOccurredAt()) && Objects.equals(remark, transfer.getRemark())) {
             throw new ApiException(ErrorCode.NO_CHANGES, NO_CHANGES_MESSAGE);
         }
@@ -79,7 +77,7 @@ public class CashTransferEditService {
         rejectNegative(steps, "修改");
 
         Map<String, Object> before = snapshot(transfer);
-        transfer.update(cmd.type(), amount, occurredAt, remark);
+        transfer.update(cmd.type(), symbol, amount, occurredAt, remark);
         transfer.markAudited();
         ledger.updateEntry(accountId, entry.getId(), occurredAt, cmd.type().sourceType(), signed, Money.ZERO, null, remark);
         Map<String, Object> after = snapshot(transfer);
@@ -107,7 +105,7 @@ public class CashTransferEditService {
     }
 
     private CashLedgerEntryEntity entryOf(CashTransferEntity t) {
-        return Optional.ofNullable(ledger.findBySources(t.getAccountId(), TRANSFER_SOURCES, List.of(t.getId())).get(t.getId()))
+        return Optional.ofNullable(ledger.findBySources(t.getAccountId(), TransferType.sourceTypes(), List.of(t.getId())).get(t.getId()))
                 .orElseThrow(() -> new IllegalStateException("ledger entry missing for transfer " + t.getId()));
     }
 
@@ -121,9 +119,10 @@ public class CashTransferEditService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.getId());
         m.put("type", t.getType());
+        m.put("symbol", t.getSymbol()); // FEAT-068: absent in older audit records
         m.put("amount", t.getAmount());
         m.put("occurredAt", t.getOccurredAt());
-        m.put("occurredAtLocal", LOCAL_SECONDS.format(MarketTime.toLocal(t.getOccurredAt())));
+        m.put("occurredAtLocal", MarketTime.localSeconds(t.getOccurredAt()));
         m.put("remark", t.getRemark());
         return m;
     }
@@ -133,16 +132,21 @@ public class CashTransferEditService {
             case DEPOSIT -> "入金";
             case WITHDRAWAL -> "出金";
             case FEE -> "费用";
+            case DIVIDEND -> "股息";
+            case INTEREST -> "利息";
         };
     }
 
     private static String summary(Map<String, Object> s) {
-        return typeLabel(s.get("type")) + " " + Money.display((BigDecimal) s.get("amount"));
+        String symbol = (String) s.get("symbol");
+        return typeLabel(s.get("type")) + (symbol == null ? " " : " " + symbol + " ")
+                + Money.display((BigDecimal) s.get("amount"));
     }
 
     private static List<FieldChange> changes(Map<String, Object> b, Map<String, Object> a) {
         return new FieldChanges()
                 .compare("type", "类型", typeLabel(b.get("type")), typeLabel(a.get("type")))
+                .compare("symbol", "标的", (String) b.get("symbol"), (String) a.get("symbol"))
                 .compare("amount", "金额", Money.display((BigDecimal) b.get("amount")),
                         Money.display((BigDecimal) a.get("amount")))
                 .compare("occurredAt", "时间", MarketTime.displayMinute((Instant) b.get("occurredAt")),

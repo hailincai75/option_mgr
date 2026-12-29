@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * FEAT-023 per-underlying P&amp;L summary of the account (strategy page cards); FEAT-047: with
  * {@code X-Account-Id: ALL} one group per account + symbol (Q224 A), every group carrying its account.
+ * FEAT-070: {@code dividends} (null without any), included in {@code totalPnl}.
  */
 @RestController
 @RequestMapping("/api/positions/underlying-summary")
@@ -39,14 +40,15 @@ public class UnderlyingSummaryController {
     }
 
     public record GroupResponse(long accountId, String accountName, String symbol, RealizedResponse realized,
-                                BigDecimal marketValue, BigDecimal unrealizedPnl, BigDecimal totalPnl,
-                                BigDecimal netPremium, int optionPositionCount, boolean hasStockPosition,
-                                int includedCount, int noQuoteCount, int expiredPendingCount, String excludedLabel) {
+                                BigDecimal dividends, BigDecimal marketValue, BigDecimal unrealizedPnl,
+                                BigDecimal totalPnl, BigDecimal netPremium, int optionPositionCount,
+                                boolean hasStockPosition, int includedCount, int noQuoteCount,
+                                int expiredPendingCount, String excludedLabel) {
 
         static GroupResponse of(AccountRows.Row<UnderlyingSummary.Group> row) {
             UnderlyingSummary.Group g = row.value();
             return new GroupResponse(row.accountId(), row.accountName(), g.symbol(),
-                    RealizedResponse.of(g.realized()), g.marketValue(),
+                    RealizedResponse.of(g.realized()), g.dividends(), g.marketValue(),
                     g.unrealizedPnl(), g.totalPnl(), g.netPremium(), g.optionPositionCount(), g.hasStockPosition(),
                     g.includedCount(), g.noQuoteCount(), g.expiredPendingCount(), g.excludedLabel());
         }

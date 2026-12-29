@@ -6,6 +6,7 @@ import com.optionmgr.cash.domain.CashReplay;
 import com.optionmgr.cash.domain.CashSourceType;
 import com.optionmgr.cash.domain.InsertionCheck;
 import com.optionmgr.cash.domain.ReplayStep;
+import com.optionmgr.cash.domain.TransferType;
 import com.optionmgr.cash.repository.CashAccountEntity;
 import com.optionmgr.cash.repository.CashAccountRepository;
 import com.optionmgr.cash.repository.CashLedgerEntryEntity;
@@ -176,8 +177,8 @@ public class CashLedgerService {
 
     /**
      * Every ledger line of the account, newest first (same instant: later entry first), each with the account's own
-     * running total after it (recomputed by replay); {@code hasAuditLog} not yet set (see
-     * {@link #withTransferFlags}). FEAT-046: the ledger endpoint merges and pages these lines of every account.
+     * running total after it (recomputed by replay); {@code hasAuditLog} and {@code symbol} not yet set (see
+     * {@link #withTransferDetails}). FEAT-046: the ledger endpoint merges and pages these lines of every account.
      */
     @Transactional(readOnly = true)
     public List<LedgerLine> lines(long accountId) {
@@ -193,7 +194,7 @@ public class CashLedgerService {
                 throw new IllegalStateException("ledger replay order mismatch");
             }
             lines.add(new LedgerLine(e.getId(), e.getOccurredAt(), e.getSourceType(), e.getSourceId(),
-                    e.getAmount(), step.after().total(), e.getFrozenChange(), e.getDescription(), e.getRemark(),
+                    null, e.getAmount(), step.after().total(), e.getFrozenChange(), e.getDescription(), e.getRemark(),
                     false));
         }
         Collections.reverse(lines);
@@ -201,28 +202,28 @@ public class CashLedgerService {
     }
 
     /**
-     * hasAuditLog of one page (lines of one account): DEPOSIT / WITHDRAWAL / FEE lines take the stored flag of their cash
-     * transfer (one query for the page's transfers, none when the page has none); every other line stays false.
+     * hasAuditLog and symbol of one page (lines of one account): the lines of cash transfers take them from their
+     * transfer (one query for the page's transfers, none when the page has none); every other line stays unchanged.
      */
     @Transactional(readOnly = true)
-    public List<LedgerLine> withTransferFlags(long accountId, List<LedgerLine> pageLines) {
+    public List<LedgerLine> withTransferDetails(long accountId, List<LedgerLine> pageLines) {
         Set<Long> transferIds = pageLines.stream().filter(CashLedgerService::isTransfer).map(LedgerLine::sourceId)
                 .collect(Collectors.toSet());
         if (transferIds.isEmpty()) {
             return List.copyOf(pageLines);
         }
-        Set<Long> flagged = transfers.findAllById(transferIds).stream()
-                .filter(t -> t.getAccountId() == accountId && t.hasAuditLog())
-                .map(CashTransferEntity::getId).collect(Collectors.toSet());
-        return pageLines.stream().map(l -> isTransfer(l) && flagged.contains(l.sourceId())
-                ? new LedgerLine(l.id(), l.occurredAt(), l.sourceType(), l.sourceId(), l.amount(), l.balanceAfter(),
-                        l.frozenChange(), l.description(), l.remark(), true)
-                : l).toList();
+        Map<Long, CashTransferEntity> byId = transfers.findAllById(transferIds).stream()
+                .filter(t -> t.getAccountId() == accountId)
+                .collect(Collectors.toMap(CashTransferEntity::getId, t -> t));
+        return pageLines.stream().map(l -> {
+            CashTransferEntity t = isTransfer(l) ? byId.get(l.sourceId()) : null;
+            return t == null ? l : new LedgerLine(l.id(), l.occurredAt(), l.sourceType(), l.sourceId(), t.getSymbol(),
+                    l.amount(), l.balanceAfter(), l.frozenChange(), l.description(), l.remark(), t.hasAuditLog());
+        }).toList();
     }
 
     private static boolean isTransfer(LedgerLine l) {
-        return l.sourceType() == CashSourceType.DEPOSIT || l.sourceType() == CashSourceType.WITHDRAWAL
-                || l.sourceType() == CashSourceType.FEE;
+        return TransferType.sourceTypes().contains(l.sourceType());
     }
 
     private CashLedgerEntryEntity entry(long accountId, long id) {

@@ -37,7 +37,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 /**
  * QA system test for the FEAT-067 upgrade (V27, only the CHECK of {@code cash_transfer.type}; AC 10 / rule 8) on a
- * temporary H2 file — never backend/data. The V26 database is made by taking V27 back ({@link V27AccountFeeUndo}).
+ * temporary H2 file — never backend/data. The V26 database is made by taking V28 and V27 back ({@link V28DividendsInterestUndo}, {@link V27AccountFeeUndo}).
  *
  * <p>Data of account 1: 12-14 deposit 10,000.00 (remark edited → one audit record), STO / BTC QRTV 2027-01-15 40P 119.35
  * / 80.65 (+38.70); 12-15 withdraw 25.00 "合股手续费".
@@ -123,11 +123,23 @@ class Feat067AccountFeesMigrationSystemTest {
                 + "AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history' ORDER BY table_name",
                 String.class)) {
             out.put(t, db.queryForList("SELECT * FROM " + t).stream().map(row -> {
+                if (t.equals("cash_transfer")) {
+                    row.remove("symbol"); // V28, checked in the test
+                }
                 row.replaceAll((k, v) -> v instanceof byte[] b ? new String(b, StandardCharsets.UTF_8) : v);
                 return row.toString();
             }).sorted().toList());
         }
         return out;
+    }
+
+    /** The rows without V28's column, which must be there. */
+    private static List<Map<String, Object>> withoutSymbol(List<Map<String, Object>> rows) {
+        rows.forEach(r -> {
+            assertThat(r).containsKey("symbol");
+            r.remove("symbol");
+        });
+        return rows;
     }
 
     private static String last(JsonNode history) {
@@ -155,7 +167,8 @@ class Feat067AccountFeesMigrationSystemTest {
         }
         JdbcTemplate db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
         assertThat(db.queryForObject("SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success",
-                Integer.class)).as("V27 is the latest migration (undo later ones here)").isEqualTo(27);
+                Integer.class)).as("V28 is the latest migration (undo later ones here)").isEqualTo(28);
+        V28DividendsInterestUndo.SQL.forEach(db::execute); // FEAT-068, applied after V27
         V27AccountFeeUndo.SQL.forEach(db::execute);
         assertThatThrownBy(() -> db.execute(INSERT.formatted("FEE"))).as("the V26 schema")
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -172,11 +185,14 @@ class Feat067AccountFeesMigrationSystemTest {
         try (ConfigurableApplicationContext c = start(url)) {
             MockMvc m = mvc(c);
             JdbcTemplate after = c.getBean(JdbcTemplate.class);
+            // V28 (FEAT-068) runs too: a new cash_transfer.symbol, null in every old row; nothing else differs
+            assertThat(after.queryForObject("SELECT COUNT(*) FROM cash_transfer WHERE symbol IS NOT NULL", Integer.class))
+                    .isZero();
             assertThat(allTables(after)).as("same tables, same rows in every table").isEqualTo(tables);
-            assertThat(after.queryForList(TRANSFER_ROWS)).as("transfers unchanged").isEqualTo(transfers);
+            assertThat(withoutSymbol(after.queryForList(TRANSFER_ROWS))).as("transfers unchanged").isEqualTo(transfers);
             assertThat(after.queryForList(LEDGER_ROWS)).as("ledger unchanged").isEqualTo(ledger);
             Map<String, JsonNode> now = reads(m);
-            before.forEach((p, body) -> assertThat(now.get(p)).as("unchanged by V27: %s", p).isEqualTo(body));
+            before.forEach((p, body) -> assertThat(now.get(p)).as("unchanged by V27 (and V28): %s", p).isEqualTo(body));
             JsonNode history = now.get("/api/account-value-history");
             assertThat(last(history)).as("still a withdrawal")
                     .isEqualTo("2026-12-16 OK 10013.70 10013.70 0.00 0.00 9975.00 38.70");
@@ -194,9 +210,9 @@ class Feat067AccountFeesMigrationSystemTest {
             assertThat(call(m, get("/api/pnl-summary"), 200).get("accountFees").asText()).isEqualTo("-28.70");
             assertThat(after.queryForList("SELECT type FROM cash_transfer ORDER BY id", String.class))
                     .containsExactly("DEPOSIT", "FEE", "FEE");
-            assertThatThrownBy(() -> after.execute(INSERT.formatted("INTEREST"))).as("only the three types")
+            assertThatThrownBy(() -> after.execute(INSERT.formatted("BONUS"))).as("only the known types")
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
-        assertThat(backups()).as("Q60 backup before V27").isEqualTo(backupsBefore + 1);
+        assertThat(backups()).as("one Q60 backup before the pending migrations").isEqualTo(backupsBefore + 1);
     }
 }

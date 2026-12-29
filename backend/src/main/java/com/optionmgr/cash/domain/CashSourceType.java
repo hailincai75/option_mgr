@@ -10,6 +10,10 @@ public enum CashSourceType {
     /** FEAT-067 account fee (e.g. for a corporate action); source id = cash_transfer.id; amount = -fee, frozen change 0.
      *  Not part of the net invested amount. */
     FEE,
+    /** FEAT-068 dividend; source id = cash_transfer.id; amount positive, frozen change 0. Not net invested. */
+    DIVIDEND,
+    /** FEAT-068 interest received; as DIVIDEND. */
+    INTEREST,
     /** FEAT-001 opening option trade (BTO / STO); source id = option_trade.id. */
     OPTION_OPEN,
     /** FEAT-004 closing option trade (BTC / STC); source id = option_trade.id. Its frozen change may be corrected

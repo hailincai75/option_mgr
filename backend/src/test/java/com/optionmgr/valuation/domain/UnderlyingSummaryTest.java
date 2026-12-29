@@ -6,6 +6,7 @@ import com.optionmgr.trade.domain.PnlSummary;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,6 +47,8 @@ class UnderlyingSummaryTest {
             "ZWLK", realized(0, "0.00", 1, "100.00"),
             "QFZ", realized(1, "39.35", 0, "0.00"));
 
+    static final Function<String, BigDecimal> NO_DIVIDENDS = symbol -> null;
+
     static List<UnderlyingSummary.OptionRow> optionsA() {
         return List.of(
                 opt("IXQZ", "90.00", EXPIRED),
@@ -62,6 +65,7 @@ class UnderlyingSummaryTest {
         assertThat(g.realized().all().realizedPnl()).isEqualTo(d(realizedPnl));
         assertThat(g.marketValue()).isEqualTo(mv == null ? null : d(mv));
         assertThat(g.unrealizedPnl()).isEqualTo(pnl == null ? null : d(pnl));
+        assertThat(g.dividends()).isNull();
         assertThat(g.totalPnl()).isEqualTo(d(total));
         assertThat(g.netPremium()).isEqualTo(premium == null ? null : d(premium));
         assertThat(g.optionPositionCount()).isEqualTo(options);
@@ -75,7 +79,7 @@ class UnderlyingSummaryTest {
     @Test
     void ac1_accountA_groupsInSymbolOrder_withoutHistoryOnlySymbol() {
         UnderlyingSummary s = UnderlyingSummary.of(optionsA(),
-                List.of(stk("QRTV", ok("5000.00", "200.00")), stk("ZWLK", NO_QUOTE)), REALIZED_A::get);
+                List.of(stk("QRTV", ok("5000.00", "200.00")), stk("ZWLK", NO_QUOTE)), REALIZED_A::get, NO_DIVIDENDS);
         assertThat(s.groups()).extracting(UnderlyingSummary.Group::symbol).containsExactly("IXQZ", "QRTV", "ZWLK");
         assertGroup(s.groups().get(0), "IXQZ", "80.00", "-250.00", "-50.00", "30.00", "290.00", 2, false, 1, 0, 1,
                 "1 个持仓已到期待处理，未计入");
@@ -94,7 +98,7 @@ class UnderlyingSummaryTest {
                         opt("QRTV", "85.35", ok("-60.00", "25.35")),
                         opt("QRTV", "-40.65", ok("30.00", "-10.65"))),
                 List.of(stk("QRTV", ok("5000.00", "200.00"))),
-                Map.of("QRTV", realized(2, "99.40", 0, "0.00"))::get);
+                Map.of("QRTV", realized(2, "99.40", 0, "0.00"))::get, NO_DIVIDENDS);
         assertGroup(s.groups().get(0), "QRTV", "99.40", "4970.00", "214.70", "314.10", "44.70", 2, true, 3, 0, 0,
                 null);
     }
@@ -102,7 +106,7 @@ class UnderlyingSummaryTest {
     @Test
     void ac6_afterExpiringThe58Put() {
         UnderlyingSummary s = UnderlyingSummary.of(List.of(opt("IXQZ", "200.00", ok("-250.00", "-50.00"))),
-                List.of(), Map.of("IXQZ", realized(2, "170.00", 0, "0.00"))::get);
+                List.of(), Map.of("IXQZ", realized(2, "170.00", 0, "0.00"))::get, NO_DIVIDENDS);
         assertGroup(s.groups().get(0), "IXQZ", "170.00", "-250.00", "-50.00", "120.00", "200.00", 1, false, 1, 0, 0,
                 null);
     }
@@ -110,15 +114,15 @@ class UnderlyingSummaryTest {
     @Test
     void ac7_zwlkManualPriceThenEditedSaleThenCleared() {
         UnderlyingSummary s = UnderlyingSummary.of(List.of(), List.of(stk("ZWLK", ok("960.00", "60.00"))),
-                Map.of("ZWLK", realized(0, "0.00", 1, "100.00"))::get);
+                Map.of("ZWLK", realized(0, "0.00", 1, "100.00"))::get, NO_DIVIDENDS);
         assertGroup(s.groups().get(0), "ZWLK", "100.00", "960.00", "60.00", "160.00", null, 0, true, 1, 0, 0, null);
 
         s = UnderlyingSummary.of(List.of(), List.of(stk("ZWLK", ok("960.00", "60.00"))),
-                Map.of("ZWLK", realized(0, "0.00", 1, "50.00"))::get);
+                Map.of("ZWLK", realized(0, "0.00", 1, "50.00"))::get, NO_DIVIDENDS);
         assertGroup(s.groups().get(0), "ZWLK", "50.00", "960.00", "60.00", "110.00", null, 0, true, 1, 0, 0, null);
 
         s = UnderlyingSummary.of(List.of(), List.of(stk("ZWLK", NO_QUOTE)),
-                Map.of("ZWLK", realized(0, "0.00", 1, "50.00"))::get);
+                Map.of("ZWLK", realized(0, "0.00", 1, "50.00"))::get, NO_DIVIDENDS);
         assertGroup(s.groups().get(0), "ZWLK", "50.00", null, null, "50.00", null, 0, true, 0, 1, 0,
                 "1 个持仓无报价，未计入");
     }
@@ -126,22 +130,42 @@ class UnderlyingSummaryTest {
     @Test
     void ac8_noRealizedRecords_isZeroNotNull() {
         UnderlyingSummary s = UnderlyingSummary.of(List.of(opt("QRTV", "115.00", ok("-110.00", "5.00"))), List.of(),
-                symbol -> null);
+                symbol -> null, NO_DIVIDENDS);
         UnderlyingSummary.Group g = s.groups().get(0);
         assertGroup(g, "QRTV", "0.00", "-110.00", "5.00", "5.00", "115.00", 1, false, 1, 0, 0, null);
         assertThat(g.realized()).isEqualTo(PnlSummary.Breakdown.EMPTY);
         assertThat(g.realized().all().realizedPnl().toPlainString()).isEqualTo("0.00");
     }
 
+    /** FEAT-070 rule 5: the total includes the dividends; a symbol with dividends only has no group (Q196). */
+    @Test
+    void feat070_dividendsAreInTheTotal_butAddNoGroup() {
+        Map<String, BigDecimal> dividends = Map.of("ZEXA", d("45.00"), "MNOX", d("8.00"), "QRTV", d("12.00"));
+        Map<String, PnlSummary.Breakdown> realized = Map.of("ZEXA", realized(1, "68.70", 0, "0.00"),
+                "QRTV", realized(0, "0.00", 1, "30.00"));
+        UnderlyingSummary s = UnderlyingSummary.of(List.of(), List.of(stk("ZEXA", ok("5100.00", "100.00"))),
+                realized::get, dividends::get);
+        assertThat(s.groups()).extracting(g -> g.symbol() + " " + g.dividends() + " " + g.totalPnl())
+                .containsExactly("ZEXA 45.00 213.70");
+        assertThat(s.groups().get(0).realized()).isEqualTo(realized.get("ZEXA"));
+
+        // no quote: realized + dividends; no realized either: the dividends
+        s = UnderlyingSummary.of(List.of(), List.of(stk("MNOX", NO_QUOTE), stk("ZEXA", NO_QUOTE)), realized::get,
+                dividends::get);
+        assertThat(s.groups())
+                .extracting(g -> g.symbol() + " " + g.dividends() + " " + g.unrealizedPnl() + " " + g.totalPnl())
+                .containsExactly("MNOX 8.00 null 8.00", "ZEXA 45.00 null 113.70");
+    }
+
     @Test
     void emptyAccount_noGroups() {
-        assertThat(UnderlyingSummary.of(List.of(), List.of(), symbol -> null).groups()).isEmpty();
+        assertThat(UnderlyingSummary.of(List.of(), List.of(), symbol -> null, NO_DIVIDENDS).groups()).isEmpty();
     }
 
     @Test
     void bothExclusionKinds_labelAndZeroSums() {
         UnderlyingSummary s = UnderlyingSummary.of(List.of(opt("QRTV", "50.00", EXPIRED), opt("QRTV", "10.00",
-                NO_QUOTE), opt("QRTV", "-10.00", ok("10.00", "0.00"))), List.of(), symbol -> null);
+                NO_QUOTE), opt("QRTV", "-10.00", ok("10.00", "0.00"))), List.of(), symbol -> null, NO_DIVIDENDS);
         UnderlyingSummary.Group g = s.groups().get(0);
         assertGroup(g, "QRTV", "0.00", "10.00", "0.00", "0.00", "50.00", 3, false, 1, 1, 1,
                 "1 个持仓无报价、1 个持仓已到期待处理，未计入");
@@ -151,7 +175,7 @@ class UnderlyingSummaryTest {
     void groupSumsEqualTheAccountTotals() {
         List<UnderlyingSummary.OptionRow> options = optionsA();
         List<UnderlyingSummary.StockRow> stocks = List.of(stk("QRTV", ok("5000.00", "200.00")), stk("ZWLK", NO_QUOTE));
-        UnderlyingSummary s = UnderlyingSummary.of(options, stocks, REALIZED_A::get);
+        UnderlyingSummary s = UnderlyingSummary.of(options, stocks, REALIZED_A::get, NO_DIVIDENDS);
         UnrealizedSummary totals = UnrealizedSummary.of(options.stream().map(UnderlyingSummary.OptionRow::valuation)
                 .toList(), stocks.stream().map(UnderlyingSummary.StockRow::valuation).toList());
         BigDecimal mv = BigDecimal.ZERO;

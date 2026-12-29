@@ -183,7 +183,14 @@ async function shown(page: Page, contract: string): Promise<Shown> {
 
 async function switchTo(page: Page, account: number | 'all', name?: string): Promise<void> {
   await id(page, 'account-switcher').click()
-  await id(page, `account-option-${account}`).click()
+  // Let the dropdown's opening animation end first: click() during it scrolls the page itself (navigation out of view).
+  const option = id(page, `account-option-${account}`)
+  await expect(option).toBeInViewport({ ratio: 1 })
+  await option.evaluate(async (el) => {
+    const dropdown = el.closest('.ant-select-dropdown, .ant-dropdown') ?? el
+    await Promise.allSettled(dropdown.getAnimations({ subtree: true }).map((x) => x.finished))
+  })
+  await option.click()
   if (name !== undefined) await expect(id(page, 'account-current')).toHaveText(name)
   else await expect(id(page, 'account-switcher')).toHaveAttribute('data-all-accounts', 'true')
 }

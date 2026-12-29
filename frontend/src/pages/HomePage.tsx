@@ -85,17 +85,28 @@ function SignedTotal({ value, testId }: { value: string; testId: string }) {
   )
 }
 
-/** FEAT-067: account fees, not part of the realized figures above; nothing without any fee. */
-function AccountFeesLine({ fees }: { fees: NonNullable<Dashboard['accountFees']> | null }) {
-  if (fees === null) return null
+/**
+ * Dividends, interest (FEAT-068) or account fees (FEAT-067), not part of the realized figures
+ * above. Nothing without any record (null) or from an older backend (undefined).
+ */
+function NonTradeLine({
+  testId,
+  label,
+  figures,
+}: {
+  testId: string
+  label: string
+  figures: Dashboard['accountFees']
+}) {
+  if (figures == null) return null
   return (
     <Typography.Text
       type="secondary"
       style={{ display: 'block', marginTop: 8, fontSize: 12 }}
-      data-testid="dashboard-account-fees"
+      data-testid={testId}
     >
-      账户费用 总计 <SignedTotal value={fees.total} testId="dashboard-account-fees-total" />，本月{' '}
-      <SignedTotal value={fees.currentMonth} testId="dashboard-account-fees-month" />
+      {label} 总计 <SignedTotal value={figures.total} testId={`${testId}-total`} />，本月{' '}
+      <SignedTotal value={figures.currentMonth} testId={`${testId}-month`} />
     </Typography.Text>
   )
 }
@@ -301,7 +312,9 @@ export function HomePage() {
                       />
                     </Col>
                   </Row>
-                  <AccountFeesLine fees={d.accountFees ?? null} />
+                  <NonTradeLine testId="dashboard-dividends" label="股息" figures={d.dividends} />
+                  <NonTradeLine testId="dashboard-interest" label="利息" figures={d.interest} />
+                  <NonTradeLine testId="dashboard-account-fees" label="账户费用" figures={d.accountFees} />
                 </>
               )}
             />

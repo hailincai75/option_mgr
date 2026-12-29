@@ -3,21 +3,18 @@ package com.optionmgr.account;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * FEAT-067 V27 on a V26 file database: backed up first, no row changes (a withdrawal stays a withdrawal, acceptance
+ * FEAT-067 V27 on a V26 file database (migrated only to V27, later ones have their own tests): no row changes (a withdrawal stays a withdrawal, acceptance
  * 10), and afterwards FEE can be stored but no other new type.
  */
 class MigrationV27AccountFeeTest {
@@ -62,21 +59,11 @@ class MigrationV27AccountFeeTest {
         assertThat(rows.get("cash_transfer")).hasSize(2);
         assertThat(rows.get("cash_ledger_entry")).hasSize(2);
 
-        try (ConfigurableApplicationContext c = MigrationV18CloseLotsTest.start(url)) {
-            JdbcTemplate after = c.getBean(JdbcTemplate.class);
-            assertThat(after.queryForObject("SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE version = '27' "
-                    + "AND success", Integer.class)).isEqualTo(1);
-            Map<String, List<Map<String, Object>>> now = rows(after);
-            assertThat(now.keySet()).isEqualTo(rows.keySet());
-            for (String t : List.of("account", "cash_account", "cash_transfer", "cash_ledger_entry")) {
-                assertThat(now.get(t)).as(t).isEqualTo(rows.get(t));
-            }
-            assertThat(after.update(insert("FEE"))).isEqualTo(1);
-            assertThatThrownBy(() -> after.update(insert("INTEREST"))).hasMessageContaining("ck_cash_transfer_type");
-        }
-        try (Stream<Path> files = Files.list(dir)) {
-            assertThat(files.map(p -> p.getFileName().toString())
-                    .filter(n -> n.startsWith("optionmgr-backup-before-V"))).hasSize(1);
-        }
+        Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration").target("27").load()
+                .migrate();
+        JdbcTemplate after = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        assertThat(rows(after)).isEqualTo(rows);
+        assertThat(after.update(insert("FEE"))).isEqualTo(1);
+        assertThatThrownBy(() -> after.update(insert("INTEREST"))).hasMessageContaining("ck_cash_transfer_type");
     }
 }

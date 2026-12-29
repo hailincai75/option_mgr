@@ -13,12 +13,18 @@ const ACCOUNTS = [
 
 type Part = [count: number, pnl: string];
 const part = ([closedCount, realizedPnl]: Part) => ({ closedCount, realizedPnl });
-const figures = (option: Part, stock: Part, total: Part) => ({
+/** income：该周期的股息、利息（FEAT-070） */
+const figures = (option: Part, stock: Part, total: Part, income: [dividends: string | null, interest: string | null] = [null, null]) => ({
   closedCount: total[0],
   realizedPnlTotal: total[1],
   option: part(option),
   stock: part(stock),
+  dividends: income[0],
+  interest: income[1],
 });
+type Figures = ReturnType<typeof figures>;
+/** 工具返回的周期：股息、利息的 null 换成 "0.00"，其余原样 */
+const shown = (f: Figures) => ({ ...f, dividends: f.dividends ?? "0.00", interest: f.interest ?? "0.00" });
 const EMPTY = figures([0, "0.00"], [0, "0.00"], [0, "0.00"]);
 const A1 = figures([1, "-12.50"], [0, "0.00"], [1, "-12.50"]);
 
@@ -28,7 +34,7 @@ const REALIZED: Record<string, Record<string, object>> = {
   "2": {
     "2026-12-01": figures([2, "50.25"], [1, "50.00"], [3, "100.25"]),
     "2026-10-01": figures([4, "87.60"], [2, "180.50"], [6, "268.10"]),
-    "2026-01-01": figures([6, "122.60"], [2, "180.50"], [8, "303.10"]),
+    "2026-01-01": figures([6, "122.60"], [2, "180.50"], [8, "303.10"], ["70.00", "3.20"]),
   },
 };
 
@@ -79,6 +85,8 @@ function backend({ asOfDate = "2026-12-03", laterDate, override }: Backend = {})
           startDate,
           endDate,
           ...(REALIZED[account]?.[startDate ?? ""] ?? EMPTY),
+          symbolTable: [{ symbol: null, dividends: "5.00" }],
+          allTime: { dividends: "999.00", interest: "999.00" },
           bySymbol: [{ symbol: "QRTV" }],
           byMonth: [{ month: "2026-12" }],
         });
@@ -103,18 +111,18 @@ interface PeriodResult {
   })[];
 }
 
-const expectedAccount = (id: number, name: string, periods: object[]) => ({
+const expectedAccount = (id: number, name: string, periods: [Figures, Figures, Figures]) => ({
   accountId: id,
   accountName: name,
-  month: { startDate: "2026-12-01", endDate: "2026-12-03", ...periods[0] },
-  quarter: { startDate: "2026-10-01", endDate: "2026-12-03", ...periods[1] },
-  year: { startDate: "2026-01-01", endDate: "2026-12-03", ...periods[2] },
+  month: { startDate: "2026-12-01", endDate: "2026-12-03", ...shown(periods[0]) },
+  quarter: { startDate: "2026-10-01", endDate: "2026-12-03", ...shown(periods[1]) },
+  year: { startDate: "2026-01-01", endDate: "2026-12-03", ...shown(periods[2]) },
   unrealized: unrealized(String(id), "2026-12-03"),
 });
 const ACCOUNT_2 = expectedAccount(2, "小账户", [
   figures([2, "50.25"], [1, "50.00"], [3, "100.25"]),
   figures([4, "87.60"], [2, "180.50"], [6, "268.10"]),
-  figures([6, "122.60"], [2, "180.50"], [8, "303.10"]),
+  figures([6, "122.60"], [2, "180.50"], [8, "303.10"], ["70.00", "3.20"]),
 ]);
 
 afterEach(() => {
@@ -136,7 +144,8 @@ describe("tools/list (acceptance 8)", () => {
   });
 
   it.each([
-    ["a", "不含仍持有的持仓；手续费已计入；不含股息、利息"],
+    ["a", "不含仍持有的持仓；手续费已计入"],
+    ["a", "已实现盈亏不含股息、利息，它们单独列出（dividends、interest），不要加进已实现"],
     ["a", "不含账户费用，费用在网页的盈亏分析页（总览）里看"], // FEAT-067
     ["b", "不要把它加进某个周期，也不要用它推算周期变化"],
     ["c", "平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，都是美东；开仓收付的权利金在平仓前不计入"],
@@ -180,7 +189,7 @@ describe("figures", () => {
   });
 
   it("numbers are the backend's, not added up here; null stays null", async () => {
-    const odd = { closedCount: 99, realizedPnlTotal: "7.77", option: part([1, "1.00"]), stock: { closedCount: 1, realizedPnl: null } };
+    const odd = { closedCount: 99, realizedPnlTotal: "7.77", option: part([1, "1.00"]), stock: { closedCount: 1, realizedPnl: null }, dividends: "2.00", interest: "0.00" };
     const { result } = await run(
       {
         override: (r) =>
@@ -191,6 +200,15 @@ describe("figures", () => {
       { accountId: 2 },
     );
     expect(parsed(result)).toMatchObject({ accounts: [{ month: odd, quarter: odd, year: odd }] });
+  });
+
+  it("FEAT-070: dividends and interest of each period from the top level; null (none) is \"0.00\", other nulls stay", async () => {
+    const { result } = await run({}, { accountId: 2 });
+    const { month, quarter, year } = (parsed(result) as { accounts: Record<string, unknown>[] }).accounts[0]!;
+    expect(month).toMatchObject({ dividends: "0.00", interest: "0.00", realizedPnlTotal: "100.25" });
+    expect(quarter).toMatchObject({ dividends: "0.00", interest: "0.00" });
+    expect(year).toMatchObject({ dividends: "70.00", interest: "3.20", realizedPnlTotal: "303.10" });
+    expect(year).not.toHaveProperty("symbolTable");
   });
 
   it("acceptance 3: one account", async () => {
@@ -342,6 +360,17 @@ describe("failures (acceptance 7)", () => {
     ["snapshot group missing", "/api/positions/unrealized-summary", { ...unrealized("2", "2026-12-03"), total: null }],
   ])("an unexpected backend response is a failure: %s", async (_name, path, body) => {
     const { result } = await run({ override: (r) => (r.path === path ? json(200, body) : undefined) });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("结构不符合约定");
+  });
+
+  it.each(["dividends", "interest"])("a P&L summary without %s (older backend) is a failure, not 0.00", async (field) => {
+    const { result } = await run({
+      override: (r) =>
+        r.path === "/api/pnl-summary"
+          ? json(200, { startDate: r.url.searchParams.get("startDate"), endDate: "2026-12-03", ...EMPTY, [field]: undefined })
+          : undefined,
+    });
     expect(result.isError).toBe(true);
     expect(text(result)).toContain("结构不符合约定");
   });

@@ -22,7 +22,7 @@ interface ValueRow {
 }
 
 interface SourceRow {
-  key: 'stock' | 'option' | 'account-fees' | 'pending-fraction' | 'unclassified' | 'total'
+  key: 'stock' | 'option' | 'dividends' | 'interest' | 'account-fees' | 'pending-fraction' | 'unclassified' | 'total'
   label: string
   /** Null: the row only has a 合计. */
   source: RangePnlSource | null
@@ -138,21 +138,21 @@ const sourceColumns: ColumnsType<SourceRow> = [
 ]
 
 function SourceTable({ breakdown }: { breakdown: Breakdown }) {
-  const { stock, option, total, accountFees, pendingFraction, unclassified } = breakdown
+  const { stock, option, total, dividends, interest, accountFees, pendingFraction, unclassified } = breakdown
   const rows: SourceRow[] = [
     { key: 'stock', label: '股票', source: stock, pnl: stock.pnl },
     { key: 'option', label: '期权', source: option, pnl: option.pnl },
   ]
-  // FEAT-067: already negative; absent from an older backend.
-  if (accountFees !== undefined && accountFees !== null) {
-    rows.push({ key: 'account-fees', label: '费用', source: null, pnl: accountFees })
+  const addAmount = (key: SourceRow['key'], label: string, pnl: MoneyString | null | undefined) => {
+    // Null: none in the range. Undefined: an older backend.
+    if (pnl != null) rows.push({ key, label, source: null, pnl })
   }
-  if (pendingFraction !== null) {
-    rows.push({ key: 'pending-fraction', label: '待入账零股', source: null, pnl: pendingFraction })
-  }
-  if (unclassified !== null) {
-    rows.push({ key: 'unclassified', label: '未归类差额', source: null, pnl: unclassified })
-  }
+  addAmount('dividends', '股息', dividends)
+  addAmount('interest', '利息', interest)
+  // Already negative.
+  addAmount('account-fees', '费用', accountFees)
+  addAmount('pending-fraction', '待入账零股', pendingFraction)
+  addAmount('unclassified', '未归类差额', unclassified)
   rows.push({ key: 'total', label: '合计', source: total, pnl: total.pnl })
   return (
     <ScrollX>

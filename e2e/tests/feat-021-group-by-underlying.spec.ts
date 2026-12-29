@@ -65,7 +65,7 @@ const TEXT = {
   nav: '策略',
   title: '按标的',
   // FEAT-023 replaced the FEAT-021 hint (page wording of docs/requirements/FEAT-023-underlying-pnl.md)
-  note: '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考',
+  note: '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考。合计含股息。',
   empty: '暂无持仓',
   // FEAT-023 (Q198) added 市值 / 未实现盈亏 after 开仓净额 / 每股平均成本
   optionHeaders: ['合约', '方向', '张数', '开仓净额', '市值', '未实现盈亏', '到期日', 'DTE'],

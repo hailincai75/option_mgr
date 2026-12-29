@@ -460,7 +460,7 @@ DELETE FROM "flyway_schema_history" WHERE version = '28';
 | `account/MigrationV24PremiumNotInStockCostTest` | 加 `UNDO_V28`（上面五条，最先执行）；重跑数 4 → 5 | backend |
 | `account/MigrationV27AccountFeeTest` | 现在启动应用会一直迁到 V28：`cash_transfer` 多一列，`INTEREST` 变为合法。改为用 Flyway 只迁到 27 | backend |
 | `account/MigrationV18CloseLotsTest` | 把当前库的行拷进 V16 库：`cash_transfer` 要去掉 `symbol` 列 | backend |
-| `db/failing-migration`（`MigrationFromM1Test` 用） | V28 → V29 | backend |
+| `account/MigrationFromM1Test` | 拷贝旧库时去掉 `cash_transfer.symbol`；`db/failing-migration` 夹具 V28 → V29 | backend |
 | `cash/web/CashControllerTest`（第 305 行）、`performance/web/AccountFeeControllerTest`（第 498 行） | 用 `INTEREST` 当非法类型，要换一个，如 `BONUS` | backend |
 | `performance/web/AccountFeeControllerTest`、`AccountValueHistoryControllerTest`、`period/web/PnlAnalysisControllerTest` | `breakdown`、`pnl-summary`、`dashboard`、`allTime` 的完整 JSON 加字段 | backend |
 | `cash/domain/AccountFeesTest`、`performance/domain/PerformanceDomainTest`、`RangeBreakdownTest`、`valuation/domain/AllTimePnlTest` | 构造参数和等式 | backend |
@@ -468,7 +468,8 @@ DELETE FROM "flyway_schema_history" WHERE version = '28';
 | `systemtest/Feat067AccountFeesBoundarySystemTest`（第 317 行） | 用 `INTEREST` 当非法类型 | qa |
 | `systemtest/Feat067AccountFeesSystemTest`（流水行、`pnl-summary` 等完整 JSON）、`Feat067…SystemTestBase`（`List.of("DEPOSIT", "WITHDRAWAL", "FEE")`、合计等式） | 新字段；要用于有股息的账户时等式也要加 | qa |
 | `systemtest/Feat069…SystemTest`、`…SystemTestBase`（字段列表、`allTime` 等式） | 新字段 | qa |
-| `systemtest/Feat063UnrealizedOnPnlSystemTest`、`Feat035AllAccountsSystemTestBase` | `pnl-summary` 顶层字段列表 | qa |
+| `systemtest/Feat063UnrealizedOnPnlSystemTest`、`Feat035AllAccountsSystemTestBase`（也影响 `Feat046…AcceptanceSystemTest`） | `pnl-summary` 完整 JSON、顶层字段列表、要去掉的字段 | qa |
+| `systemtest/Feat064ValueHistorySystemTest` | `breakdown` 完整 JSON | qa |
 | `systemtest/Feat066RangePnlBreakdownSystemTestBase` | `BREAKDOWN_FIELDS`；各行之和 | qa |
 | 前端 `test/pnlFixtures.ts`、`PerformanceBreakdown.test`、`AccountFees.test`、`Performance.test`、`PnlAnalysisPage.test` | 夹具加字段；卡片标题、图下说明、已实现说明 | frontend |
 | `e2e/support/fixtures.ts` | 类型、标签、`chooseType` 只有三种 | qa |

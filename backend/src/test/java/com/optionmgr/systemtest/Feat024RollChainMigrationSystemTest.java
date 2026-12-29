@@ -120,6 +120,7 @@ class Feat024RollChainMigrationSystemTest {
             before = reads(m);
         }
         JdbcTemplate db = new JdbcTemplate(new DriverManagerDataSource(url, "sa", ""));
+        V28DividendsInterestUndo.SQL.forEach(db::execute); // FEAT-068, applied after V27
         V27AccountFeeUndo.SQL.forEach(db::execute); // FEAT-067, applied after V26
         V26OptionRollLinkUndo.SQL.forEach(db::execute);
         long backupsBefore = backups();
@@ -127,7 +128,7 @@ class Feat024RollChainMigrationSystemTest {
         try (ConfigurableApplicationContext c = start(url)) {
             MockMvc m = mvc(c);
             Map<String, JsonNode> after = reads(m);
-            before.forEach((p, body) -> assertThat(after.get(p)).as("unchanged by V26 (and V27): %s", p).isEqualTo(body));
+            before.forEach((p, body) -> assertThat(after.get(p)).as("unchanged by V26 (and V27, V28): %s", p).isEqualTo(body));
             assertThat(c.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM option_roll_link", Long.class))
                     .isZero();
             JsonNode chains = call(m, get("/api/option-rolls/chains"), 200).get("chains");

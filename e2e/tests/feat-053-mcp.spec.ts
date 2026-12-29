@@ -37,7 +37,8 @@ import { expect, test } from '../support/fixtures'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const NOW_UTC = '2026-11-27T20:00:00Z' // 15:00 New York (EST)
 const SMALL = '小账户'
@@ -267,7 +268,7 @@ test.describe('FEAT-053 MCP server', () => {
     await mcp?.close()
   })
 
-  test('rules 2/3/6: the original 4 tools (of 18 since FEAT-060), same parameters; types / required / enums; descriptions say 记账 not 下单', async () => {
+  test('rules 2/3/6: the original 4 tools (of 19 since FEAT-070), same parameters; types / required / enums; descriptions say 记账 not 下单', async () => {
     const { tools } = await mcp.client.listTools()
     // FEAT-055 added the 4 stock tools (feat-055-mcp-stock.spec.ts), FEAT-056 the 2 quote tools (feat-056-mcp-quotes.spec.ts),
     // FEAT-057 get_period_pnl (feat-057-mcp-period-pnl.spec.ts), FEAT-058 the last 3 (feat-058-mcp-option-events.spec.ts)
@@ -277,7 +278,7 @@ test.describe('FEAT-053 MCP server', () => {
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in',
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
-        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
       ].sort(),
     )
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]))

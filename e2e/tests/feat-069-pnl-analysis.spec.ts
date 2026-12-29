@@ -339,7 +339,7 @@ test.describe('FEAT-069 盈亏分析页', () => {
     await expect(id(content, 'pnl-composition-table')).toHaveCount(0)
     await expect(id(content, 'pnl-account-fees')).toHaveCount(0)
     for (const amount of ['25.00', '10.65', '89.35', '累计']) await expect(content).not.toContainText(amount)
-    await expect(id(page, 'pnl-note')).toContainText('账户费用（见总览）')
+    await expect(id(page, 'pnl-note')).toContainText('账户费用、股息和利息（见总览）')
     expect(seen.take()).toEqual(['summary'])
     await shot(page, 'realized')
 

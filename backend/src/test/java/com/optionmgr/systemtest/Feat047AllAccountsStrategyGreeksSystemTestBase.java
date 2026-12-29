@@ -46,7 +46,7 @@ abstract class Feat047AllAccountsStrategyGreeksSystemTestBase extends Feat046All
 
     static final List<String> U_TOP_FIELDS = List.of("asOfDate", "groups");
     static final List<String> U_GROUP_FIELDS = List.of("accountId", "accountName", "symbol", "realized",
-            "marketValue", "unrealizedPnl", "totalPnl", "netPremium", "optionPositionCount", "hasStockPosition",
+            "dividends", "marketValue", "unrealizedPnl", "totalPnl", "netPremium", "optionPositionCount", "hasStockPosition",
             "includedCount", "noQuoteCount", "expiredPendingCount", "excludedLabel");
 
     static final List<String> G_TOP_FIELDS = List.of("asOfDate", "groups", "portfolio");
@@ -96,25 +96,25 @@ abstract class Feat047AllAccountsStrategyGreeksSystemTestBase extends Feat046All
                 { "accountId": 1, "accountName": "甲账户", "symbol": "ZZA",
                   "realized": { "closedCount": 1, "realizedPnl": "39.70",
                     "option": { "closedCount": 1, "realizedPnl": "39.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } },
-                  "marketValue": "4940.00", "unrealizedPnl": "225.35", "totalPnl": "265.05", "netPremium": "85.35",
+                  "dividends": null, "marketValue": "4940.00", "unrealizedPnl": "225.35", "totalPnl": "265.05", "netPremium": "85.35",
                   "optionPositionCount": 1, "hasStockPosition": true,
                   "includedCount": 2, "noQuoteCount": 0, "expiredPendingCount": 0, "excludedLabel": null },
                 { "accountId": 2, "accountName": "乙账户", "symbol": "ZZA",
                   "realized": { "closedCount": 1, "realizedPnl": "80.00",
                     "option": { "closedCount": 1, "realizedPnl": "80.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } },
-                  "marketValue": "-220.00", "unrealizedPnl": "10.00", "totalPnl": "90.00", "netPremium": "230.00",
+                  "dividends": null, "marketValue": "-220.00", "unrealizedPnl": "10.00", "totalPnl": "90.00", "netPremium": "230.00",
                   "optionPositionCount": 1, "hasStockPosition": false,
                   "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0, "excludedLabel": null },
                 { "accountId": 1, "accountName": "甲账户", "symbol": "ZZB",
                   "realized": { "closedCount": 0, "realizedPnl": "0.00",
                     "option": { "closedCount": 0, "realizedPnl": "0.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } },
-                  "marketValue": "-110.00", "unrealizedPnl": "10.00", "totalPnl": "10.00", "netPremium": "120.00",
+                  "dividends": null, "marketValue": "-110.00", "unrealizedPnl": "10.00", "totalPnl": "10.00", "netPremium": "120.00",
                   "optionPositionCount": 1, "hasStockPosition": false,
                   "includedCount": 1, "noQuoteCount": 0, "expiredPendingCount": 0, "excludedLabel": null },
                 { "accountId": 2, "accountName": "乙账户", "symbol": "ZZB",
                   "realized": { "closedCount": 0, "realizedPnl": "0.00",
                     "option": { "closedCount": 0, "realizedPnl": "0.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } },
-                  "marketValue": null, "unrealizedPnl": null, "totalPnl": "0.00", "netPremium": "50.00",
+                  "dividends": null, "marketValue": null, "unrealizedPnl": null, "totalPnl": "0.00", "netPremium": "50.00",
                   "optionPositionCount": 1, "hasStockPosition": false,
                   "includedCount": 0, "noQuoteCount": 0, "expiredPendingCount": 1,
                   "excludedLabel": "1 个持仓已到期待处理，未计入" }
@@ -428,8 +428,11 @@ abstract class Feat047AllAccountsStrategyGreeksSystemTestBase extends Feat046All
             }
             assertMoneyText(g.get("totalPnl"), sym + ".totalPnl", false);
             BigDecimal upnl = g.get("unrealizedPnl").isNull() ? BigDecimal.ZERO : money(g.get("unrealizedPnl"));
-            assertThat(money(g.get("totalPnl"))).as("%s totalPnl = realized + (unrealized ?? 0)", sym)
-                    .isEqualByComparingTo(money(r.get("realizedPnl")).add(upnl));
+            assertMoneyText(g.get("dividends"), sym + ".dividends", true); // FEAT-070
+            BigDecimal dividends = g.get("dividends").isNull() ? BigDecimal.ZERO : money(g.get("dividends"));
+            assertThat(g.get("dividends").isNull() || dividends.signum() > 0).as("%s none is sent as null", sym).isTrue();
+            assertThat(money(g.get("totalPnl"))).as("%s totalPnl = realized + (unrealized ?? 0) + (dividends ?? 0)", sym)
+                    .isEqualByComparingTo(money(r.get("realizedPnl")).add(upnl).add(dividends));
             assertThat(text(g.get("excludedLabel"))).as("%s excludedLabel", sym).isEqualTo(expectedExcludedLabel(nq, ep));
         }
         assertThat(keys).as("(accountId, symbol) unique").doesNotHaveDuplicates();

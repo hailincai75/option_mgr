@@ -302,7 +302,7 @@ class CashControllerTest {
 
     @Test
     void unparseableValuesAreBadRequestNamingTheField() throws Exception {
-        assertBadRequest(body("INTEREST", "100.00", "2026-11-02T10:00", null), "type");
+        assertBadRequest(body("BONUS", "100.00", "2026-11-02T10:00", null), "type");
         assertBadRequest(body("DEPOSIT", "abc", "2026-11-02T10:00", null), "amount");
         assertBadRequest(body("DEPOSIT", "100.00", "2026-11-02 10:00", null), "occurredAtLocal");
         assertBadRequest(body("DEPOSIT", "100.00", "2026-11-02T10:00Z", null), "occurredAtLocal");

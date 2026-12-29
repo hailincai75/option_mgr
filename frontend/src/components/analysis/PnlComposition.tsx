@@ -9,7 +9,7 @@ import { rowTestId } from '../statistics/chartStyle'
 import { COMPOSITION_NOTE } from './analysisLabels'
 
 interface CompositionRow {
-  key: 'option' | 'stock' | 'before-fees' | 'account-fees' | 'total'
+  key: 'option' | 'stock' | 'dividends' | 'interest' | 'before-fees' | 'account-fees' | 'total'
   label: string
   /** Null: the row only has a 合计. */
   realized: MoneyString | null
@@ -17,7 +17,8 @@ interface CompositionRow {
   pnl: MoneyString
 }
 
-function compositionRows({ option, stock, beforeFees, accountFees, total }: PnlAllTime): CompositionRow[] {
+function compositionRows(allTime: PnlAllTime): CompositionRow[] {
+  const { option, stock, dividends, interest, beforeFees, accountFees, total } = allTime
   const row = (key: CompositionRow['key'], label: string, figures: typeof option): CompositionRow => ({
     key,
     label,
@@ -26,10 +27,14 @@ function compositionRows({ option, stock, beforeFees, accountFees, total }: PnlA
     pnl: figures.pnl,
   })
   const rows = [row('option', '期权', option), row('stock', '股票', stock)]
-  if (beforeFees !== null) rows.push(row('before-fees', '扣除费用前', beforeFees))
-  if (accountFees !== null) {
-    rows.push({ key: 'account-fees', label: '费用', realized: null, unrealized: null, pnl: accountFees })
+  const addAmount = (key: CompositionRow['key'], label: string, pnl: MoneyString | null | undefined) => {
+    // Null: never any. Undefined: an older backend.
+    if (pnl != null) rows.push({ key, label, realized: null, unrealized: null, pnl })
   }
+  addAmount('dividends', '股息', dividends)
+  addAmount('interest', '利息', interest)
+  if (beforeFees !== null) rows.push(row('before-fees', '扣除费用前', beforeFees))
+  addAmount('account-fees', '费用', accountFees)
   rows.push(row('total', '合计', total))
   return rows
 }

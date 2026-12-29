@@ -1,10 +1,11 @@
 package com.optionmgr.trade.web;
 
 import com.optionmgr.account.web.AccountScope;
-import com.optionmgr.cash.domain.AccountFees;
+import com.optionmgr.cash.domain.NonTradeItems;
 import com.optionmgr.period.web.PeriodPart;
 import com.optionmgr.period.web.PeriodQuery;
 import com.optionmgr.trade.domain.PnlSummary;
+import com.optionmgr.trade.domain.SymbolTable;
 import com.optionmgr.trade.domain.TradeFilter;
 import com.optionmgr.trade.service.PnlSummaryService;
 import com.optionmgr.quote.service.QuoteViews;
@@ -23,9 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * FEAT-008: home overview and realized P&amp;L summary (read-only); FEAT-040 includes stock sales; FEAT-063 adds the
- * current unrealized snapshot and the all-time realized + unrealized sums to the summary; FEAT-067 adds the account fees
- * to both (new fields only); FEAT-069 adds {@code range}, the all-time composition, the full month series and the
- * symbol ranking to the summary (new fields only).
+ * current unrealized snapshot and the all-time realized + unrealized sums to the summary; FEAT-067 adds the account
+ * fees to both (new fields only); FEAT-069 adds {@code range}, the all-time composition, the full month series and the
+ * symbol ranking to the summary (new fields only); FEAT-068 adds the dividends and interest to both; FEAT-070 adds the
+ * table by symbol with dividends to the summary.
  */
 @RestController
 public class PnlSummaryController {
@@ -64,16 +66,20 @@ public class PnlSummaryController {
     public record StockPositionsPart(int positionCount) {
     }
 
-    /** FEAT-067: account fees, negative; null in the response when there never was one. */
-    public record AccountFeesPart(BigDecimal total, BigDecimal currentMonth) {
-        static AccountFeesPart of(AccountFees.Overview o) {
-            return o == null ? null : new AccountFeesPart(o.total(), o.currentMonth());
+    /**
+     * FEAT-067 account fees (negative), FEAT-068 dividends or interest (positive); null in the response when there
+     * never was one.
+     */
+    public record NonTradePart(BigDecimal total, BigDecimal currentMonth) {
+        static NonTradePart of(NonTradeItems.Overview o) {
+            return o == null ? null : new NonTradePart(o.total(), o.currentMonth());
         }
     }
 
     public record DashboardResponse(String asOfDate, String currentMonth, CashPart cash, PnlPart realizedPnl,
                                     PnlPart currentMonthRealizedPnl, PositionsPart positions,
-                                    StockPositionsPart stockPositions, AccountFeesPart accountFees) {
+                                    StockPositionsPart stockPositions, NonTradePart dividends,
+                                    NonTradePart interest, NonTradePart accountFees) {
     }
 
     /** FEAT-040 (Q91): count and realized P&amp;L of one record type. */
@@ -90,11 +96,13 @@ public class PnlSummaryController {
         }
     }
 
-    /** FEAT-069: all-time values whatever the range; {@code beforeFees} / {@code accountFees} null without fees. */
-    public record AllTimePart(PnlRow option, PnlRow stock, PnlRow beforeFees, BigDecimal accountFees, PnlRow total) {
+    /** FEAT-069: all-time values whatever the range; {@code beforeFees} / {@code accountFees} null without fees,
+     *  {@code dividends} / {@code interest} (FEAT-068) null without any. */
+    public record AllTimePart(PnlRow option, PnlRow stock, BigDecimal dividends, BigDecimal interest,
+                              PnlRow beforeFees, BigDecimal accountFees, PnlRow total) {
         static AllTimePart of(AllTimePnl a) {
-            return new AllTimePart(PnlRow.of(a.option()), PnlRow.of(a.stock()), PnlRow.of(a.beforeFees()),
-                    a.accountFees(), PnlRow.of(a.total()));
+            return new AllTimePart(PnlRow.of(a.option()), PnlRow.of(a.stock()), a.dividends(), a.interest(),
+                    PnlRow.of(a.beforeFees()), a.accountFees(), PnlRow.of(a.total()));
         }
     }
 
@@ -103,6 +111,16 @@ public class PnlSummaryController {
             PnlSummary.Breakdown b = g.breakdown();
             return new SymbolRow(g.symbol(), b.all().closedCount(), b.all().realizedPnl(), TypePart.of(b.option()),
                     TypePart.of(b.stock()));
+        }
+    }
+
+    /** FEAT-070: {@code symbol} null = dividends without a symbol; {@code dividends} null without any. */
+    public record SymbolTableRow(String symbol, int closedCount, BigDecimal realizedPnl, TypePart option,
+                                 TypePart stock, BigDecimal dividends) {
+        static SymbolTableRow of(SymbolTable.Row r) {
+            PnlSummary.Breakdown b = r.breakdown();
+            return new SymbolTableRow(r.symbol(), b.all().closedCount(), b.all().realizedPnl(),
+                    TypePart.of(b.option()), TypePart.of(b.stock()), r.dividends());
         }
     }
 
@@ -116,17 +134,20 @@ public class PnlSummaryController {
 
     /**
      * FEAT-067: {@code accountFees} is negative; it and {@code realizedPlusUnrealizedAfterFees} are null without fees
-     * in the range. FEAT-069: {@code startDate} / {@code endDate} are the filter actually used, {@code period} the
-     * effective dates; {@code monthSeries} is {@code byMonth} ascending with the empty months, {@code symbolRanking} is
-     * {@code bySymbol} by P&amp;L.
+     * in the range. FEAT-068: {@code dividends} / {@code interest} are positive, null without any in the range.
+     * FEAT-069: {@code startDate} / {@code endDate} are the filter actually used, {@code period} the effective dates;
+     * {@code monthSeries} is {@code byMonth} ascending with the empty months, {@code symbolRanking} is
+     * {@code bySymbol} by P&amp;L. FEAT-070: {@code symbolTable} is {@code symbolRanking} with the dividends of the
+     * range and the symbols with dividends only.
      */
     public record PnlSummaryResponse(String startDate, String endDate, int closedCount, BigDecimal realizedPnlTotal,
                                      TypePart option, TypePart stock, List<SymbolRow> bySymbol,
                                      List<MonthRow> byMonth, UnrealizedPart unrealized,
-                                     RealizedPlusUnrealizedPart realizedPlusUnrealized, BigDecimal accountFees,
+                                     RealizedPlusUnrealizedPart realizedPlusUnrealized, BigDecimal dividends,
+                                     BigDecimal interest, BigDecimal accountFees,
                                      BigDecimal realizedPlusUnrealizedAfterFees, PeriodPart period,
                                      AllTimePart allTime, List<MonthRow> monthSeries,
-                                     List<SymbolRow> symbolRanking) {
+                                     List<SymbolRow> symbolRanking, List<SymbolTableRow> symbolTable) {
     }
 
     @GetMapping("/api/dashboard")
@@ -138,7 +159,8 @@ public class PnlSummaryController {
                 new PnlPart(d.currentMonthRealized().closedCount(), d.currentMonthRealized().realizedPnl()),
                 new PositionsPart(d.positionCount(), d.frozenTotal(), d.expiringWithin7DaysCount(),
                         d.expiredUnprocessedCount()),
-                new StockPositionsPart(d.stockPositionCount()), AccountFeesPart.of(d.accountFees()));
+                new StockPositionsPart(d.stockPositionCount()), NonTradePart.of(d.dividends()),
+                NonTradePart.of(d.interest()), NonTradePart.of(d.accountFees()));
     }
 
     @GetMapping("/api/pnl-summary")
@@ -161,12 +183,15 @@ public class PnlSummaryController {
                 GroupResponse.of(u.stock()), GroupResponse.of(u.total()), u.excludedLabel(),
                 r.quotesLastSuccessAt(), QuoteViews.local(r.quotesLastSuccessAt()));
         return new PnlSummaryResponse(r.range().startDate() == null ? null : r.range().startDate().toString(),
-                r.range().endDate() == null ? null : r.range().endDate().toString(), t.all().closedCount(), t.all().realizedPnl(),
+                r.range().endDate() == null ? null : r.range().endDate().toString(),
+                t.all().closedCount(), t.all().realizedPnl(),
                 TypePart.of(t.option()), TypePart.of(t.stock()),
                 s.bySymbol().stream().map(SymbolRow::of).toList(), s.byMonth().stream().map(MonthRow::of).toList(),
-                unrealized, RealizedPlusUnrealizedPart.of(r.realizedPlusUnrealized()), r.accountFees(),
-                r.afterFees(), PeriodPart.of(r.period()), AllTimePart.of(r.allTime()),
+                unrealized, RealizedPlusUnrealizedPart.of(r.realizedPlusUnrealized()), r.nonTrade().dividends(),
+                r.nonTrade().interest(), r.nonTrade().accountFees(), r.afterFees(),
+                PeriodPart.of(r.period()), AllTimePart.of(r.allTime()),
                 r.monthSeries().stream().map(MonthRow::of).toList(),
-                s.symbolRanking().stream().map(SymbolRow::of).toList());
+                s.symbolRanking().stream().map(SymbolRow::of).toList(),
+                r.symbolTable().rows().stream().map(SymbolTableRow::of).toList());
     }
 }

@@ -9,6 +9,7 @@ import type { CashTransferType, CreateCashTransferRequest } from '../../api/type
 import { nowLocalDateTimeNY } from '../../utils/format'
 import {
   normalizeAmount,
+  symbolField,
   REMARK_MAX_LENGTH,
   validateAmount,
   validateOccurredAt,
@@ -19,13 +20,21 @@ import { transferTypeLabel } from './transferTypes'
 
 export interface CashTransferFormValues {
   type?: CashTransferType
+  /** Only while 股息 is selected. */
+  symbol?: string
   amount: string
   occurredAtLocal: string
   remark: string
 }
 
 type FieldName = keyof CashTransferFormValues
-const FIELD_NAMES: readonly FieldName[] = ['type', 'amount', 'occurredAtLocal', 'remark']
+const FIELD_NAMES: readonly FieldName[] = [
+  'type',
+  'symbol',
+  'amount',
+  'occurredAtLocal',
+  'remark',
+]
 
 function toRule(validate: (value: unknown) => string | null): Rule {
   return {
@@ -37,13 +46,14 @@ function toRule(validate: (value: unknown) => string | null): Rule {
 }
 
 function initialValues(): CashTransferFormValues {
-  return { type: undefined, amount: '', occurredAtLocal: nowLocalDateTimeNY(), remark: '' }
+  return { type: undefined, symbol: '', amount: '', occurredAtLocal: nowLocalDateTimeNY(), remark: '' }
 }
 
 function toRequest(values: CashTransferFormValues): CreateCashTransferRequest | null {
   if (!values.type) return null
   return {
     type: values.type,
+    ...symbolField(values.type, values.symbol),
     amount: normalizeAmount(values.amount),
     occurredAtLocal: values.occurredAtLocal,
     remark: values.remark.trim() === '' ? null : values.remark,
@@ -60,7 +70,7 @@ interface CashTransferFormProps {
 }
 
 /**
- * 入金 / 出金 / 费用 form (`POST /api/cash/transfers`). Time is entered as New York local time and sent
+ * 入金 / 出金 / 股息 / 利息 / 费用 form (`POST /api/cash/transfers`). Time is entered as New York local time and sent
  * as-is (`occurredAtLocal`); the backend converts it to UTC. On success all cash queries are
  * invalidated so the summary and ledger refresh. On failure the input is kept: field errors from
  * the backend go under the matching field, other errors (e.g. CASH_INSUFFICIENT) are shown as-is.
@@ -111,7 +121,7 @@ export function CashTransferForm({ onSaved }: CashTransferFormProps) {
   }
 
   return (
-    <Card title="入金 / 出金 / 费用" data-testid="cash-transfer-card">
+    <Card title="入金 / 出金 / 股息 / 利息 / 费用" data-testid="cash-transfer-card">
       <Form<CashTransferFormValues>
         form={form}
         layout="vertical"

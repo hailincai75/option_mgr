@@ -65,7 +65,7 @@ const CURRENT_ALL = '当前：全部账户（只读）'
 const CURRENT_ALL_NAME = '全部账户（只读）'
 const DASH = '—'
 const HINT_SINGLE =
-  '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考'
+  '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考。合计含股息。'
 const HINT_ALL = HINT_SINGLE.replace('当前账户', '全部账户（每个账户的每个标的一张卡片）')
 const GREEKS_NOTE_SINGLE = '按标的汇总当前账户的期权与股票（股票每股 Delta 1）；美元敞口 = 净 Delta × 标的价，仅供参考'
 const GREEKS_NOTE_ALL = GREEKS_NOTE_SINGLE.replace('当前账户', '全部账户')

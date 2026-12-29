@@ -21,6 +21,9 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = path.resolve(here, '../../backend')
 const FRONTEND_DIR = path.resolve(here, '../../frontend')
 const STATE_DIR = path.resolve(here, '../.backend-logs')
+const VITE_CONFIG = path.join(here, 'vite.e2e.config.mjs')
+/** Dependency cache of the Vite server on `port`; never the shared frontend/node_modules/.vite (see VITE_CONFIG). */
+const viteCacheDir = (port: string) => path.resolve(here, `../node_modules/.vite-e2e-${port}`)
 
 /** Number of workers (= isolated stacks). E2E_WORKERS, default 3. */
 export const E2E_WORKERS = Math.max(1, Number(process.env.E2E_WORKERS ?? '3') || 3)
@@ -216,9 +219,13 @@ export async function startFrontend(port: string, backendPort: string): Promise<
     if (existsSync(frontendPidFile(port))) return
     throw new Error(`Port ${port} is in use by a server this E2E run did not start; free it or set E2E_FRONTEND_PORT`)
   }
-  const p = spawnDetached(process.execPath, [viteBin(), '--port', port, '--strictPort'], {
+  const p = spawnDetached(process.execPath, [viteBin(), '--config', VITE_CONFIG, '--port', port, '--strictPort'], {
     cwd: FRONTEND_DIR,
-    env: { ...process.env, OPTION_MGR_API_TARGET: `http://localhost:${backendPort}` },
+    env: {
+      ...process.env,
+      OPTION_MGR_API_TARGET: `http://localhost:${backendPort}`,
+      E2E_VITE_CACHE_DIR: viteCacheDir(port),
+    },
     logName: `vite-${port}`,
     pidFile: frontendPidFile(port),
   })

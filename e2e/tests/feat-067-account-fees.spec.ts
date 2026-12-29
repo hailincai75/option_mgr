@@ -30,7 +30,7 @@ const REMARK = '合股手续费'
 const X_TIME = '2026-12-15T11:00'
 const FEE_HINT =
   '券商收取的、不属于某笔交易的费用，例如公司行动手续费。算作亏损，不减少净投入。交易手续费已含在交易净额里，不要在这里重复记录。'
-const LEDGER_HINT = /以前按出金记录的费用，点["“]修改["”]把类型改成["“]费用["”]即可。/
+const LEDGER_HINT = /以前按出金记录的费用、按入金记录的股息和利息，点["“]修改["”]改成对应类型即可。/
 
 const m = (v: string): string => `${MINUS}${v}`
 const id = (scope: Page | Locator, testId: string): Locator => scope.getByTestId(testId)
@@ -300,7 +300,7 @@ test.describe('FEAT-067 账户费用：资金页和审计', () => {
     await apiTransfer('DEPOSIT', '1000.00', '2026-12-14T09:35')
     await go(page, '/cash')
     const card = id(page, 'cash-transfer-card')
-    await expect(card).toContainText('入金 / 出金 / 费用')
+    await expect(card).toContainText('入金 / 出金 / 股息 / 利息 / 费用')
     await expect(card).not.toContainText(FEE_HINT)
     await cash.chooseType('FEE')
     await expect(card).toContainText(FEE_HINT)
@@ -406,7 +406,7 @@ test.describe('FEAT-067 账户费用：账户表现、盈亏汇总、首页', ()
     ] as const) {
       await expect(id(page, `perf-breakdown-value-row-${key}`).locator('td')).toHaveText([...cells])
     }
-    await expect(id(page, 'perf-note')).toContainText('入金、出金和股票转入不算盈利；账户费用计入亏损；利息、股息未计入盈利。')
+    await expect(id(page, 'perf-note')).toContainText('入金、出金和股票转入不算盈利；股息、利息计入盈利；账户费用计入亏损。')
     await id(page, 'perf-range-pnl-help').hover()
     await expect(id(page, 'perf-range-pnl-help-text')).toContainText('账户费用不减少净投入，算作亏损。')
     await page.mouse.move(0, 0)

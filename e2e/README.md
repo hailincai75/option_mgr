@@ -24,7 +24,7 @@ $env:E2E_WORKERS='1'; npx playwright test
 - worker 数：`E2E_WORKERS`（默认 3）。按 spec 文件并行（`fullyParallel: false`）：同一个 spec 里的测试仍在同一个 worker 里按顺序跑。
 - 第 i 个 worker 槽位（`TEST_PARALLEL_INDEX`，worker 失败重启后不变）用：
   - 后端：端口 `E2E_BACKEND_PORT + i`（默认 18080 + i），boot jar + Spring profile **`e2e`**。这个 profile 由后端强制使用内存 H2（数据源不是 `jdbc:h2:mem:` 时拒绝启动），每个 JVM 一个独立的库，所以数据、可设置的时钟、重置接口天然隔离。
-  - 前端：端口 `E2E_FRONTEND_PORT + i`（默认 15173 + i）上自己启动的 Vite dev server，`/api` 代理通过 `OPTION_MGR_API_TARGET` 指向这个 worker 的后端；它就是这个 worker 的 `baseURL`。测试里直接调后端的请求（`support/backend.ts` 的 `BACKEND_URL`）也指向这个 worker 的后端。
+  - 前端：端口 `E2E_FRONTEND_PORT + i`（默认 15173 + i）上自己启动的 Vite dev server，`/api` 代理通过 `OPTION_MGR_API_TARGET` 指向这个 worker 的后端；它就是这个 worker 的 `baseURL`。每个端口有自己的依赖缓存 `e2e/node_modules/.vite-e2e-<port>`（`support/vite.e2e.config.mjs`），不用开发用的 `frontend/node_modules/.vite`。测试里直接调后端的请求（`support/backend.ts` 的 `BACKEND_URL`）也指向这个 worker 的后端。
 - 这些进程由 worker 级 fixture（`support/fixtures.ts` 的 `workerStack`）在第一次用到时启动，整轮只启动一次；只跑一个 spec 时只启动一套。进程号记在 `.backend-logs/backend-<port>.pid` / `vite-<port>.pid`，整轮结束由 global teardown 全部停掉。
 
 ## 每个测试从空库开始的做法

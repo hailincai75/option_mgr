@@ -32,7 +32,8 @@ import { apiLegacyTrade } from '../support/trade'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const EXP = '2026-12-18'
 const NOW = '2026-12-21T10:00'
@@ -728,7 +729,7 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
     }
   })
 
-  test('AC9: 18 tools (4 more since FEAT-060); the parameters of the 3 new ones; the old 11 keep theirs', async () => {
+  test('AC9: 19 tools (4 more since FEAT-060, 1 since FEAT-070); the parameters of the 3 new ones; the old 11 keep theirs', async () => {
     const { tools } = await mcp.client.listTools()
     interface Prop {
       type?: string
@@ -762,8 +763,9 @@ test.describe('FEAT-058 MCP assignment, exercise, expiration', () => {
       get_period_pnl: ['accountId'],
     }
     expect(tools.map((t) => t.name).sort()).toEqual([...Object.keys(old), ASSIGN, EXERCISE, EXPIRE,
-      'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash'].sort())
-    expect(tools).toHaveLength(18) // FEAT-060 added 4 (feat-060-mcp-stock-split.spec.ts)
+      'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
+      'record_cash_income'].sort())
+    expect(tools).toHaveLength(19) // FEAT-060 added 4 (feat-060-mcp-stock-split.spec.ts), FEAT-070 one
     for (const [name, params] of Object.entries(old)) {
       expect(Object.keys(schema(name).props).sort(), name).toEqual([...params].sort())
     }

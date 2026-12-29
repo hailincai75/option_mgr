@@ -11,7 +11,7 @@ import type {
   AuditStockSelectedLot,
 } from '../../api/types'
 import { EMPTY_VALUE, formatDateTimeSecondsNY, formatMoney } from '../../utils/format'
-import { transferTypeLabel } from '../cash/transferTypes'
+import { transferTypeLabel, withSymbol } from '../cash/transferTypes'
 import { splitDeliverableText } from '../stock/splitOptions'
 import { stockTypeLabel } from '../stock/stockLabels'
 import { auditStockLotsText } from '../stock/stockLots'
@@ -48,6 +48,8 @@ const SNAPSHOT_FIELDS: Record<string, { key: string; label: string; format: Fiel
   ],
   CASH_TRANSFER: [
     { key: 'type', label: '类型', format: 'transferType' },
+    // FEAT-068: absent from older records, shown as empty.
+    { key: 'symbol', label: '标的', format: 'text' },
     { key: 'amount', label: '金额', format: 'money' },
     { key: 'occurredAtLocal', label: '时间（美东）', format: 'localTime' },
     { key: 'remark', label: '备注', format: 'text' },
@@ -279,7 +281,7 @@ function formatValue(
 }
 
 /**
- * "期权交易 #2" / "入金 #1" / "出金 #3" / "费用 #4" (transfer kind from the snapshot before the change) /
+ * "期权交易 #2" / "入金 #1" / "出金 #3" / "股息 ZEXA #2" (transfer kind from the snapshot before the change) /
  * "账户 #1" (FEAT-033) / "股票交易 #12" (FEAT-011).
  */
 function objectLabel(record: AuditRecord): string {
@@ -288,8 +290,11 @@ function objectLabel(record: AuditRecord): string {
   if (record.objectType === 'STOCK_TRADE') return `股票交易 #${String(record.objectId)}`
   if (record.objectType === 'ADJUSTED_CONTRACT') return `调整后合约 #${String(record.objectId)}`
   if (record.objectType === 'CASH_TRANSFER') {
-    const type = (record.before ?? record.after)?.type
-    const kind = typeof type === 'string' ? transferTypeLabel(type) : '入金/出金'
+    const { type, symbol } = record.before ?? record.after ?? {}
+    const kind =
+      typeof type === 'string'
+        ? withSymbol(transferTypeLabel(type), typeof symbol === 'string' ? symbol : null)
+        : '入金/出金'
     return `${kind} #${String(record.objectId)}`
   }
   return `${record.objectType} #${String(record.objectId)}`

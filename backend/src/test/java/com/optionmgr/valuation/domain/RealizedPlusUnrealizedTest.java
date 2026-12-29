@@ -2,6 +2,7 @@ package com.optionmgr.valuation.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.optionmgr.cash.domain.NonTradeItems;
 import com.optionmgr.trade.domain.PnlSummary;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
@@ -44,9 +45,12 @@ class RealizedPlusUnrealizedTest {
     void feat067_totalAfterFees() {
         RealizedPlusUnrealized r = RealizedPlusUnrealized.of(realized("68.70", "0.00", "68.70"),
                 unrealized("0.00", "100.00", "100.00"), true);
-        assertThat(r.totalAfterFees(new BigDecimal("-25.00"))).hasToString("143.70");
+        assertThat(r.totalAfterFees(AllTimePnlTest.nonTrade(null, null, "-25.00"))).hasToString("143.70");
         assertThat(r.total()).hasToString("168.70");
-        assertThat(r.totalAfterFees(null)).isNull();
+        assertThat(r.totalAfterFees(NonTradeItems.Totals.NONE)).isNull();
+        // FEAT-068: with dividends and interest, but still only with fees
+        assertThat(r.totalAfterFees(AllTimePnlTest.nonTrade("45.00", "3.20", "-25.00"))).hasToString("191.90");
+        assertThat(r.totalAfterFees(AllTimePnlTest.nonTrade("45.00", "3.20", null))).isNull();
     }
 
     @Test

@@ -29,11 +29,11 @@ const NUMERIC = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as 
 
 /** Page hint (FEAT-023 requirement wording). */
 export const UNDERLYING_HINT =
-  '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考'
+  '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考。合计含股息。'
 
 /** FEAT-047 (页面与交互): the same hint in 全部账户 mode, `当前账户` replaced. */
 export const UNDERLYING_HINT_ALL_ACCOUNTS =
-  '按标的列出全部账户（每个账户的每个标的一张卡片）正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考'
+  '按标的列出全部账户（每个账户的每个标的一张卡片）正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考。合计含股息。'
 
 /**
  * FEAT-021 rule 2: 合约 / 方向 / 张数 / 开仓净额 / 到期日 / DTE — same values as the positions page;

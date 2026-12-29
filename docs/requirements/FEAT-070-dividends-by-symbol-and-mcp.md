@@ -1,12 +1,12 @@
 # FEAT-070: 按标的显示股息，MCP 录入和查看股息、利息
 
-- **Status:** Approved
+- **Status:** Verified
 - **Priority:** P1
 - **Depends on:** FEAT-068（股息、利息类型和标的字段，先完成）、FEAT-069（已实现 tab）、FEAT-023（策略页标的卡片）、FEAT-053 / 057（MCP 约定、按周期看盈亏）、FEAT-035 / 047（全部账户）
 - **Scope:**
-  - [ ] Backend: Done（只读数据，不加迁移）
-  - [ ] Frontend: Done
-  - [ ] MCP: Done（新增 1 个工具，改 `get_period_pnl`；backend-dev 负责）
+  - [x] Backend: Done（只读数据，不加迁移）
+  - [x] Frontend: Done
+  - [x] MCP: Done（新增 1 个工具，改 `get_period_pnl`；backend-dev 负责）
 
 ## 背景 / 用户故事
 用户 2026-12-29 回答 FEAT-068 的问题："371 B 369 c ，其他按照建议"：股息要能按标的看，MCP 要能录入股息和利息。
@@ -115,5 +115,38 @@
 
 ## Implementation Notes
 ### Backend
+契约见 `docs/api/FEAT-070.md`，设计见 `docs/architecture.md` "股息和利息"。没有迁移、新端点、新错误码。
+
+**改动**（`backend/src/main/java/com/optionmgr/`）
+- 按标的的股息：`cash/domain/NonTradeItems.dividendsBySymbol`，与总览的股息同一筛选，所以各行之和一定等于合计。
+- 按标的表：新文件 `trade/domain/SymbolTable`（合并和排序），`pnl-summary` 新增 `symbolTable`；`symbolRanking`、`bySymbol` 不变。
+- 策略卡片：`UnderlyingSummary` 及其 service、controller 新增 `dividends`，`totalPnl` 加上股息。
+
+**决定**："未填标的"行的 `symbol` 为 `null`，不用任何可能与代码相撞的文字。
+
+**测试**：`SymbolTableTest`、`DividendsBySymbolControllerTest`（场景 J，验收 1–6 的后端部分）等。
+
+**已知限制**：全部账户的策略页，每个账户各查一次资金记录（与该页已有的已实现相同）。
+
 ### Frontend
+- 按标的表用 `symbolTable`，图仍用 `symbolRanking`。只有按标的表的列标题改为"已实现合计"，没有股息时也是。
+- 没有平仓记录但有股息时，"所选范围内没有平仓记录"下面只有按标的表。
+- 旧后端没有 `symbolTable` 时退回 `symbolRanking`，不显示股息列。
+- 策略页说明（单账户和全部账户）末尾加"合计含股息。"。
+
+**新 testid**：`pnl-symbol-dividends`、`pnl-symbol-total-dividends`、`pnl-symbol-dividends-note`、`pnl-symbol-unassigned`（未填标的）、`pnl-symbol-name`（只有股息的标的，没有链接）、`underlying-pnl-dividends`。有平仓记录的标的仍是 `pnl-symbol-link`。
+
+**测试**：在 `pages/DividendsInterest.test.tsx`。策略卡片的手机宽度没有截图检查。
+
 ### MCP
+**改动**（`mcp/`）：新文件 `src/cashIncome.ts`；`server.ts` 注册第 19 个工具并改三处说明；`periodPnl.ts` 带出股息、利息；`tools.ts` 的翻页查重可以提前停止；`README.md`。
+
+**决定**
+- 查重按时间倒序翻流水，读到早于到账日就停；没有查完时不写入。
+- 写入结果不明时提示"用同样的参数再调一次"，因为本 MCP 不能查看资金流水。
+
+**测试**：验收 6–10 的 MCP 部分在 `test/cashIncome.test.ts`、`periodPnl.test.ts`、`tools.test.ts`、`splits.test.ts`，后端为模拟 HTTP；真实后端由 qa 的 E2E 验证。
+
+**已知限制**
+- 两次调用同时进行时可能都查不到对方，会记两笔。
+- `mcp/dist` 尚未重新构建。构建并重连客户端后才有新工具；后端要先升级，否则新的 `get_period_pnl` 和查重会报"结构不符合约定"。

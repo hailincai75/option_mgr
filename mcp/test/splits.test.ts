@@ -93,14 +93,15 @@ describe("tools/list (acceptance 9)", () => {
   const C = "先调 preview_stock_split";
   const D = "零股挂为待现金入账";
   const F = "不要用别的工具代替";
+  const F_CASH = "也不要用入金或股息记零股现金";
   const G = "不是入账日";
   const H = "不得自行编造";
   const I = "不能修改或删除";
 
   it.each([
-    ["preview_stock_split", [A, B, C, F, G, H, I, "不写入", "已实现恒为 0.00", "占位数字"]],
-    ["record_stock_split", [A, B, C, D, F, G, H, I, "已实现恒为 0.00", "不看生效日", "allowDuplicate", "可能已经记入", "list_stock_positions"]],
-    ["record_fractional_cash", [I, "不得估算", "总额", "pendingFractions", "splitTradeId", "复述", "不要用入金", "该零股已经入账", "可能已经记入"]],
+    ["preview_stock_split", [A, B, C, F, F_CASH, G, H, I, "不写入", "已实现恒为 0.00", "占位数字"]],
+    ["record_stock_split", [A, B, C, D, F, F_CASH, G, H, I, "已实现恒为 0.00", "不看生效日", "allowDuplicate", "可能已经记入", "list_stock_positions"]],
+    ["record_fractional_cash", [I, "不得估算", "总额", "pendingFractions", "splitTradeId", "复述", "不要用入金、股息或 record_stock_sell 记零股现金", "该零股已经入账", "可能已经记入"]],
     ["set_adjusted_option_cash", ["OCC", "不得按零股比例", "复述", "不能清空", "只影响估值", "可能已经保存"]],
   ] as const)("%s carries every applicable rule 5 point and is shorter than 2048 characters", async (name, phrases) => {
     const description = (await tools())[name]!.description ?? "";

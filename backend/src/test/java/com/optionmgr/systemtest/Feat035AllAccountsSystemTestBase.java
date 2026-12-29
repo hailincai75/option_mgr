@@ -460,36 +460,102 @@ abstract class Feat035AllAccountsSystemTestBase extends Feat016QuoteSystemTestBa
     // ============================================================================================== FEAT-063
 
     /**
-     * pnl-summary without the FEAT-063 snapshot, the FEAT-067 fee fields and the four FEAT-069 fields (the realized
-     * part, unchanged since FEAT-008 / 040); all of them must be there (FEAT-069 content: Feat069*SystemTest).
+     * pnl-summary without the FEAT-063 snapshot, the FEAT-067 fee fields, the four FEAT-069 fields and the dividends /
+     * interest of FEAT-068 / 070 (the realized part, unchanged since FEAT-008 / 040); all of them must be there (FEAT-069 content: Feat069*SystemTest).
      */
     static JsonNode realizedPart(JsonNode pnl) {
         ObjectNode c = pnl.deepCopy();
         assertPnlFeesConsistent(pnl);
         assertThat(fieldNames(pnl)).contains("period", "allTime", "monthSeries", "symbolRanking");
         c.remove(List.of("unrealized", "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees",
-                "period", "allTime", "monthSeries", "symbolRanking"));
+                "period", "allTime", "monthSeries", "symbolRanking", "dividends", "interest", "symbolTable"));
         return c;
     }
 
     /**
      * FEAT-067 contract: {@code accountFees} is null or a negative amount; {@code realizedPlusUnrealizedAfterFees} =
-     * {@code realizedPlusUnrealized.total} + {@code accountFees}, null with a date range or without fees.
+     * {@code realizedPlusUnrealized.total} + {@code accountFees}, null with a date range or without fees. FEAT-068:
+     * {@code dividends} and {@code interest} are null or positive and part of that total. FEAT-070: {@code symbolTable}.
      */
     static void assertPnlFeesConsistent(JsonNode pnl) {
-        assertThat(fieldNames(pnl)).contains("accountFees", "realizedPlusUnrealizedAfterFees");
+        assertThat(fieldNames(pnl)).contains("accountFees", "realizedPlusUnrealizedAfterFees",
+                "dividends", "interest", "symbolTable");
         JsonNode fees = pnl.get("accountFees");
         JsonNode after = pnl.get("realizedPlusUnrealizedAfterFees");
         if (!fees.isNull()) {
             assertThat(fees.isTextual()).isTrue();
             assertThat(fees.asText()).as("fees are negative, scale 2").matches("-\\d+\\.\\d{2}").isNotEqualTo("-0.00");
         }
+        income(pnl);
+        assertSymbolTable(pnl);
         if (fees.isNull() || !pnl.get("startDate").isNull() || !pnl.get("endDate").isNull()) {
             assertThat(after.isNull()).as("扣除费用后合计 null with a date or without fees: %s", pnl).isTrue();
         } else {
             assertThat(after.asText()).as("扣除费用后合计")
-                    .isEqualTo(plus(pnl.get("realizedPlusUnrealized").get("total"), fees));
+                    .isEqualTo(new BigDecimal(plus(pnl.get("realizedPlusUnrealized").get("total"), fees))
+                            .add(income(pnl)).toPlainString());
         }
+    }
+
+    /** {@code dividends} + {@code interest} of the object (null = 0); each must be null or a positive amount. */
+    static BigDecimal income(JsonNode n) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (String f : List.of("dividends", "interest")) {
+            assertThat(n.has(f)).as("%s is always present", f).isTrue();
+            if (!n.get(f).isNull()) {
+                assertThat(n.get(f).isTextual()).as("%s is a string", f).isTrue();
+                assertThat(n.get(f).asText()).as("%s positive, scale 2, no sign", f).matches("\\d+\\.\\d{2}")
+                        .isNotEqualTo("0.00");
+                sum = sum.add(new BigDecimal(n.get(f).asText()));
+            }
+        }
+        return sum;
+    }
+
+    /**
+     * FEAT-070 contract: the rows of {@code symbolRanking} with their dividends; then the symbols with dividends only,
+     * highest first, ties by symbol; last the dividends without a symbol. The dividends add up to {@code dividends}.
+     */
+    static void assertSymbolTable(JsonNode pnl) {
+        JsonNode table = pnl.get("symbolTable");
+        JsonNode ranking = pnl.get("symbolRanking");
+        assertThat(table.size()).isGreaterThanOrEqualTo(ranking.size());
+        BigDecimal sum = BigDecimal.ZERO;
+        JsonNode previous = null;
+        for (int i = 0; i < table.size(); i++) {
+            JsonNode row = table.get(i);
+            assertThat(fieldNames(row)).containsExactlyInAnyOrder("symbol", "closedCount", "realizedPnl", "option",
+                    "stock", "dividends");
+            if (!row.get("dividends").isNull()) {
+                assertThat(row.get("dividends").asText()).matches("\\d+\\.\\d{2}").isNotEqualTo("0.00");
+                sum = sum.add(new BigDecimal(row.get("dividends").asText()));
+            }
+            ObjectNode bare = row.deepCopy();
+            bare.remove("dividends");
+            if (i < ranking.size()) {
+                assertThat(bare).as("row %d = symbolRanking", i).isEqualTo(ranking.get(i));
+                continue;
+            }
+            assertThat(row.get("dividends").isNull()).as("a row without closed records has dividends: %s", row).isFalse();
+            assertThat(row.get("closedCount").asInt()).isZero();
+            assertThat(row.get("realizedPnl").asText()).isEqualTo("0.00");
+            for (String part : List.of("option", "stock")) {
+                assertThat(row.get(part).get("closedCount").asInt()).isZero();
+                assertThat(row.get(part).get("realizedPnl").asText()).isEqualTo("0.00");
+            }
+            if (row.get("symbol").isNull()) {
+                assertThat(i).as("the row without a symbol is the last one").isEqualTo(table.size() - 1);
+            } else if (previous != null) {
+                int byDividends = new BigDecimal(previous.get("dividends").asText())
+                        .compareTo(new BigDecimal(row.get("dividends").asText()));
+                assertThat(byDividends > 0 || byDividends == 0
+                        && previous.get("symbol").asText().compareTo(row.get("symbol").asText()) < 0)
+                        .as("order of the rows with dividends only: %s", table).isTrue();
+            }
+            previous = row;
+        }
+        BigDecimal top = pnl.get("dividends").isNull() ? BigDecimal.ZERO : new BigDecimal(pnl.get("dividends").asText());
+        assertThat(sum).as("Σ dividends of the rows = dividends").isEqualByComparingTo(top);
     }
 
     /**

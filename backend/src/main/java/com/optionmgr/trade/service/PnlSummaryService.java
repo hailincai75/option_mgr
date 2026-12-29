@@ -1,8 +1,9 @@
 package com.optionmgr.trade.service;
 
-import com.optionmgr.cash.domain.AccountFees;
+import com.optionmgr.cash.domain.NonTradeItems;
+import com.optionmgr.cash.domain.TransferType;
 import com.optionmgr.cash.domain.CashBalance;
-import com.optionmgr.cash.service.AccountFeeService;
+import com.optionmgr.cash.service.NonTradeItemService;
 import com.optionmgr.cash.service.CashLedgerService;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
@@ -39,30 +40,32 @@ public class PnlSummaryService {
     private final OptionPositionService positions;
     private final StockPositionService stockPositions;
     private final CashLedgerService ledger;
-    private final AccountFeeService fees;
+    private final NonTradeItemService nonTradeItems;
     private final Clock clock;
 
     public PnlSummaryService(ClosedTradeService closedTrades, OptionPositionService positions,
-                             StockPositionService stockPositions, CashLedgerService ledger, AccountFeeService fees,
+                             StockPositionService stockPositions, CashLedgerService ledger, NonTradeItemService nonTradeItems,
                              Clock clock) {
         this.closedTrades = closedTrades;
         this.positions = positions;
         this.stockPositions = stockPositions;
         this.ledger = ledger;
-        this.fees = fees;
+        this.nonTradeItems = nonTradeItems;
         this.clock = clock;
     }
 
     /**
      * Home overview. Realized P&amp;L includes stock sales (FEAT-040); the option position figures count options only;
      * {@code stockPositionCount} = symbols with shares &gt; 0 (Q89); over several accounts the distinct symbols (the
-     * same symbol held in two accounts counts 1, FEAT-035). {@code accountFees} (FEAT-067) is null without fees and is
+     * same symbol held in two accounts counts 1, FEAT-035). {@code dividends} / {@code interest} (FEAT-068) and
+     * {@code accountFees} (FEAT-067) are each null without such records and are
      * not part of the realized P&amp;L.
      */
     public record Dashboard(LocalDate asOfDate, YearMonth currentMonth, CashBalance cash, PnlSummary.Group realized,
                             PnlSummary.Group currentMonthRealized, int positionCount, BigDecimal frozenTotal,
                             int expiringWithin7DaysCount, int expiredUnprocessedCount, int stockPositionCount,
-                            AccountFees.Overview accountFees) {
+                            NonTradeItems.Overview dividends, NonTradeItems.Overview interest,
+                            NonTradeItems.Overview accountFees) {
     }
 
     /**
@@ -137,7 +140,9 @@ public class PnlSummaryService {
             cash = cash.plus(ledger.currentBalance(accountId));
             stockPositions.currentPositions(accountId).forEach(p -> stockSymbols.add(p.symbol()));
         }
+        NonTradeItems items = nonTradeItems.items(accountIds);
         return new Dashboard(today, month, cash, all.total().all(), thisMonth.total().all(), positionCount,
-                frozenTotal, expiring, expired, stockSymbols.size(), fees.fees(accountIds).overview(month));
+                frozenTotal, expiring, expired, stockSymbols.size(), items.overview(TransferType.DIVIDEND, month),
+                items.overview(TransferType.INTEREST, month), items.overview(TransferType.FEE, month));
     }
 }

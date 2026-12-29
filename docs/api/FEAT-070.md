@@ -255,10 +255,13 @@ MNOX 那笔的标的改为 ZEXA 后：`dividends` `"53.00"`、`totalPnl` `"221.7
 | `systemtest/Feat035…SystemTestBase`、`Feat063…`、`Feat067…SystemTest`、`Feat069…SystemTest` 和 `…SystemTestBase` | `pnl-summary` 字段列表、完整 JSON | qa |
 | 前端 `test/pnlFixtures.ts`、`PnlAnalysisPage.test`、`UnderlyingPnl.test`、`UnderlyingGroupsPage.test`、`AllAccountsStrategies.test` | 夹具加字段、列标题、策略页说明 | frontend |
 | `mcp/test/tools.test.ts` | 工具清单 18 → 19 | backend |
+| `mcp/test/splits.test.ts` | 零股现金的说明文字 | backend |
+| `performance/web/DividendInterestControllerTest` | `pnl-summary` 完整 JSON；"交易数字不变"排除新字段 | backend |
 | `mcp/test/periodPnl.test.ts` | 后端夹具和期望值加两个字段；"不含股息、利息"一句 | backend |
 | e2e `feat-040`（第 596 行）、`feat-063`（第 225 行） | 按标的表的列标题 | qa |
 | e2e `feat-021`、`feat-023` | 策略页说明全文 | qa |
-| e2e `feat-057` | 每个周期的完整内容加两个字段 | qa |
+| e2e `feat-057` | 每个周期的完整内容加两个字段；工具名单 | qa |
+| e2e `feat-053`、`feat-055`、`feat-056` | 工具名单加 `record_cash_income` | qa |
 | e2e `feat-058`（第 766 行）、`feat-060`（第 423 行） | 工具数 18 → 19 | qa |
 
 ## 后端实现要点

@@ -28,7 +28,8 @@ import { expect, test } from '../support/fixtures'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const NOW_UTC = '2026-11-27T20:00:00Z' // 15:00 New York (EST)
 const SMALL = '小账户'
@@ -511,7 +512,7 @@ test.describe('FEAT-055 MCP stock tools', () => {
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close', LIST, BUY, SELL, TRANSFER,
         'refresh_quotes', 'get_unrealized_pnl', 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
-        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
       ].sort(),
     )
     interface Prop {

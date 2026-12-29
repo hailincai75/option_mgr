@@ -1,4 +1,6 @@
+import type { CashTransferType } from '../../api/types'
 import { nowLocalDateTimeNY } from '../../utils/format'
+import { validateSymbol } from '../trade/openTradeValidation'
 
 export const REMARK_MAX_LENGTH = 500
 
@@ -28,6 +30,24 @@ export function validateOccurredAt(value: unknown, now: Date = new Date()): stri
   // Same fixed-width format on both sides, so string comparison orders correctly.
   if (text.slice(0, 16) > nowLocalDateTimeNY(now)) return '时间不能晚于当前时间'
   return null
+}
+
+/** 标的 of a dividend: optional, otherwise the same format as a trade's. */
+export function validateDividendSymbol(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? validateSymbol(value) : null
+}
+
+/**
+ * `symbol` of a request: always sent for a dividend (null = none, which clears the old one in an
+ * edit) and never for another type, which the backend would reject.
+ */
+export function symbolField(
+  type: CashTransferType,
+  symbol: string | undefined,
+): { symbol?: string | null } {
+  if (type !== 'DIVIDEND') return {}
+  const text = (symbol ?? '').trim()
+  return { symbol: text === '' ? null : text }
 }
 
 /** String.length counts UTF-16 units, matching the backend's rule (emoji count as 2). */

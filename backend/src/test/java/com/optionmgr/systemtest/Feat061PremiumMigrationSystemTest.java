@@ -225,9 +225,10 @@ class Feat061PremiumMigrationSystemTest {
         List<String> generated = rows(url, GENERATED_SQL);
         assertThat(generated).as("saved by the new version").hasSize(4);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .as("V27 is the latest migration (adapt this test if a later one is added)").containsExactly("27");
+                .as("V28 is the latest migration (adapt this test if a later one is added)").containsExactly("28");
 
         // FEAT-024's V26 first (new table only), then FEAT-064's V25 (manual value columns of the close tables; no quote in this test)
+        exec(url, V28DividendsInterestUndo.SQL.toArray(new String[0])); // FEAT-068
         exec(url, V27AccountFeeUndo.SQL.toArray(new String[0])); // FEAT-067
         exec(url, V26OptionRollLinkUndo.SQL.toArray(new String[0]));
         exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));
@@ -278,7 +279,7 @@ class Feat061PremiumMigrationSystemTest {
         assertThat(rows(url, "SELECT * FROM audit_record ORDER BY id")).as("no audit written (Q331)").isEqualTo(auditRows);
         assertThat(backups("feat061db")).as("Q60 backup before V24").hasSize(backupsBefore.size() + 1);
         assertThat(rows(url, "SELECT MAX(CAST(version AS INT)) FROM \"flyway_schema_history\" WHERE success"))
-                .containsExactly("27");
+                .containsExactly("28");
     }
 
     @Test
@@ -291,6 +292,7 @@ class Feat061PremiumMigrationSystemTest {
             postJson(m, "/api/option-trades", open("STO", "ZEXA", "2026-11-20", "42", "CALL", "80.00", "2026-10-20T10:00"), 1);
             postJson(m, "/api/option-trades/assignments", assign("ZEXA", "2026-11-20", "42", "CALL", "2026-11-20"), 1);
         }
+        exec(url, V28DividendsInterestUndo.SQL.toArray(new String[0])); // FEAT-068
         exec(url, V27AccountFeeUndo.SQL.toArray(new String[0])); // FEAT-067
         exec(url, V26OptionRollLinkUndo.SQL.toArray(new String[0]));
         exec(url, V25ClosePriceManualUndo.SQL.toArray(new String[0]));

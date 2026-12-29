@@ -69,12 +69,16 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   },
 })
 
-export type TransferType = 'DEPOSIT' | 'WITHDRAWAL' | 'FEE'
+export type TransferType = 'DEPOSIT' | 'WITHDRAWAL' | 'DIVIDEND' | 'INTEREST' | 'FEE'
 
-const TRANSFER_LABEL: Record<TransferType, string> = { DEPOSIT: '入金', WITHDRAWAL: '出金', FEE: '费用' }
+const TRANSFER_LABEL: Record<TransferType, string> = {
+  DEPOSIT: '入金', WITHDRAWAL: '出金', DIVIDEND: '股息', INTEREST: '利息', FEE: '费用',
+}
 
 export interface TransferInput {
   type?: TransferType
+  /** Only while 股息 is selected (FEAT-068). */
+  symbol?: string
   amount?: string
   time?: string
   remark?: string
@@ -95,11 +99,12 @@ export async function apiTransfer(
   amount: string,
   occurredAtLocal: string,
   remark: string | null = null,
+  symbol?: string,
 ): Promise<void> {
   const r = await fetch(`${BACKEND_URL}/api/cash/transfers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type, amount, occurredAtLocal, remark }),
+    body: JSON.stringify({ type, amount, occurredAtLocal, remark, symbol }),
   })
   if (r.status !== 201) throw new Error(`seed ${type} ${amount} @${occurredAtLocal} failed: ${r.status} ${await r.text()}`)
 }
@@ -136,7 +141,10 @@ export class CashPage {
   readonly summaryAvailable: Locator
   readonly typeDeposit: Locator
   readonly typeWithdrawal: Locator
+  readonly typeDividend: Locator
+  readonly typeInterest: Locator
   readonly typeFee: Locator
+  readonly symbol: Locator
   readonly amount: Locator
   readonly time: Locator
   readonly remark: Locator
@@ -153,6 +161,9 @@ export class CashPage {
     this.summaryAvailable = page.getByTestId('cash-summary-available')
     this.typeDeposit = page.getByTestId('cash-transfer-type-deposit')
     this.typeWithdrawal = page.getByTestId('cash-transfer-type-withdrawal')
+    this.typeDividend = page.getByTestId('cash-transfer-type-dividend')
+    this.typeInterest = page.getByTestId('cash-transfer-type-interest')
+    this.symbol = page.getByTestId('cash-transfer-symbol')
     this.typeFee = page.getByTestId('cash-transfer-type-fee')
     this.amount = page.getByTestId('cash-transfer-amount')
     this.time = page.getByTestId('cash-transfer-time')
@@ -181,11 +192,15 @@ export class CashPage {
   }
 
   async chooseType(type: TransferType): Promise<void> {
-    await { DEPOSIT: this.typeDeposit, WITHDRAWAL: this.typeWithdrawal, FEE: this.typeFee }[type].click()
+    await {
+      DEPOSIT: this.typeDeposit, WITHDRAWAL: this.typeWithdrawal, DIVIDEND: this.typeDividend, INTEREST: this.typeInterest,
+      FEE: this.typeFee,
+    }[type].click()
   }
 
   async fill(input: TransferInput): Promise<void> {
     if (input.type) await this.chooseType(input.type)
+    if (input.symbol !== undefined) await this.symbol.fill(input.symbol)
     if (input.amount !== undefined) await this.amount.fill(input.amount)
     if (input.time !== undefined) await this.time.fill(input.time)
     if (input.remark !== undefined) await this.remark.fill(input.remark)

@@ -1,5 +1,6 @@
 package com.optionmgr.valuation.domain;
 
+import com.optionmgr.cash.domain.NonTradeItems;
 import com.optionmgr.trade.domain.PnlSummary;
 import java.math.BigDecimal;
 
@@ -23,11 +24,12 @@ public record RealizedPlusUnrealized(BigDecimal option, BigDecimal stock, BigDec
     }
 
     /**
-     * FEAT-067: the total after the account fees, which are in none of the three sums.
+     * FEAT-067: the total after the account fees; FEAT-068: and with the dividends and interest. They are in none of the
+     * three sums.
      *
-     * @param accountFees negative, or null without fees (then the result is null too)
+     * @return null without fees, even with dividends or interest
      */
-    public BigDecimal totalAfterFees(BigDecimal accountFees) {
-        return accountFees == null ? null : total.add(accountFees);
+    public BigDecimal totalAfterFees(NonTradeItems.Totals nonTrade) {
+        return nonTrade.accountFees() == null ? null : total.add(nonTrade.all());
     }
 }

@@ -1,6 +1,7 @@
 package com.optionmgr.performance.domain;
 
-import com.optionmgr.cash.domain.AccountFee;
+import com.optionmgr.cash.domain.NonTradeItem;
+import com.optionmgr.cash.domain.TransferType;
 import com.optionmgr.common.money.Money;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.stock.domain.SplitOutcome;
@@ -42,7 +43,8 @@ public final class AccountHistory {
     /**
      * One cash ledger entry.
      *
-     * @param transfer a deposit / withdrawal: changes the net invested amount too (rule 3); false for a FEAT-067 fee
+     * @param transfer a deposit / withdrawal: changes the net invested amount too (rule 3); false for a fee (FEAT-067), a
+     *                 dividend or interest (FEAT-068)
      */
     public record CashEntry(Instant at, BigDecimal amount, boolean transfer) {
     }
@@ -74,15 +76,17 @@ public final class AccountHistory {
     private final DayLadder<BigDecimal> stockRealized = new DayLadder<>(Money.ZERO);
     private final DayLadder<BigDecimal> optionRealized = new DayLadder<>(Money.ZERO);
     private final DayLadder<BigDecimal> pendingFractionCost = new DayLadder<>(Money.ZERO);
-    /** FEAT-067: account fees since the first record, positive. */
+    /** FEAT-067 / FEAT-068: fees, dividends and interest since the first record, all positive. */
     private final DayLadder<BigDecimal> accountFees = new DayLadder<>(Money.ZERO);
+    private final DayLadder<BigDecimal> dividends = new DayLadder<>(Money.ZERO);
+    private final DayLadder<BigDecimal> interest = new DayLadder<>(Money.ZERO);
     private final Map<String, NavigableSet<LocalDate>> splits = new HashMap<>();
     private final Map<ContractKey, AdjustedContract> adjusted;
     private final Map<ContractKey, ContractKey> beforeExpirationAdjustment;
 
     /**
      * @param cashEntries                every ledger entry, any order
-     * @param fees                       FEAT-067: every account fee, from the entered transfers and not from the ledger
+     * @param nonTradeItems              every fee, dividend and interest (FEAT-067 / 068), from the entered transfers and not from the ledger
      *                                   (their ledger entries are in cashEntries, with transfer = false)
      * @param optionTrades               every option record by contract
      * @param stockRecords               every replayed stock record by symbol (with stored lot selections)
@@ -91,7 +95,7 @@ public final class AccountHistory {
      * @param beforeExpirationAdjustment FEAT-043: contract -&gt; the contract it was before its adjustment
      */
     public AccountHistory(long accountId, String accountName, Collection<CashEntry> cashEntries,
-                          Collection<AccountFee> fees,
+                          Collection<NonTradeItem> nonTradeItems,
                           Map<ContractKey, ? extends Collection<LotTrade>> optionTrades,
                           Map<String, ? extends Collection<StockRecord>> stockRecords,
                           Collection<FractionCash> fractionCash,
@@ -158,9 +162,9 @@ public final class AccountHistory {
         accumulate(stockRealizedByDate, stockRealized);
         accumulate(optionRealizedByDate, optionRealized);
         accumulate(pendingByDate, pendingFractionCost);
-        Map<LocalDate, BigDecimal> feesByDate = new TreeMap<>();
-        fees.forEach(f -> feesByDate.merge(f.date(), f.amount(), BigDecimal::add));
-        accumulate(feesByDate, accountFees);
+        accumulate(byDate(nonTradeItems, TransferType.FEE), accountFees);
+        accumulate(byDate(nonTradeItems, TransferType.DIVIDEND), dividends);
+        accumulate(byDate(nonTradeItems, TransferType.INTEREST), interest);
         this.firstRecordDate = dates.isEmpty() ? null : dates.first();
     }
 
@@ -175,6 +179,13 @@ public final class AccountHistory {
     /** New York date of the first record of any kind; null = no records. */
     public LocalDate firstRecordDate() {
         return firstRecordDate;
+    }
+
+    private static Map<LocalDate, BigDecimal> byDate(Collection<NonTradeItem> items, TransferType type) {
+        Map<LocalDate, BigDecimal> out = new TreeMap<>();
+        items.stream().filter(i -> i.type() == type)
+                .forEach(i -> out.merge(i.date(), i.amount(), BigDecimal::add));
+        return out;
     }
 
     private static void accumulate(Map<LocalDate, BigDecimal> byDate, DayLadder<BigDecimal> steps) {
@@ -273,7 +284,7 @@ public final class AccountHistory {
         }
         return new DayValue(day, status, cash.at(day), stockValue, optionValue, netInvested.at(day), reasons,
                 new PnlParts(stockRealized.at(day), optionRealized.at(day), stockUnrealized, optionUnrealized,
-                        pendingFractionCost.at(day), accountFees.at(day)));
+                        pendingFractionCost.at(day), dividends.at(day), interest.at(day), accountFees.at(day)));
     }
 
     private record Valued(RowValuation row, DayPrice price) {

@@ -2,7 +2,8 @@ package com.optionmgr.performance.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.optionmgr.cash.domain.AccountFee;
+import com.optionmgr.cash.domain.NonTradeItem;
+import com.optionmgr.cash.domain.TransferType;
 import com.optionmgr.common.time.MarketTime;
 import com.optionmgr.performance.domain.AccountHistory.CashEntry;
 import com.optionmgr.performance.domain.AccountHistory.FractionCash;
@@ -67,7 +68,7 @@ class RangeBreakdownTest {
     static final class Records {
         final long account;
         final List<CashEntry> cash = new ArrayList<>();
-        final List<AccountFee> fees = new ArrayList<>();
+        final List<NonTradeItem> items = new ArrayList<>();
         final Map<ContractKey, List<LotTrade>> options = new HashMap<>();
         final Map<String, List<StockRecord>> stocks = new HashMap<>();
         final List<FractionCash> fractionCash = new ArrayList<>();
@@ -90,8 +91,14 @@ class RangeBreakdownTest {
 
         /** FEAT-067; the ledger entry of a FEE is not a transfer. */
         Records fee(String at, String amount) {
-            fees.add(new AccountFee(ny(at), bd(amount)));
+            items.add(new NonTradeItem(TransferType.FEE, ny(at), bd(amount), null));
             return cash(at, "-" + amount);
+        }
+
+        /** FEAT-068: a DIVIDEND or INTEREST; its ledger entry is not a transfer. */
+        Records income(TransferType type, String at, String amount) {
+            items.add(new NonTradeItem(type, ny(at), bd(amount), null));
+            return cash(at, amount);
         }
 
         /** Also writes the cash entry: the option's net, or the stock leg's cash of an ASG / EXR. */
@@ -125,7 +132,7 @@ class RangeBreakdownTest {
         }
 
         AccountHistory build() {
-            return new AccountHistory(account, "测试" + account, cash, fees, options, stocks, fractionCash, adjusted, Map.of());
+            return new AccountHistory(account, "测试" + account, cash, items, options, stocks, fractionCash, adjusted, Map.of());
         }
     }
 
@@ -190,7 +197,8 @@ class RangeBreakdownTest {
             if (d.valued()) {
                 PnlParts p = d.parts();
                 assertThat(p.stockRealized().add(p.optionRealized()).add(p.stockUnrealized())
-                        .add(p.optionUnrealized()).subtract(p.pendingFractionCost()).subtract(p.accountFees())).as(d.date().toString())
+                        .add(p.optionUnrealized()).subtract(p.pendingFractionCost()).add(p.dividends()).add(p.interest())
+                        .subtract(p.accountFees())).as(d.date().toString())
                         .isEqualTo(d.cumulativePnl());
             }
         }
@@ -381,20 +389,53 @@ class RangeBreakdownTest {
     @Test
     void feat067_feeAndLedgerDisagree_isUnclassified() {
         price(C55, "12-15", "1.60");
-        AccountFee fee = new AccountFee(ny("12-15 11:00"), bd("25.00"));
+        NonTradeItem fee = new NonTradeItem(TransferType.FEE, ny("12-15 11:00"), bd("25.00"), null);
         // the entry is still a withdrawal: net invested is 25.00 too low
         Records type = f().transfer("12-15 11:00", "-25.00");
-        type.fees.add(fee);
+        type.items.add(fee);
         assertThat(unclassified(type, "12-14", "12-16")).isEqualTo("25.00");
         // the other way round: a FEE entry whose record is a withdrawal
         assertThat(unclassified(f().cash("12-15 11:00", "-25.00"), "12-14", "12-16")).isEqualTo("-25.00");
         Records amount = f().cash("12-15 11:00", "-20.00");
-        amount.fees.add(fee);
+        amount.items.add(fee);
         assertThat(unclassified(amount, "12-14", "12-16")).isEqualTo("5.00");
         Records date = f().cash("12-16 11:00", "-25.00");
-        date.fees.add(fee);
+        date.items.add(fee);
         assertThat(unclassified(date, "12-14", "12-15")).isEqualTo("25.00");
         assertThat(unclassified(date, "12-14", "12-16")).isEqualTo("0.00");
+    }
+
+    /** Gains, not net invested; the first day is in the start, a weekend one is in Monday's point. */
+    @Test
+    void feat068_dividendsAndInterest() {
+        price(C55, "12-15", "1.60");
+        price("ZEXA", "12-21", "52.00");
+        Records r = f().fee("12-15 11:00", "25.00").income(TransferType.DIVIDEND, "12-15 23:59", "45.00")
+                .income(TransferType.INTEREST, "12-16 10:00", "3.20").income(TransferType.DIVIDEND, "12-19 12:00", "6.00");
+        RangeBreakdown b = breakdown("12-14", "12-16", r);
+        assertRows(b, "142.55", "0.00 / 50.00 (50.00 -> 100.00) / 50.00", "68.70 / 0.65 (-0.65 -> 0.00) / 69.35",
+                "68.70 / 50.65 (49.35 -> 100.00) / 142.55");
+        assertThat(income(b)).isEqualTo("45.00 3.20 -25.00 -1000.00");
+        assertThat(income(breakdown("12-15", "12-16", r))).isEqualTo("0.00 3.20 0.00 0.00");
+        assertThat(income(breakdown("12-16", "12-18", r))).isEqualTo("0.00 0.00 0.00 0.00");
+        assertThat(income(breakdown("12-18", "12-21", r))).isEqualTo("6.00 0.00 0.00 0.00");
+        Records other = new Records(2).transfer("12-14 09:00", "2000.00")
+                .income(TransferType.INTEREST, "12-16 10:00", "1.80");
+        assertThat(income(breakdown("12-14", "12-16", r, other))).isEqualTo("45.00 5.00 -25.00 -1000.00");
+    }
+
+    static String income(RangeBreakdown b) {
+        assertThat(b.unclassified()).hasToString("0.00");
+        return b.dividends() + " " + b.interest() + " " + b.accountFees() + " " + b.netInvestedChange();
+    }
+
+    /** The record is a DIVIDEND, its ledger entry still a DEPOSIT: net invested is too high. */
+    @Test
+    void feat068_dividendAndLedgerDisagree_isUnclassified() {
+        price(C55, "12-15", "1.60");
+        Records r = f().transfer("12-15 11:00", "45.00");
+        r.items.add(new NonTradeItem(TransferType.DIVIDEND, ny("12-15 11:00"), bd("45.00"), "ZEXA"));
+        assertThat(unclassified(r, "12-14", "12-16")).isEqualTo("-45.00");
     }
 
     String unclassified(Records r, String from, String to) {

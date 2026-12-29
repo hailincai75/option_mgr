@@ -135,6 +135,9 @@ class MigrationFromM1Test {
                     r.remove("coverage_status"); // V11 (FEAT-039)
                     r.remove("entry_seq"); // V11 (FEAT-039)
                     r.remove("detail_json"); // V15 (FEAT-043)
+                    if (table.equals("cash_transfer")) {
+                        r.remove("symbol"); // V28 (FEAT-068), all null here
+                    }
                     List.of("split_trade_id", "split_direction", "carried_from_trade_id", "carried_opened_at")
                             .forEach(r::remove); // V23 (FEAT-062), all null here
                 });

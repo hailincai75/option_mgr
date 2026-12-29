@@ -134,7 +134,7 @@ describe('资金页的费用（FEAT-067）', () => {
       },
     })
     open('/cash')
-    expect(await screen.findByTestId('cash-transfer-card')).toHaveTextContent('入金 / 出金 / 费用')
+    expect(await screen.findByTestId('cash-transfer-card')).toHaveTextContent('入金 / 出金 / 股息 / 利息 / 费用')
     expect(byTestId('cash-ledger-fee-hint')).toHaveTextContent(LEDGER_FEE_HINT)
 
     await userEvent.click(byTestId('cash-transfer-type-withdrawal'))
@@ -283,7 +283,7 @@ describe('区间盈亏拆分的费用（FEAT-067）', () => {
       ['stock', 'option', 'account-fees', 'pending-fraction', 'total'].map((key) => `perf-breakdown-source-row-${key}`),
     )
     expect(byTestId('perf-note')).toHaveTextContent(
-      '按每个交易日收盘报价计算，仅供参考。入金、出金和股票转入不算盈利；账户费用计入亏损；利息、股息未计入盈利。补录或修改过去的记录后，历史数字会随之变化。',
+      '按每个交易日收盘报价计算，仅供参考。入金、出金和股票转入不算盈利；股息、利息计入盈利；账户费用计入亏损。补录或修改过去的记录后，历史数字会随之变化。',
     )
     await userEvent.hover(byTestId('perf-range-pnl-help'))
     expect(await screen.findByTestId('perf-range-pnl-help-text')).toHaveTextContent('账户费用不减少净投入，算作亏损。')

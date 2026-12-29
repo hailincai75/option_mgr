@@ -106,7 +106,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * FEAT-023 card summary line (`GET /api/positions/underlying-summary`): 已实现 (link to the 已平仓
- * page for the symbol, all types and dates) with a small 期权 · 股票 split, 未实现, 合计, 市值,
+ * page for the symbol, all types and dates) with a small 期权 · 股票 split, 股息 (FEAT-070, if any), 未实现, 合计, 市值,
  * 净权利金, and the backend's 未计入 sentence below. Formatting only — every number is the backend's.
  */
 export function UnderlyingPnlSummary({ symbol, state }: { symbol: string; state: UnderlyingPnlState }) {
@@ -148,6 +148,11 @@ export function UnderlyingPnlSummary({ symbol, state }: { symbol: string; state:
             <BreakdownPart part={group.realized.stock} testId="underlying-pnl-realized-stock" />
           </span>
         </Item>
+        {group.dividends != null && (
+          <Item label="股息">
+            <PnlMoney value={group.dividends} testId="underlying-pnl-dividends" />
+          </Item>
+        )}
         <Item label="未实现">
           <PnlMoney value={group.unrealizedPnl} testId="underlying-pnl-unrealized" />
         </Item>

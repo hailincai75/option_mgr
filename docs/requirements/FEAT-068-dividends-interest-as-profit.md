@@ -1,11 +1,11 @@
 # FEAT-068: 股息、利息计入盈利，不改净投入
 
-- **Status:** Approved
+- **Status:** Verified
 - **Priority:** P1
 - **Depends on:** FEAT-067（费用，做法相同、方向相反）、FEAT-069（盈亏分析页，等它复测通过再开始）、FEAT-005 / 007（资金记录、修改和审计）、FEAT-035（全部账户）
 - **Scope:**
-  - [ ] Backend: Done（需要一次数据库迁移：放宽资金记录的类型，加一个可空的标的字段，不改已有数据）
-  - [ ] Frontend: Done
+  - [x] Backend: Done（需要一次数据库迁移：放宽资金记录的类型，加一个可空的标的字段，不改已有数据）
+  - [x] Frontend: Done
   - MCP：N/A，在 FEAT-070 做
 
 ## 背景 / 用户故事
@@ -120,4 +120,46 @@
 
 ## Implementation Notes
 ### Backend
+契约见 `docs/api/FEAT-068.md`，设计见 `docs/architecture.md` "股息和利息"。
+
+**主要改动**（`backend/src/main/java/com/optionmgr/`）
+- 资金记录：`TransferType`、`CashSourceType` 加两种类型，符号用穷尽的 `switch`；录入时只有减少现金的类型才检查现金；标的的保存、修改、审计和流水显示。
+- 标的字段：新文件 `cash/web/DividendSymbol`，区分"请求里没有"（修改时保持）和 `null` / 空白（清空），其它类型带标的时拒绝。
+- 合计：`AccountFee(s)` / `AccountFeeService` 改为 `NonTradeItem(s)` / `NonTradeItemService`，费用、股息、利息一次查询取出；总览、区间拆分、首页共用。
+- 迁移 `V28__dividends_interest.sql`，失败夹具改名 V29。
+
+**决定**
+- 标的只存在 `cash_transfer`，数据库也有约束：只有股息能带标的。
+- 没有记录时合计为 `null`；没有费用时仍没有"扣除费用前"，即使有股息。
+
+**测试**：验收 1–9 在 `DividendInterestControllerTest`；V28 用有四条旧资金记录、流水和审计的 V27 文件库验证，旧数据不变。
+
+**已知限制**
+- 升级后不能只换回旧程序（旧程序不认识新类型），要恢复迁移前的备份。
+- 升级时仍开着的旧页面显示 `DIVIDEND` 原文，刷新即可。
+
 ### Frontend
+没有新页面。页面文案按需求。金额都是后端值，前端不相加。
+
+**主要改动**（`frontend/src/`）
+- 五种类型的名称和提示只定义在 `components/cash/transferTypes.ts`；"标的（选填）"在录入和修改共用的 `TransferTypeField` 里，只在选"股息"时出现。
+- 类型是股息时请求总带 `symbol`（清空时为 `null`），其它类型不带。修改窗口从流水预填标的。
+- 流水、删除确认显示"股息 ZEXA"；审计页的对象列显示"股息 ZEXA #2"，展开后标的单独一行，旧审计记录没有标的时显示 `—`。
+
+**新 testid**
+| 位置 | testid |
+|---|---|
+| 资金页（修改窗口的前缀是 `transfer-edit`） | `cash-transfer-type-dividend`、`cash-transfer-type-interest`、`cash-transfer-symbol`、`cash-transfer-dividend-hint`、`cash-transfer-interest-hint` |
+| 审计展开 | `audit-before-symbol`、`audit-after-symbol` |
+| 组成表 | `pnl-composition-row-dividends`、`pnl-composition-row-interest`；单元格 `pnl-realized-`、`pnl-unrealized-`、`pnl-combined-` 加 `dividends` / `interest` |
+| 所选范围内 | `pnl-dividends-line`、`pnl-interest-line`；金额 `pnl-dividends`、`pnl-interest` |
+| 区间拆分 | `perf-breakdown-source-row-dividends`、`perf-breakdown-source-row-interest` |
+| 首页 | `dashboard-dividends`、`dashboard-interest`，金额加 `-total`、`-month` |
+
+流水上方说明的 testid 仍是 `cash-ledger-fee-hint`。
+
+**已知限制**
+- 后端是旧版时没有新的行，其它照常；保存股息或利息会显示后端的错误。
+- 审计页的筛选项仍叫"入金/出金"，包含股息、利息和费用（契约：筛选不变）。
+
+**测试**：`pages/DividendsInterest.test.tsx`（FEAT-068 和 070，用 mock）。没有连真实后端，由 qa 的 E2E 验证。

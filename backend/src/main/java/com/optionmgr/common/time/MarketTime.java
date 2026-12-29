@@ -18,6 +18,8 @@ public final class MarketTime {
 
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+    private static final DateTimeFormatter LOCAL_SECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
+
     /**
      * Input format for user-entered NY local date-times: {@code YYYY-MM-DDTHH:mm} or {@code YYYY-MM-DDTHH:mm:ss}.
      * STRICT resolver ('uuuu' = proleptic year) so impossible dates such as 2026-02-30 are rejected instead of
@@ -54,5 +56,10 @@ public final class MarketTime {
     /** {@code yyyy-MM-dd HH:mm} in New York time, for user-facing messages. */
     public static String displayMinute(Instant instant) {
         return MINUTE.format(toLocal(instant));
+    }
+
+    /** {@code YYYY-MM-DDTHH:mm:ss} in New York time, for the {@code ...Local} fields of the API. */
+    public static String localSeconds(Instant instant) {
+        return LOCAL_SECONDS.format(toLocal(instant));
     }
 }

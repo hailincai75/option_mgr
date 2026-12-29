@@ -272,6 +272,9 @@ class MigrationV18CloseLotsTest {
                     if (table.equals("stock_trade")) { // FEAT-028: split columns are newer than V16 (all null here)
                         tableRows.forEach(r -> List.of("ratio_old", "ratio_new", "split_trade_id").forEach(r::remove));
                     }
+                    if (table.equals("cash_transfer")) { // FEAT-068: newer than V16 (all null here)
+                        tableRows.forEach(r -> r.remove("symbol"));
+                    }
                     if (table.equals("option_trade")) { // FEAT-062: split columns are newer than V16 (all null here)
                         tableRows.forEach(r -> List.of("split_trade_id", "split_direction", "carried_from_trade_id",
                                 "carried_opened_at").forEach(r::remove));

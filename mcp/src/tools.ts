@@ -1,5 +1,5 @@
 /**
- * 账户与期权开仓 / 平仓工具的处理逻辑（与 MCP 协议无关，便于单元测试）；被指派 / 行权 / 作废在 optionEvents.ts，股票工具在 stocks.ts，报价与未实现盈亏在 quotes.ts，周期盈亏在 periodPnl.ts。
+ * 账户与期权开仓 / 平仓工具的处理逻辑（与 MCP 协议无关，便于单元测试）；被指派 / 行权 / 作废在 optionEvents.ts，股票工具在 stocks.ts，报价与未实现盈亏在 quotes.ts，周期盈亏在 periodPnl.ts，股息与利息在 cashIncome.ts。
  * 只把工具参数转成现有 REST 接口请求、把结果原样返回；不做业务计算或业务校验（FEAT-053 规则 1）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -220,8 +220,16 @@ export type DuplicateCheck =
   | { kind: "found"; trades: Record<string, unknown>[] }
   | { kind: "failed"; result: CallToolResult };
 
+/** findInAllPages 的可选规则（资金流水查重用） */
+interface PageRules {
+  /** 有一行不符合就算响应结构不符合约定，检查没有完成 */
+  isValid?: (item: Record<string, unknown>) => boolean;
+  /** 读完这一页（至少一行）就可以停，不必翻完 */
+  isLastPage?: (items: Record<string, unknown>[]) => boolean;
+}
+
 /**
- * 翻完列表接口的全部页（没有页数上限），收集符合 matches 的已有记录（股票、被指派 / 行权的查重）。
+ * 翻完列表接口的全部页（没有页数上限），收集符合 matches 的已有记录（股票、被指派 / 行权、拆股、股息 / 利息的查重）。
  * 查询被后端以 4xx 拒绝（参数本身不合法）时跳过检查，让写接口返回后端自己的错误；因其它原因没有完成时不写入。
  */
 export async function findInAllPages(
@@ -230,6 +238,7 @@ export async function findInAllPages(
   accountId: number,
   query: Record<string, QueryValue>,
   matches: (item: Record<string, unknown>) => boolean,
+  { isValid, isLastPage }: PageRules = {},
 ): Promise<DuplicateCheck> {
   const found: Record<string, unknown>[] = [];
   for (let page = 1; ; page++) {
@@ -240,8 +249,9 @@ export async function findInAllPages(
       return { kind: "failed", result: unexpectedShape(client.baseUrl) };
     }
     const items = result.data["items"].filter(isRecord);
+    if (isValid && !items.every(isValid)) return { kind: "failed", result: unexpectedShape(client.baseUrl) };
     found.push(...items.filter(matches));
-    if (items.length === 0 || page >= result.data["totalPages"]) break;
+    if (items.length === 0 || page >= result.data["totalPages"] || isLastPage?.(items)) break;
   }
   return found.length > 0 ? { kind: "found", trades: found } : { kind: "none" };
 }
@@ -302,8 +312,8 @@ function optionSummary(trade: Record<string, unknown>): string {
 export function duplicateFailure(
   trades: Record<string, unknown>[],
   summarize: (trade: Record<string, unknown>) => string = optionSummary,
-  /** 文案中的用词；拆股（FEAT-060）用"相同比例的拆股 / 合股记录"等 */
-  wording: { what: string; idLabel: string; other: string } = {
+  /** 文案中的用词；拆股（FEAT-060）用"相同比例的拆股 / 合股记录"等。suffix 接在最后（FEAT-070） */
+  wording: { what: string; idLabel: string; other: string; suffix?: string } = {
     what: "相同的记录",
     idLabel: "交易 id",
     other: "另一笔相同的交易",
@@ -315,7 +325,7 @@ export function duplicateFailure(
     code: "DUPLICATE_SUSPECTED",
     message:
       `疑似重复录入：本账户已有${wording.what}（${wording.idLabel} ${ids.join("、")}：${summary}），本次没有录入。` +
-      `请先向用户确认；如果确实是${wording.other}，加参数 allowDuplicate: true 再调用。`,
+      `请先向用户确认；如果确实是${wording.other}，加参数 allowDuplicate: true 再调用。${wording.suffix ?? ""}`,
     existingTradeIds: ids,
     existingTrades: trades,
   };

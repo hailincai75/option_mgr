@@ -1,6 +1,6 @@
 /**
- * MCP server：注册 18 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
- * FEAT-058 被指派 / 行权 / 作废 3 个，FEAT-060 拆股 / 合股、零股入账、交割现金 4 个）。
+ * MCP server：注册 19 个工具（FEAT-053 账户与期权 4 个，FEAT-055 股票 4 个，FEAT-056 报价与未实现盈亏 2 个，FEAT-057 周期盈亏 1 个，
+ * FEAT-058 被指派 / 行权 / 作废 3 个，FEAT-060 拆股 / 合股、零股入账、交割现金 4 个，FEAT-070 股息 / 利息 1 个）。
  * 只在 Option Manager 里记账和查看，不向任何券商下单。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,6 +8,7 @@ import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/proto
 import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { BackendClient, type FetchLike } from "./backend.js";
+import { recordCashIncome } from "./cashIncome.js";
 import { resolveApiUrl } from "./config.js";
 import { recordOptionAssignment, recordOptionExercise, recordOptionExpiration } from "./optionEvents.js";
 import { getPeriodPnl } from "./periodPnl.js";
@@ -144,7 +145,7 @@ const SPLIT_FRACTION_LATER_NOTE =
 /** f */
 const SPLIT_NO_SUBSTITUTE_NOTE =
   "【不要用别的工具代替】不要用 record_stock_buy / record_stock_sell / record_stock_transfer_in 记股数变化或零股，" +
-  "也不要用入金记零股现金，否则重复计算。";
+  "也不要用入金或股息记零股现金，否则重复计算。";
 /** i */
 const SPLIT_IRREVERSIBLE_NOTE =
   "【记错的后果】本 MCP 不能修改或删除，只能请用户到网页处理（拆股只能删最近一次）。";
@@ -687,7 +688,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "只读：按账户返回当月（month）、当前自然季度（quarter）、今年（year）至今的已实现盈亏，分期权（option）和股票（stock），" +
         "另附一份当前未实现盈亏快照（unrealized）。日期以后端的美东今天（asOfDate）为准，没有日期参数。" +
         "accountId 可选（整数 id，用 list_accounts 查）；不传 = 所有账户，每个账户一项。" +
-        "【只是已实现】周期数字只含已平仓、作废、被指派、行权的期权和已卖出的股票，不含仍持有的持仓；手续费已计入；不含股息、利息。" +
+        "【只是已实现】周期数字只含已平仓、作废、被指派、行权的期权和已卖出的股票，不含仍持有的持仓；手续费已计入。" +
+        "已实现盈亏不含股息、利息，它们单独列出（dividends、interest），不要加进已实现。" +
         "不含账户费用，费用在网页的盈亏分析页（总览）里看。" +
         "【快照不是周期变化】unrealized 是现在的快照，不是本月 / 本季 / 今年的变化；不要把它加进某个周期，也不要用它推算周期变化。" +
         "【归属日期】平仓和卖出按成交日，作废按到期日，被指派 / 行权按其日期，都是美东；开仓收付的权利金在平仓前不计入。" +
@@ -779,7 +781,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "都必须是用户说的券商实际入账数，不得估算，缺了先问。\"0.00\" 只有用户明确说了才传。" +
         "【先查再复述】先调 list_stock_positions，在 pendingFractions[] 找到待入账零股，fractionId 填它的 splitTradeId；" +
         "复述账户、标的、零股股数、金额、到账日期，用户确认后再调用。同一标的有多条待入账零股时按生效日列给用户，由用户指定。" +
-        "【不要用别的工具代替】不要用入金或 record_stock_sell 记零股现金，否则重复计算。" +
+        "【不要用别的工具代替】不要用入金、股息或 record_stock_sell 记零股现金，否则重复计算。" +
         SPLIT_IRREVERSIBLE_NOTE +
         "本工具不查重：已入账的零股后端会拒绝（该零股已经入账）。" +
         "成功时返回零股现金记录：amount 实收、soldCost 零股成本、realizedPnl 已实现盈亏、cashChange 现金变化。" +
@@ -828,6 +830,52 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => withClient((c) => setAdjustedOptionCash(c, args)),
+  );
+
+  server.registerTool(
+    "record_cash_income",
+    {
+      title: "在 Option Manager 记录到账的股息或利息",
+      // FEAT-070 规则 8–10；短于 2048 个字符
+      description:
+        "在 Option Manager 记录一笔已到账的股息（DIVIDEND）或利息（INTEREST）：增加现金并计入盈亏，不算入金。" +
+        COMMON_NOTE +
+        "【复述】调用前复述账户、类型、标的、金额、到账时间，用户确认后再调用；一次记一笔，逐笔确认、逐笔调用。" +
+        "【标的】只有股息可以填 symbol。用户没说是哪个标的时先问一次，不想填可以省略。" +
+        "拆股 / 合股后仍填股票代码（如 ZEXA），不填调整后期权的代码（如 ZEXA1）。" +
+        "【金额】amount 是实际到账的金额，正数，用字符串（如 \"120.35\"）；必须是用户说的或券商记录里的，不得按每股股息估算。" +
+        "【时间】receivedAtLocal 是到账时间，美东 YYYY-MM-DDTHH:mm，不带时区、没有默认值；填到账日，不是除息日。" +
+        "用户只给日期时填当天 09:30（今天还没到 09:30 就填当前时间），并在复述里说明。" +
+        "【不能用本工具】预扣税、付给券商的利息、入金、出金、费用，请用户到网页资金页记录；零股现金用 record_fractional_cash。" +
+        "【防重复】同账户、同类型、同金额、同一美东日期已有记录时不写入，返回 DUPLICATE_SUSPECTED 和已有资金记录 id" +
+        "（两边都填了标的且不同的不算）；同一天、同金额的入金也算，可能已按入金记录，请用户到网页资金页把类型改成股息或利息。" +
+        "用户确认是另一笔，才加 allowDuplicate: true。" +
+        "【超时或 5xx】可能已经记入：用同样的参数再调一次，不加 allowDuplicate，由防重复检查判断。" +
+        "【记错的后果】本 MCP 不能修改或删除，只能请用户到网页资金页处理。" +
+        "成功时返回后端的资金记录（id、type、symbol、amount、occurredAtLocal）。" +
+        ACCOUNT_NOTE +
+        SPLIT_ERROR_NOTE,
+      inputSchema: strict({
+        accountId,
+        type: z
+          .enum(["DIVIDEND", "INTEREST"], { error: "type 只能是 DIVIDEND（股息）或 INTEREST（利息）" })
+          .describe("DIVIDEND 股息 / INTEREST 利息"),
+        amount: z.string(STRING_AMOUNT("金额")).describe("实际到账的金额，字符串，只填正数，如 \"120.35\""),
+        receivedAtLocal: z
+          .string({ error: "receivedAtLocal 请用字符串 YYYY-MM-DDTHH:mm（美东时间）" })
+          .describe("到账时间，美东本地时间 YYYY-MM-DDTHH:mm（不带时区）；不是除息日"),
+        symbol: z
+          .string({ error: "symbol 请用字符串" })
+          .optional()
+          .describe("可选，只用于股息：派发股息的股票代码，如 ZEXA（大小写不敏感）"),
+        note,
+        allowDuplicate: allowDuplicate.describe(
+          "默认 false。只有用户确认是同一天、同金额的另一笔时才传 true，跳过防重复检查",
+        ),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => withClient((c) => recordCashIncome(c, args)),
   );
 
   return server;

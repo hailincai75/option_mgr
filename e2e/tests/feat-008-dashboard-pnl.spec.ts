@@ -141,7 +141,7 @@ test.describe('FEAT-008 首页概览与盈亏汇总', () => {
     await expect.poll(() => rows(page, 'pnl-month-row', 'pnl-month')).toEqual(['2026-11 4 +633.05', '2026-10 2 +70.00'])
     expect(await totalRow(page, 'pnl-month')).toBe('6 +703.05')
     // FEAT-040 replaced the note
-    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用（见总览）、股息和利息；股票转入（期初持仓）和买入没有已实现盈亏。')
+    await expect(page.getByTestId('pnl-note')).toHaveText('已实现盈亏来自期权平仓、到期作废和股票卖出，已含手续费；不含入金、出金、账户费用、股息和利息（见总览）；股票转入（期初持仓）和买入没有已实现盈亏。')
     await expect(page.getByTestId('perf-header')).toContainText('（美东）')
     await expect(page.locator('.ant-menu-item-selected')).toHaveCount(1)
     await expect(page.locator('.ant-menu-item-selected')).toContainText('盈亏分析')

@@ -39,7 +39,8 @@ import { apiTrade, apiTransferInShares } from '../support/trade'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const SMALL = '小账户'
 const REFRESH = 'refresh_quotes'
@@ -802,7 +803,7 @@ test.describe('FEAT-056 MCP refresh_quotes / get_unrealized_pnl', () => {
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, 'get_period_pnl',
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
         // FEAT-060 / FEAT-062 split tools
-        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!

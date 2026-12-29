@@ -20,7 +20,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FEAT-007: add a deposit or withdrawal; FEAT-067: or an account fee. */
+/** FEAT-007: add a deposit or withdrawal; FEAT-067: or an account fee; FEAT-068: or a dividend / interest. */
 @Service
 public class CashTransferService {
 
@@ -38,16 +38,21 @@ public class CashTransferService {
     }
 
     /**
-     * @param type            deposit, withdrawal or fee
+     * @param symbol          of a dividend (already normalized and validated by the web layer), null = none
+     * @param symbolGiven     false when the request has no symbol field: an edit of a dividend then keeps its symbol
      * @param amount          positive, at most 2 decimals (already validated by the web layer)
      * @param occurredAtLocal New York wall-clock time
      * @param remark          optional; blank is stored as null
      */
-    public record Command(TransferType type, BigDecimal amount, LocalDateTime occurredAtLocal, String remark) {
+    public record Command(TransferType type, String symbol, boolean symbolGiven, BigDecimal amount,
+                          LocalDateTime occurredAtLocal, String remark) {
         public Command {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(amount, "amount");
             Objects.requireNonNull(occurredAtLocal, "occurredAtLocal");
+            if (symbol != null && type != TransferType.DIVIDEND) {
+                throw new IllegalArgumentException("only a dividend has a symbol");
+            }
         }
     }
 
@@ -66,8 +71,8 @@ public class CashTransferService {
         String remark = cmd.remark() == null || cmd.remark().isBlank() ? null : cmd.remark();
 
         ledger.lockAccount(accountId);
-        // Deposits only add cash, so they can never make any point negative (spec: always allowed).
-        if (cmd.type() != TransferType.DEPOSIT) {
+        // Added cash (deposit, dividend, interest) can never make any point negative (spec: always allowed).
+        if (signed.signum() < 0) {
             InsertionCheck check = ledger.checkInsertion(accountId, occurredAt, signed, Money.ZERO);
             if (!check.allowed()) {
                 throw new ApiException(ErrorCode.CASH_INSUFFICIENT,
@@ -76,7 +81,8 @@ public class CashTransferService {
         }
 
         CashTransferEntity transfer = transfers.save(
-                new CashTransferEntity(accountId, cmd.type(), amount, occurredAt, remark, clock.instant()));
+                new CashTransferEntity(accountId, cmd.type(), cmd.symbol(), amount, occurredAt, remark,
+                        clock.instant()));
         CashLedgerEntryEntity entry = ledger.append(new NewLedgerEntry(accountId, occurredAt, cmd.type().sourceType(),
                 transfer.getId(), signed, Money.ZERO, null, remark));
         return new Result(transfer, entry);

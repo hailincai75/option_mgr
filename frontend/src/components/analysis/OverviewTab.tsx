@@ -54,6 +54,26 @@ function HistorySection({ data, showAccount }: { data: AccountValueHistoryRespon
   )
 }
 
+/** Dividends, interest and fees of the range; 全部 has them in the composition table. */
+function RangeAmounts({ summary }: { summary: PnlSummary }) {
+  if (summary.period.range === 'ALL') return null
+  const amounts = [
+    { id: 'pnl-dividends', label: '股息', value: summary.dividends },
+    { id: 'pnl-interest', label: '利息', value: summary.interest },
+    { id: 'pnl-account-fees', label: '账户费用', value: summary.accountFees },
+  ].flatMap(({ value, ...rest }) => (value == null ? [] : [{ ...rest, value }]))
+  if (amounts.length === 0) return null
+  return (
+    <Space size={[24, 4]} wrap>
+      {amounts.map(({ id, label, value }) => (
+        <div key={id} data-testid={`${id}-line`}>
+          所选范围内的{label} <SignedMoney value={value} testId={id} />
+        </div>
+      ))}
+    </Space>
+  )
+}
+
 interface OverviewTabProps {
   /** At the latest quotes; fails and retries on its own. */
   summary: ChartQueryState<PnlSummary>
@@ -108,11 +128,7 @@ export function OverviewTab({ summary, history, showAccount, breakdownOpen, onTo
       {pnl && (
         <>
           <PnlComposition summary={pnl} />
-          {pnl.period.range !== 'ALL' && pnl.accountFees !== null && (
-            <div data-testid="pnl-account-fees-line">
-              所选范围内的账户费用 <SignedMoney value={pnl.accountFees} testId="pnl-account-fees" />
-            </div>
-          )}
+          <RangeAmounts summary={pnl} />
         </>
       )}
 

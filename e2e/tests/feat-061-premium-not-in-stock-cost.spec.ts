@@ -25,7 +25,8 @@ import { expect, MINUS, test } from '../support/fixtures'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const SYM = 'ZEXA'
 const NOW = nyInstant('2026-12-08T10:00')

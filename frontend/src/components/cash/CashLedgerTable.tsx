@@ -14,7 +14,7 @@ import { AccountNameCell } from '../account/AccountNameCell'
 import { HistoryLink } from '../account/HistoryLink'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { EditTransferModal } from './EditTransferModal'
-import { isTransferType, LEDGER_FEE_HINT, TRANSFER_TYPE_LABELS } from './transferTypes'
+import { isTransferType, LEDGER_FEE_HINT, TRANSFER_TYPE_LABELS, withSymbol } from './transferTypes'
 import type { CashLedgerEntry, CashSourceType } from '../../api/types'
 import { decimalSign, EMPTY_VALUE, formatDateTimeNY, formatMoney } from '../../utils/format'
 import { QueryError } from '../QueryError'
@@ -56,8 +56,8 @@ const columns: ColumnsType<CashLedgerEntry> = [
     title: '类型',
     dataIndex: 'sourceType',
     key: 'sourceType',
-    render: (value: CashSourceType) => (
-      <span data-testid="cash-ledger-type">{sourceTypeLabel(value)}</span>
+    render: (value: CashSourceType, entry: CashLedgerEntry) => (
+      <span data-testid="cash-ledger-type">{withSymbol(sourceTypeLabel(value), entry.symbol)}</span>
     ),
   },
   {
@@ -134,7 +134,7 @@ function buildColumns(allAccounts: boolean): ColumnsType<CashLedgerEntry> {
 }
 
 /**
- * Only deposits / withdrawals / fees are edited here; option rows are edited in the trade list and stock
+ * Only cash transfers (deposits, withdrawals, dividends, interest, fees) are edited here; option rows are edited in the trade list and stock
  * rows (FEAT-011) on the 股票 page.
  */
 function isTransfer(entry: CashLedgerEntry): boolean {
@@ -149,10 +149,11 @@ function isStockEntry(entry: CashLedgerEntry): boolean {
   )
 }
 
-/** e.g. "入金 +80,000.00，2026-10-26 10:00". */
+/** e.g. "入金 +80,000.00，2026-10-26 10:00", "股息 ZEXA +45.00，2026-12-21 11:00". */
 function transferSummary(entry: CashLedgerEntry): string {
   const amount = formatMoney(entry.amount, { signed: true })
-  return `${sourceTypeLabel(entry.sourceType)} ${amount}，${formatDateTimeNY(entry.occurredAt)}`
+  const label = withSymbol(sourceTypeLabel(entry.sourceType), entry.symbol)
+  return `${label} ${amount}，${formatDateTimeNY(entry.occurredAt)}`
 }
 
 function historyLink(entry: CashLedgerEntry) {

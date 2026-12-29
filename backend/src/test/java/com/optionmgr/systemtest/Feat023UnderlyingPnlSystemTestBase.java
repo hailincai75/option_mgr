@@ -44,7 +44,7 @@ abstract class Feat023UnderlyingPnlSystemTestBase extends Feat017UnrealizedSyste
     static final List<String> TOP_FIELDS = List.of("asOfDate", "groups");
     /** FEAT-047 (contract change): every group also carries accountId / accountName, single-account requests too. */
     static final List<String> UGROUP_FIELDS = List.of("accountId", "accountName", "symbol", "realized",
-            "marketValue", "unrealizedPnl",
+            "dividends", "marketValue", "unrealizedPnl",
             "totalPnl", "netPremium", "optionPositionCount", "hasStockPosition", "includedCount", "noQuoteCount",
             "expiredPendingCount", "excludedLabel");
     static final List<String> REALIZED_FIELDS = List.of("closedCount", "realizedPnl", "option", "stock");
@@ -327,8 +327,14 @@ abstract class Feat023UnderlyingPnlSystemTestBase extends Feat017UnrealizedSyste
             }
             assertMoney(g.get("totalPnl"), sym + ".totalPnl");
             BigDecimal upnl = g.get("unrealizedPnl").isNull() ? BigDecimal.ZERO : d(g.get("unrealizedPnl").asText());
-            assertThat(d(g.get("totalPnl").asText())).as("%s totalPnl = realized + (unrealized ?? 0)", sym)
-                    .isEqualByComparingTo(d(r.get("realizedPnl").asText()).add(upnl));
+            BigDecimal dividends = BigDecimal.ZERO; // FEAT-070
+            if (!g.get("dividends").isNull()) {
+                assertMoney(g.get("dividends"), sym + ".dividends");
+                dividends = d(g.get("dividends").asText());
+                assertThat(dividends.signum()).as("%s none is sent as null", sym).isPositive();
+            }
+            assertThat(d(g.get("totalPnl").asText())).as("%s totalPnl = realized + (unrealized ?? 0) + (dividends ?? 0)", sym)
+                    .isEqualByComparingTo(d(r.get("realizedPnl").asText()).add(upnl).add(dividends));
             assertThat(text(g.get("excludedLabel"))).as("%s excludedLabel", sym)
                     .isEqualTo(expectedExcludedLabel(nq, ep));
         }

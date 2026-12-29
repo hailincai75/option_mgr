@@ -1,9 +1,9 @@
 import { Card, Col, Row, Skeleton, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { Link } from 'react-router-dom'
-import type { PnlBreakdown, PnlMonthRow, PnlSummary, PnlSymbolRow } from '../../api/types'
+import type { MoneyString, PnlBreakdown, PnlMonthRow, PnlSummary, PnlSymbolTableRow } from '../../api/types'
 import { EMPTY_VALUE, formatMoney } from '../../utils/format'
-import { closedUrlForMonth, closedUrlForSymbol } from '../pnl/closedLinks'
+import { closedUrlForMonth, closedUrlForSymbol, type ClosedDates } from '../pnl/closedLinks'
 import { MonthlyRealizedChart, SymbolRealizedChart } from '../pnl/RealizedCharts'
 import { SignedMoney } from '../position/PositionCells'
 import { QueryError } from '../QueryError'
@@ -15,6 +15,8 @@ import {
   REALIZED_EMPTY_TEXT,
   REALIZED_NOTE,
   SYMBOL_CHART_NOTE,
+  SYMBOL_DIVIDENDS_NOTE,
+  UNASSIGNED_SYMBOL_TEXT,
 } from './analysisLabels'
 
 /** 期权 / 股票 column (Q91): the type's realized P&L, `—` when that type has 0 records. */
@@ -23,8 +25,8 @@ function BreakdownMoney({ part, testId }: { part: PnlBreakdown; testId: string }
   return <SignedMoney value={part.realizedPnl} testId={testId} />
 }
 
-/** 笔数, 期权, 股票, 合计 columns shared by both tables (FEAT-040, Q91). */
-function figureColumns<T extends PnlSymbolRow | PnlMonthRow>(testIdPrefix: string): ColumnsType<T> {
+/** 笔数, 期权, 股票 and the sum, shared by both tables (FEAT-040, Q91). */
+function figureColumns<T extends PnlSymbolTableRow | PnlMonthRow>(testIdPrefix: string, sumTitle: string): ColumnsType<T> {
   return [
     {
       title: '笔数',
@@ -45,7 +47,7 @@ function figureColumns<T extends PnlSymbolRow | PnlMonthRow>(testIdPrefix: strin
       render: (_value: unknown, row) => <BreakdownMoney part={row.stock} testId={`${testIdPrefix}-stock`} />,
     },
     {
-      title: '合计',
+      title: sumTitle,
       key: 'realizedPnl',
       align: 'right',
       render: (_value: unknown, row) => (
@@ -57,7 +59,16 @@ function figureColumns<T extends PnlSymbolRow | PnlMonthRow>(testIdPrefix: strin
   ]
 }
 
-function TotalsRow({ data, testIdPrefix }: { data: PnlSummary; testIdPrefix: string }) {
+/** `dividends`: the sum for the 股息 column; undefined = the table has no such column. */
+function TotalsRow({
+  data,
+  testIdPrefix,
+  dividends,
+}: {
+  data: PnlSummary
+  testIdPrefix: string
+  dividends?: MoneyString
+}) {
   return (
     <Table.Summary.Row data-testid={`${testIdPrefix}-total-row`}>
       <Table.Summary.Cell index={0}>
@@ -77,6 +88,11 @@ function TotalsRow({ data, testIdPrefix }: { data: PnlSummary; testIdPrefix: str
           <SignedMoney value={data.realizedPnlTotal} testId={`${testIdPrefix}-total-pnl`} />
         </strong>
       </Table.Summary.Cell>
+      {dividends !== undefined && (
+        <Table.Summary.Cell index={5} align="right">
+          <SignedMoney value={dividends} testId={`${testIdPrefix}-total-dividends`} />
+        </Table.Summary.Cell>
+      )}
     </Table.Summary.Row>
   )
 }
@@ -94,22 +110,77 @@ function ChartNote({ testId, children }: { testId: string; children: string }) {
   )
 }
 
+/** A link to the symbol's closed records; plain text when there are none (FEAT-070). */
+function SymbolCell({ row, dates }: { row: PnlSymbolTableRow; dates: ClosedDates }) {
+  if (row.symbol === null) return <span data-testid="pnl-symbol-unassigned">{UNASSIGNED_SYMBOL_TEXT}</span>
+  if (row.closedCount === 0) return <span data-testid="pnl-symbol-name">{row.symbol}</span>
+  return (
+    <Link to={closedUrlForSymbol(row.symbol, dates)} data-testid="pnl-symbol-link">
+      {row.symbol}
+    </Link>
+  )
+}
+
+/**
+ * FEAT-070 按标的 table. Rows, order and sums are the backend's; 股息 is a column of its own, not
+ * part of 已实现合计, and only there when the range has dividends.
+ */
+function SymbolTable({ data }: { data: PnlSummary }) {
+  const { startDate, endDate, symbolTable } = data
+  // An older backend has no `symbolTable`: the ranking, without dividends.
+  const rows = symbolTable ?? data.symbolRanking.map((row) => ({ ...row, dividends: null }))
+  const dividends = symbolTable === undefined ? undefined : (data.dividends ?? undefined)
+  const columns: ColumnsType<PnlSymbolTableRow> = [
+    {
+      title: '标的',
+      key: 'symbol',
+      render: (_value: unknown, row) => <SymbolCell row={row} dates={{ startDate, endDate }} />,
+    },
+    ...figureColumns<PnlSymbolTableRow>('pnl-symbol', '已实现合计'),
+  ]
+  if (dividends !== undefined) {
+    columns.push({
+      title: '股息',
+      key: 'dividends',
+      align: 'right',
+      render: (_value: unknown, row) =>
+        row.dividends === null ? (
+          <span data-testid="pnl-symbol-dividends">{EMPTY_VALUE}</span>
+        ) : (
+          <SignedMoney value={row.dividends} testId="pnl-symbol-dividends" />
+        ),
+    })
+  }
+  return (
+    <>
+      <ScrollX>
+        <Table<PnlSymbolTableRow>
+          rowKey={(row) => row.symbol ?? ''}
+          size="small"
+          columns={columns}
+          dataSource={rows}
+          pagination={false}
+          onRow={() => rowTestId('pnl-symbol-row')}
+          summary={() => <TotalsRow data={data} testIdPrefix="pnl-symbol" dividends={dividends} />}
+        />
+      </ScrollX>
+      {dividends !== undefined && (
+        <Typography.Text
+          type="secondary"
+          style={{ display: 'block', marginTop: 8, fontSize: 12 }}
+          data-testid="pnl-symbol-dividends-note"
+        >
+          {SYMBOL_DIVIDENDS_NOTE}
+        </Typography.Text>
+      )}
+    </>
+  )
+}
+
 function RealizedContent({ data }: { data: PnlSummary }) {
   // The dates the figures were filtered with (null = no limit), not the dates shown on the page.
   const { startDate, endDate } = data
   const dates = { startDate, endDate }
-  const symbolColumns: ColumnsType<PnlSymbolRow> = [
-    {
-      title: '标的',
-      key: 'symbol',
-      render: (_value: unknown, row) => (
-        <Link to={closedUrlForSymbol(row.symbol, dates)} data-testid="pnl-symbol-link">
-          {row.symbol}
-        </Link>
-      ),
-    },
-    ...figureColumns<PnlSymbolRow>('pnl-symbol'),
-  ]
   const monthColumns: ColumnsType<PnlMonthRow> = [
     {
       title: '月份（美东）',
@@ -120,7 +191,7 @@ function RealizedContent({ data }: { data: PnlSummary }) {
         </Link>
       ),
     },
-    ...figureColumns<PnlMonthRow>('pnl-month'),
+    ...figureColumns<PnlMonthRow>('pnl-month', '合计'),
   ]
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -134,9 +205,17 @@ function RealizedContent({ data }: { data: PnlSummary }) {
         </Typography.Text>
       </div>
       {data.closedCount === 0 ? (
-        <Typography.Text type="secondary" data-testid="pnl-empty">
-          {REALIZED_EMPTY_TEXT}
-        </Typography.Text>
+        <>
+          <Typography.Text type="secondary" data-testid="pnl-empty">
+            {REALIZED_EMPTY_TEXT}
+          </Typography.Text>
+          {/* FEAT-070: dividends without any close. */}
+          {data.symbolTable !== undefined && data.symbolTable.length > 0 && (
+            <Card title="按标的" size="small" data-testid="pnl-by-symbol">
+              <SymbolTable data={data} />
+            </Card>
+          )}
+        </>
       ) : (
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={12}>
@@ -164,17 +243,7 @@ function RealizedContent({ data }: { data: PnlSummary }) {
                 <ChartNote testId="stats-by-symbol-note">{SYMBOL_CHART_NOTE}</ChartNote>
                 <SymbolRealizedChart symbols={data.symbolRanking} />
               </div>
-              <ScrollX>
-                <Table<PnlSymbolRow>
-                  rowKey="symbol"
-                  size="small"
-                  columns={symbolColumns}
-                  dataSource={data.symbolRanking}
-                  pagination={false}
-                  onRow={() => rowTestId('pnl-symbol-row')}
-                  summary={() => <TotalsRow data={data} testIdPrefix="pnl-symbol" />}
-                />
-              </ScrollX>
+              <SymbolTable data={data} />
             </Card>
           </Col>
         </Row>

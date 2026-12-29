@@ -70,12 +70,12 @@ class Feat069PnlAnalysisSystemTest extends Feat069PnlAnalysisSystemTestBase {
                     "total": { "marketValue": "4940.00", "unrealizedPnl": "89.35", "includedCount": 2, "noQuoteCount": 0, "expiredPendingCount": 0 },
                     "excludedLabel": null, "quotesLastSuccessAt": "2026-12-29T15:05:00Z", "quotesLastSuccessAtLocal": "2026-12-29T10:05:00" },
                   "realizedPlusUnrealized": { "option": "7.75", "stock": "100.00", "total": "107.75" },
-                  "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "82.75",
+                  "dividends": null, "interest": null, "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": "82.75",
                   "period": { "asOfDate": "2026-12-29", "range": "ALL", "startDate": "2026-10-05", "endDate": "2026-12-29" },
                   "allTime": {
                     "option": { "realizedPnl": "18.40", "unrealizedPnl": "-10.65", "pnl": "7.75" },
                     "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
-                    "beforeFees": { "realizedPnl": "18.40", "unrealizedPnl": "89.35", "pnl": "107.75" },
+                    "dividends": null, "interest": null, "beforeFees": { "realizedPnl": "18.40", "unrealizedPnl": "89.35", "pnl": "107.75" },
                     "accountFees": "-25.00",
                     "total": { "realizedPnl": "18.40", "unrealizedPnl": "89.35", "pnl": "82.75" } },
                   "monthSeries": [
@@ -89,7 +89,12 @@ class Feat069PnlAnalysisSystemTest extends Feat069PnlAnalysisSystemTestBase {
                     { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "98.70",
                       "option": { "closedCount": 1, "realizedPnl": "98.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } },
                     { "symbol": "QRTV", "closedCount": 1, "realizedPnl": "-80.30",
-                      "option": { "closedCount": 1, "realizedPnl": "-80.30" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ]
+                      "option": { "closedCount": 1, "realizedPnl": "-80.30" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
+                  "symbolTable": [
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "98.70",
+                      "option": { "closedCount": 1, "realizedPnl": "98.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" }, "dividends": null },
+                    { "symbol": "QRTV", "closedCount": 1, "realizedPnl": "-80.30",
+                      "option": { "closedCount": 1, "realizedPnl": "-80.30" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" }, "dividends": null } ]
                 }"""));
         assertThat(summary(JIA, "")).isEqualTo(p);
     }

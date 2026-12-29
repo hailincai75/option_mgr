@@ -55,6 +55,8 @@ abstract class Feat069PnlAnalysisSystemTestBase extends Feat067AccountFeesSystem
             "option", "stock", "bySymbol", "byMonth", "unrealized", "realizedPlusUnrealized", "accountFees",
             "realizedPlusUnrealizedAfterFees");
     static final List<String> NEW_PNL_FIELDS = List.of("period", "allTime", "monthSeries", "symbolRanking");
+    /** FEAT-068 / FEAT-070; returned with and without {@code range}. */
+    static final List<String> INCOME_FIELDS = List.of("dividends", "interest", "symbolTable");
     static final List<String> PERIOD_FIELDS = List.of("asOfDate", "range", "startDate", "endDate");
     static final List<String> COMPOSITION_FIELDS = List.of("realizedPnl", "unrealizedPnl", "pnl");
 
@@ -222,6 +224,7 @@ abstract class Feat069PnlAnalysisSystemTestBase extends Feat067AccountFeesSystem
     void assertSummaryShape(String account, JsonNode p) {
         List<String> fields = new ArrayList<>(LEGACY_PNL_FIELDS);
         fields.addAll(NEW_PNL_FIELDS);
+        fields.addAll(INCOME_FIELDS);
         assertThat(fieldNames(p)).containsExactlyInAnyOrderElementsOf(fields);
         assertPnlUnrealizedConsistent(account, p);
         assertPeriod(p);
@@ -254,7 +257,9 @@ abstract class Feat069PnlAnalysisSystemTestBase extends Feat067AccountFeesSystem
 
     private void assertAllTime(String account, JsonNode p) {
         JsonNode a = p.get("allTime");
-        assertThat(fieldNames(a)).containsExactlyInAnyOrder("option", "stock", "beforeFees", "accountFees", "total");
+        assertThat(fieldNames(a)).containsExactlyInAnyOrder("option", "stock", "dividends", "interest",
+                "beforeFees", "accountFees", "total");
+        BigDecimal income = income(a);
         assertThat(a.get("beforeFees").isNull()).as("beforeFees null iff no fee ever")
                 .isEqualTo(a.get("accountFees").isNull());
         BigDecimal fees = a.get("accountFees").isNull() ? BigDecimal.ZERO : amount(a.get("accountFees"));
@@ -267,7 +272,9 @@ abstract class Feat069PnlAnalysisSystemTestBase extends Feat067AccountFeesSystem
             COMPOSITION_FIELDS.forEach(f -> assertThat(row.get(f).isTextual() ? row.get(f).asText() : "not a string")
                     .as("%s.%s", n, f).matches("-?\\d+\\.\\d{2}").isNotEqualTo("-0.00"));
             assertThat(amount(row.get("pnl"))).as("%s.pnl", n).isEqualByComparingTo(amount(row.get("realizedPnl"))
-                    .add(amount(row.get("unrealizedPnl"))).add(n.equals("total") ? fees : BigDecimal.ZERO));
+                    .add(amount(row.get("unrealizedPnl")))
+                    .add(n.equals("total") ? fees : BigDecimal.ZERO)
+                    .add(n.equals("total") || n.equals("beforeFees") ? income : BigDecimal.ZERO));
         }
         // independent of the range: the legacy fields of the request without parameters
         JsonNode old = okAs(account, PNL);
@@ -278,13 +285,18 @@ abstract class Feat069PnlAnalysisSystemTestBase extends Feat067AccountFeesSystem
                     .isEqualTo(old.get("unrealized").get(n).get("unrealizedPnl"));
             assertThat(a.get(n).get("pnl")).as("allTime.%s", n).isEqualTo(both.get(n));
         }
-        assertThat(a.get("accountFees")).isEqualTo(old.get("accountFees"));
+        for (String f : List.of("dividends", "interest", "accountFees")) {
+            assertThat(a.get(f)).as("allTime.%s", f).isEqualTo(old.get(f));
+        }
         assertThat(a.get("total").get("realizedPnl")).isEqualTo(old.get("realizedPnlTotal"));
         assertThat(a.get("total").get("unrealizedPnl")).isEqualTo(old.get("unrealized").get("total").get("unrealizedPnl"));
-        assertThat(a.get("total").get("pnl")).as("累计盈亏").isEqualTo(old.get("realizedPlusUnrealizedAfterFees").isNull()
-                ? both.get("total") : old.get("realizedPlusUnrealizedAfterFees"));
+        // the old combined total leaves dividends and interest out, the old after-fees total has them (FEAT-068)
+        BigDecimal combined = amount(both.get("total")).add(income);
+        assertThat(amount(a.get("total").get("pnl"))).as("累计盈亏")
+                .isEqualByComparingTo(old.get("realizedPlusUnrealizedAfterFees").isNull() ? combined
+                        : amount(old.get("realizedPlusUnrealizedAfterFees")));
         if (!a.get("beforeFees").isNull()) {
-            assertThat(a.get("beforeFees").get("pnl")).isEqualTo(both.get("total"));
+            assertThat(amount(a.get("beforeFees").get("pnl"))).isEqualByComparingTo(combined);
         }
     }
 

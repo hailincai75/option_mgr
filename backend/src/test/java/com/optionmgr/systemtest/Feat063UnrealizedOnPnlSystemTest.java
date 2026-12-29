@@ -162,13 +162,13 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
                   ],
                   "unrealized": %s,
                   "realizedPlusUnrealized": { "option": "-90.00", "stock": "350.00", "total": "260.00" },
-                  "accountFees": null,
+                  "dividends": null, "interest": null, "accountFees": null,
                   "realizedPlusUnrealizedAfterFees": null,
                   "period": { "asOfDate": "2026-12-11", "range": "ALL", "startDate": "2026-09-01", "endDate": "2026-12-11" },
                   "allTime": {
                     "option": { "realizedPnl": "-180.00", "unrealizedPnl": "90.00", "pnl": "-90.00" },
                     "stock": { "realizedPnl": "150.00", "unrealizedPnl": "200.00", "pnl": "350.00" },
-                    "beforeFees": null, "accountFees": null,
+                    "dividends": null, "interest": null, "beforeFees": null, "accountFees": null,
                     "total": { "realizedPnl": "-30.00", "unrealizedPnl": "290.00", "pnl": "260.00" }
                   },
                   "monthSeries": [
@@ -182,6 +182,12 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
                       "option": { "closedCount": 0, "realizedPnl": "0.00" }, "stock": { "closedCount": 1, "realizedPnl": "150.00" } },
                     { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "-180.00",
                       "option": { "closedCount": 1, "realizedPnl": "-180.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } }
+                  ],
+                  "symbolTable": [
+                    { "symbol": "IXQZ", "closedCount": 1, "realizedPnl": "150.00",
+                      "option": { "closedCount": 0, "realizedPnl": "0.00" }, "stock": { "closedCount": 1, "realizedPnl": "150.00" }, "dividends": null },
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "-180.00",
+                      "option": { "closedCount": 1, "realizedPnl": "-180.00" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" }, "dividends": null }
                   ]
                 }""".formatted(U_A)));
         assertPnlUnrealizedConsistent(A, pnl);
@@ -338,8 +344,8 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
         assertThat(rpu(all)).isEqualTo("-40.00 | 350.00 | 310.00");
         assertThat(fieldNames(all)).as("Q340 A: no per-account rows").containsExactlyInAnyOrder("startDate", "endDate",
                 "closedCount", "realizedPnlTotal", "option", "stock", "bySymbol", "byMonth", "unrealized",
-                "realizedPlusUnrealized", "accountFees", "realizedPlusUnrealizedAfterFees", "period", "allTime",
-                "monthSeries", "symbolRanking");
+                "realizedPlusUnrealized", "dividends", "interest", "accountFees", "realizedPlusUnrealizedAfterFees",
+                "period", "allTime", "monthSeries", "symbolRanking", "symbolTable");
         assertThat(fieldNames(all.get("unrealized"))).containsExactlyInAnyOrder("asOfDate", "option", "stock",
                 "total", "excludedLabel", "quotesLastSuccessAt", "quotesLastSuccessAtLocal");
         assertSameAsPositionsPage(ALL, all);
@@ -389,16 +395,17 @@ class Feat063UnrealizedOnPnlSystemTest extends Feat062SplitOptionSystemTestBase 
                     "quotesLastSuccessAtLocal": null
                   },
                   "realizedPlusUnrealized": { "option": "0.00", "stock": "0.00", "total": "0.00" },
-                  "accountFees": null,
+                  "dividends": null, "interest": null, "accountFees": null,
                   "realizedPlusUnrealizedAfterFees": null,
                   "period": { "asOfDate": "2026-12-11", "range": "ALL", "startDate": null, "endDate": "2026-12-11" },
                   "allTime": {
                     "option": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" },
                     "stock": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" },
-                    "beforeFees": null, "accountFees": null,
+                    "dividends": null, "interest": null, "beforeFees": null, "accountFees": null,
                     "total": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" }
                   },
-                  "monthSeries": [], "symbolRanking": []
+                  "monthSeries": [], "symbolRanking": [],
+                  "symbolTable": []
                 }"""));
         assertPnlUnrealizedConsistent(A, pnl);
     }

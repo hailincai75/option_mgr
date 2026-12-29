@@ -39,7 +39,7 @@ class Feat064ValueHistorySystemTest extends Feat064ValueHistorySystemTestBase {
                       "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "-100.00", "unrealizedPnlFrom": "200.00", "unrealizedPnlTo": "100.00", "pnl": "-100.00" },
                       "option": { "realizedPnl": "0.00", "unrealizedPnlChange": "50.00", "unrealizedPnlFrom": "-0.65", "unrealizedPnlTo": "49.35", "pnl": "50.00" },
                       "total": { "realizedPnl": "0.00", "unrealizedPnlChange": "-50.00", "unrealizedPnlFrom": "199.35", "unrealizedPnlTo": "149.35", "pnl": "-50.00" },
-                      "accountFees": null, "pendingFraction": null, "unclassified": null
+                      "dividends": null, "interest": null, "accountFees": null, "pendingFraction": null, "unclassified": null
                     }
                   },
                   "points": [

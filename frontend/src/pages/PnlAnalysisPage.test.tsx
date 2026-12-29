@@ -165,7 +165,7 @@ describe('盈亏分析 page (FEAT-069)', () => {
       '/closed?startDate=2026-12-01&endDate=2026-12-31',
       '/closed?startDate=2026-10-01&endDate=2026-10-31',
     ])
-    expect(byTestId('pnl-note')).toHaveTextContent('账户费用（见总览）')
+    expect(byTestId('pnl-note')).toHaveTextContent('账户费用、股息和利息（见总览）')
     expect(screen.queryByTestId('performance-page')).not.toBeInTheDocument()
     expect(byTestId('pnl-page')).not.toHaveTextContent('未实现')
     expect(byTestId('pnl-page')).not.toHaveTextContent('25.00')

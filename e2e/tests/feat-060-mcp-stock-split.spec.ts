@@ -27,7 +27,8 @@ import { expect, test } from '../support/fixtures'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const SYM = 'ZEXA'
 const EXP = '2027-01-15'
@@ -418,9 +419,9 @@ test.describe('FEAT-060 MCP stock split, fractional cash, deliverable cash', () 
     expect(forward.split).toMatchObject({ ratioLabel: '拆股 1 : 2', sharesAfter: 30 })
   })
 
-  test('AC9 (smoke): 18 tools, the 4 new ones present', async () => {
+  test('AC9 (smoke): 19 tools (since FEAT-070), the 4 new ones present', async () => {
     const { tools } = await mcp.client.listTools()
-    expect(tools).toHaveLength(18)
+    expect(tools).toHaveLength(19)
     for (const n of [PREVIEW, SPLIT, FRACTION, CASH]) expect(tools.map((t) => t.name)).toContain(n)
   })
 

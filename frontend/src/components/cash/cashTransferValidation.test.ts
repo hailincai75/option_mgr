@@ -1,6 +1,8 @@
 import {
   normalizeAmount,
+  symbolField,
   validateAmount,
+  validateDividendSymbol,
   validateOccurredAt,
   validateRemark,
 } from './cashTransferValidation'
@@ -53,5 +55,20 @@ describe('validateRemark', () => {
     expect(validateRemark('')).toBeNull()
     expect(validateRemark('x'.repeat(500))).toBeNull()
     expect(validateRemark('x'.repeat(501))).toBe('备注最多 500 个字符')
+  })
+})
+
+describe('标的 of a dividend (FEAT-068)', () => {
+  it('is optional and otherwise checked like a trade symbol', () => {
+    expect([undefined, '', '  ', ' zexa ', 'BRK.B'].map(validateDividendSymbol)).toEqual([null, null, null, null, null])
+    expect(validateDividendSymbol('ZE-XA')).toBe('标的只能包含字母、数字和点')
+    expect(validateDividendSymbol('ABCDEFGHIJK')).toBe('标的最多 10 个字符')
+  })
+
+  it('is always sent for a dividend and never for another type', () => {
+    expect(symbolField('DIVIDEND', ' ZEXA ')).toEqual({ symbol: 'ZEXA' })
+    expect(symbolField('DIVIDEND', ' ')).toEqual({ symbol: null })
+    expect(symbolField('DIVIDEND', undefined)).toEqual({ symbol: null })
+    expect(symbolField('INTEREST', 'ZEXA')).toEqual({})
   })
 })

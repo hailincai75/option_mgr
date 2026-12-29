@@ -20,9 +20,13 @@ public final class CashDtos {
     private CashDtos() {
     }
 
+    /** POST and PUT; {@code symbol} (FEAT-068) only for a dividend, see {@link DividendSymbol}. */
+    @DividendSymbol.Valid
     public record CreateTransferRequest(
             @NotNull(message = "请选择类型")
             TransferType type,
+
+            DividendSymbol symbol,
 
             @NotNull(message = "金额不能为空")
             @Positive(message = "金额必须大于 0")
@@ -38,8 +42,8 @@ public final class CashDtos {
             String remark) {
     }
 
-    public record TransferResponse(long id, TransferType type, BigDecimal amount, Instant occurredAt, String remark,
-                                   long ledgerEntryId, Instant createdAt) {
+    public record TransferResponse(long id, TransferType type, String symbol, BigDecimal amount, Instant occurredAt,
+                                   String occurredAtLocal, String remark, long ledgerEntryId, Instant createdAt) {
     }
 
     /** FEAT-035: {@code accounts} = one row per account of the scope (only the account itself for a single account). */
@@ -54,11 +58,13 @@ public final class CashDtos {
 
     /** FEAT-046: {@code accountId} / {@code accountName} = the row's account (current name), also for one account. */
     public record LedgerEntryResponse(long accountId, String accountName, long id, Instant occurredAt,
-                                      CashSourceType sourceType, long sourceId,
+                                      String occurredAtLocal, CashSourceType sourceType, long sourceId,
+                                      /* FEAT-068: of a dividend; null for every other source type, trades included */
+                                      String symbol,
                                       BigDecimal amount, BigDecimal balanceAfter, BigDecimal frozenChange,
                                       String description,
                                       String remark,
-                                      /* DEPOSIT / WITHDRAWAL / FEE: stored flag of the cash transfer (set when it is edited);
+                                      /* cash transfers: stored flag of the transfer (set when it is edited);
                                          other source types: always false */
                                       boolean hasAuditLog) {
     }

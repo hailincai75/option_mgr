@@ -14,7 +14,7 @@ import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** A deposit, withdrawal or account fee (FEAT-067) as entered by the user (amount positive, scale 2). */
+/** A deposit, withdrawal, account fee (FEAT-067), dividend or interest (FEAT-068) as entered by the user (amount positive, scale 2). */
 @Entity
 @Table(name = "cash_transfer")
 public class CashTransferEntity {
@@ -30,6 +30,10 @@ public class CashTransferEntity {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private TransferType type;
+
+    /** FEAT-068: of a dividend, optional; always null for the other types (ck_cash_transfer_symbol). */
+    @Column(length = 10)
+    private String symbol;
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
@@ -50,19 +54,21 @@ public class CashTransferEntity {
     protected CashTransferEntity() {
     }
 
-    public CashTransferEntity(long accountId, TransferType type, BigDecimal amount, Instant occurredAt, String remark,
-                              Instant createdAt) {
+    public CashTransferEntity(long accountId, TransferType type, String symbol, BigDecimal amount, Instant occurredAt,
+                              String remark, Instant createdAt) {
         this.accountId = accountId;
         this.type = type;
+        this.symbol = symbol;
         this.amount = amount;
         this.occurredAt = occurredAt;
         this.remark = remark;
         this.createdAt = createdAt;
     }
 
-    /** FEAT-005 edit (Q24): type, amount, time and remark; the id (entry order) stays. */
-    public void update(TransferType type, BigDecimal amount, Instant occurredAt, String remark) {
+    /** FEAT-005 edit (Q24): type, symbol, amount, time and remark; the id (entry order) stays. */
+    public void update(TransferType type, String symbol, BigDecimal amount, Instant occurredAt, String remark) {
         this.type = type;
+        this.symbol = symbol;
         this.amount = amount;
         this.occurredAt = occurredAt;
         this.remark = remark;
@@ -87,6 +93,10 @@ public class CashTransferEntity {
 
     public TransferType getType() {
         return type;
+    }
+
+    public String getSymbol() {
+        return symbol;
     }
 
     public BigDecimal getAmount() {

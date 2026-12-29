@@ -168,7 +168,7 @@ class PnlAnalysisControllerTest {
     void ac1_ac2_allTime_monthSeries_symbolRanking() throws Exception {
         scenarioG();
         JsonNode p = read(1, PNL + "?range=ALL");
-        assertThat(p).hasSize(16);
+        assertThat(p).hasSize(19);
         assertThat(p.get("startDate").isNull()).isTrue();
         assertThat(p.get("endDate").isNull()).isTrue();
         assertThat(p.get("closedCount").asInt()).isEqualTo(2);
@@ -180,6 +180,7 @@ class PnlAnalysisControllerTest {
                 {
                   "option": { "realizedPnl": "18.40", "unrealizedPnl": "-10.65", "pnl": "7.75" },
                   "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
+                  "dividends": null, "interest": null,
                   "beforeFees": { "realizedPnl": "18.40", "unrealizedPnl": "89.35", "pnl": "107.75" },
                   "accountFees": "-25.00",
                   "total": { "realizedPnl": "18.40", "unrealizedPnl": "89.35", "pnl": "82.75" }
@@ -327,6 +328,13 @@ class PnlAnalysisControllerTest {
                 assertThat(s.get("period")).as(q).isEqualTo(p.get("period"));
                 assertThat(p.get("allTime")).as(q).isEqualTo(allTime);
                 assertThat(p.get("symbolRanking")).as(q).isEqualTo(s.get("bySymbol"));
+                // no dividends (FEAT-070): the table is the ranking
+                assertThat(p.get("symbolTable")).as(q).hasSameSizeAs(p.get("symbolRanking"));
+                for (int i = 0; i < p.get("symbolTable").size(); i++) {
+                    ObjectNode row = p.at("/symbolTable/" + i).deepCopy();
+                    assertThat(row.remove("dividends").isNull()).as(q).isTrue();
+                    assertThat(row).as(q).isEqualTo(p.at("/symbolRanking/" + i));
+                }
                 assertThat(rows(p.get("monthSeries"), "month")).as(q)
                         .isEqualTo(rows(s.at("/monthlyRealized/months"), "month"));
             }
@@ -350,7 +358,8 @@ class PnlAnalysisControllerTest {
         JsonNode dates = read(1, PNL + "?startDate=2026-12-10&endDate=2026-12-28");
         assertThat(dates).isEqualTo(read(1, PNL + "?range=CUSTOM&startDate=2026-12-10&endDate=2026-12-28"));
         ObjectNode fields = dates.deepCopy();
-        fields.remove(List.of("period", "allTime", "monthSeries", "symbolRanking", "unrealized"));
+        fields.remove(List.of("period", "allTime", "monthSeries", "symbolRanking", "symbolTable",
+                "unrealized"));
         assertThat(fields).isEqualTo(json.readTree("""
                 {
                   "startDate": "2026-12-10", "endDate": "2026-12-28", "closedCount": 1, "realizedPnlTotal": "-80.30",
@@ -360,7 +369,7 @@ class PnlAnalysisControllerTest {
                     "option": { "closedCount": 1, "realizedPnl": "-80.30" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
                   "byMonth": [ { "month": "2026-12", "closedCount": 1, "realizedPnl": "-80.30",
                     "option": { "closedCount": 1, "realizedPnl": "-80.30" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } } ],
-                  "realizedPlusUnrealized": null, "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": null
+                  "realizedPlusUnrealized": null, "dividends": null, "interest": null, "accountFees": "-25.00", "realizedPlusUnrealizedAfterFees": null
                 }"""));
         assertThat(read(1, HISTORY)).isEqualTo(read(1, HISTORY + "?range=ALL"));
     }
@@ -405,7 +414,7 @@ class PnlAnalysisControllerTest {
                 {
                   "option": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" },
                   "stock": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" },
-                  "beforeFees": null, "accountFees": null,
+                  "dividends": null, "interest": null, "beforeFees": null, "accountFees": null,
                   "total": { "realizedPnl": "0.00", "unrealizedPnl": "0.00", "pnl": "0.00" }
                 }"""));
         assertThat(p.get("monthSeries")).isEmpty();

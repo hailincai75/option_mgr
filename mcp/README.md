@@ -1,6 +1,6 @@
-# Option Manager MCP server（FEAT-053、FEAT-055 – FEAT-058、FEAT-060）
+# Option Manager MCP server（FEAT-053、FEAT-055 – FEAT-058、FEAT-060、FEAT-070）
 
-本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、被指派 / 行权 / 到期作废、股票买入 / 卖出 / 转入、拆股 / 合股与零股现金**记进 Option Manager**，并刷新报价、查看未实现盈亏和当月 / 本季 / 今年的盈亏。
+本机 MCP server，让另一个 Claude Code 项目（如 investment）在对话里把期权开仓 / 平仓、被指派 / 行权 / 到期作废、股票买入 / 卖出 / 转入、拆股 / 合股与零股现金、到账的股息和利息**记进 Option Manager**，并刷新报价、查看未实现盈亏和当月 / 本季 / 今年的盈亏。
 
 > **只记账和查看，不下单。** 这个 server 只调用本机 Option Manager 后端的现有 REST 接口（与网页录入完全相同），不连接任何券商、不产生任何真实订单。
 
@@ -63,9 +63,9 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 }
 ```
 
-然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 14 个工具。
+然后在 investment 里重新打开 Claude Code 会话，第一次会询问是否启用项目里的 MCP server，选择启用。用 `/mcp` 可以看到 `option-manager` 及 19 个工具。
 
-建议：**不要**把写工具（`record_` 开头的 8 个）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。被指派、行权、作废尤其如此：记错后不能修改，也不能用 MCP 删除。五个只读工具（`list_` 开头的 3 个、`get_unrealized_pnl`、`get_period_pnl`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
+建议：**不要**把写工具（`record_` 开头的 11 个，以及 `set_adjusted_option_cash`）加入自动允许（allow 列表），这样每次写入前都会出现工具调用确认（Q290）。被指派、行权、作废尤其如此：记错后不能修改，也不能用 MCP 删除。六个只读工具（`list_` 开头的 3 个、`get_unrealized_pnl`、`get_period_pnl`、`preview_stock_split`）可以自动允许。`refresh_quotes` 不改交易，但会用自动报价替换手动价，是否自动允许由你决定。
 
 如果想在所有项目都能用，也可以登记到用户范围（`claude mcp add --scope user ...`），内容相同。
 
@@ -105,12 +105,13 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | `record_stock_split` | `GET /api/stock-trades`（查重）+ `POST /api/stock-splits` | 同试算；有受影响期权时 `adjustedOptions` 必填；可选 `note`、`allowDuplicate` | 后端 `SPLIT` 股票记录（含 `split.fraction` 待入账零股、`split.options[]` 期权移除与结转） |
 | `record_fractional_cash` | `POST /api/stock-splits/{fractionId}/fraction-cash` | `accountId`、`fractionId`（= `pendingFractions[].splitTradeId`）、`amount`（到账总额）、`cashDate`（美东到账日期）；可选 `note` | 后端 `FRACTION_CASH` 股票记录（`amount`、`soldCost`、`realizedPnl`、`cashChange`） |
 | `set_adjusted_option_cash` | `PUT /api/adjusted-contracts/deliverable-cash` | `accountId`、调整后合约四要素（`symbol` 为新代码，如 `ZEXA1`）、`cashPerContract`（字符串） | 后端调整后合约（交割标的、每张股数、每张现金、`deliverableCashPending`、`adjustmentLabel`） |
+| `record_cash_income` | `GET /api/cash/ledger`（查重）+ `POST /api/cash/transfers` | `accountId`、`type`（`DIVIDEND` 股息 / `INTEREST` 利息）、`amount`（实际到账，正数）、`receivedAtLocal`（到账时间，美东 `YYYY-MM-DDTHH:mm`）；可选 `symbol`（只用于股息）、`note`、`allowDuplicate` | 后端资金记录（`id`、`type`、`symbol`、`amount`、`occurredAtLocal` 等） |
 
 `list_option_positions` 每个持仓：`symbol`、`expirationDate`、`strike`、`optionType`、`contractLabel`、`multiplier`、`direction`（`SHORT`/`LONG`）、`contracts`、`closeAction`（`BTC`/`STC`）、`closable`、`allowedCloseContracts`、`openingNetTotal`、`frozenCash`、`dte`、`expirationStatus`、`daysPastExpiration`、`remainingTradingDays`、`expiresOnAdhocClosure`（后端有就带），记录到期结果用的 `expiryPending`、`expirable`、`expiryContracts`、`assignable`、`assignChoices`、`assignmentDateMax`、`exercisable`、`exerciseChoices`、`exerciseDateMax`，FEAT-060 起还有 `averageNetPerContract` 和调整后合约的 `adjusted`、`adjustedContractId`、`adjustmentLabel`、`deliverableSymbol`、`deliverableSharesPerContract`、`deliverableCashPerContract`、`deliverableCashPending`（交割现金未定）、`splitRatioLabel`、`splitEffectiveDate`、`valuationSource`、`valuationLabel`，以及 `lots[]`：`tradeId`、`action`（结转批次为 `SPLIT_OPEN`）、`tradedAtLocal`、`remainingContracts`、`remainingNetAmount`、`remainingFrozen`、`closeDefault`、`note`、`carriedFrom`（结转批次的原开仓批次）。不带行情、Greeks、未实现盈亏。没有持仓时返回 `[]`。
 
 `list_stock_positions` 每个持仓：`symbol`、`shares`、`coveredShares`（被 call 覆盖）、`availableShares`（可卖）、`totalCost`、`averageCost`，以及 `lots[]`（FIFO 顺序）：`tradeId`、`type`（`BUY` 买入 / `TRANSFER_IN` 转入 / `ASSIGN_BUY` 被指派得到 / `EXERCISE_BUY` 行权得到）、`tradedAtLocal`、`tradeDate`（只有转入有值）、`originalShares`、`remainingShares`、`originalCost`、`remainingCost`、`note`、`splitAdjustments[]`（该批次经历的拆股 / 合股：`ratioLabel`、`effectiveDate`、`sharesBefore`、`sharesAfter` 等）；持仓另有 `pendingFractionalShares` 和 `pendingFractions[]`（待现金入账的零股，`splitTradeId` 即 `record_fractional_cash` 的 `fractionId`）。`originalShares` 是录入时的股数，有调整信息时以 `remainingShares` 为准；待入账零股不算持股，只有待入账零股的标的也有一行（`shares` 0）。不带行情、市值、未实现盈亏。没有持仓时返回 `[]`。
 
-三个股票写工具和被指派 / 行权 / 作废工具不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl`、`get_period_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
+三个股票写工具、被指派 / 行权 / 作废工具和 `record_cash_income` 不接受自己没有的参数（如给卖出传 `lotTradeIds`），会直接报错、不写入，以免写错的参数被忽略而变成 FIFO 卖出。`refresh_quotes`、`get_unrealized_pnl`、`get_period_pnl` 也一样（如给 `refresh_quotes` 传 `symbol`）。
 
 ### 被指派、行权、到期作废（FEAT-058）
 
@@ -133,9 +134,20 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 - **期权**：试算的 `options[]` 是拆股时点的未平期权。记录时每个都要在 `adjustedOptions` 给出券商显示的新代码（如 `ZEXA1`），由用户提供，`newSymbolDefault` 只是预填；`newSymbol` 不能是空串，试算想用预填值就整项不传。旧合约被移除（已实现恒为 `0.00`，返回里没有这个字段），开仓时间、开仓净额、冻结原样结转到调整后合约。不要为了录入先平仓或作废旧期权；券商显示的调整后合约价格是占位数字，不要据此设手动 mark
 - **零股**：记录拆股时不填零股现金，零股挂为待入账（`list_stock_positions` 的 `pendingFractions[]`）。现金到账后，用户告诉实际到账总额和日期，再用 `record_fractional_cash`（`fractionId` = `pendingFractions[].splitTradeId`）。已入账的零股后端会拒绝"该零股已经入账"
 - **交割现金**：`set_adjusted_option_cash` 设置调整后合约每张交割的现金，金额须来自用户或券商 / OCC 公告，不按零股比例估算；只影响估值。不能清空（回到"未定"），需要时在网页操作；同一值再设一次无害
-- **不要用别的工具代替**：不要用股票买入 / 卖出 / 转入记股数变化或零股，不要用入金记零股现金
+- **不要用别的工具代替**：不要用股票买入 / 卖出 / 转入记股数变化或零股，不要用入金或股息记零股现金
 - **记错的后果**：本 MCP 不能修改或删除，只能在网页处理（拆股只能删最近一次）
 - `list_option_positions` 的 `symbol` 过滤也匹配交割标的：查 `ZEXA` 会带出 `ZEXA1` 的调整后合约
+
+### 股息和利息（FEAT-070）
+
+`record_cash_income` 一次记一笔已到账的股息或利息：增加现金、计入盈亏，不算净投入。
+
+- **标的**：只有股息可以填，没说时先问一次，不想填可以省略。拆股 / 合股后仍填股票代码（`ZEXA`），不填调整后期权的代码（`ZEXA1`）
+- **时间**：填到账日，不是除息日。只知道日期时用当天 09:30（今天还没到 09:30 就用当前时间），并在复述里说明
+- **不能用它记**：预扣税、付给券商的利息、入金、出金、费用（到网页资金页记录）；零股现金用 `record_fractional_cash`
+- **以前按入金记的**：到网页资金页把类型改成股息或利息，不要再录一次
+- **超时、断线或 5xx**：可能已经记入。本 MCP 没有查看资金流水的工具，所以用同样的参数再调一次（不加 `allowDuplicate`），由防重复检查判断
+- 不能修改或删除，记错到网页资金页处理
 
 ### 刷新报价与查看盈亏（FEAT-056）
 
@@ -165,11 +177,12 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 
 **`get_period_pnl`** 只读，不触发刷新。返回 `asOfDate`（后端的美东今天）和 `accounts[]`（顺序同 `list_accounts`，含没有记录的账户），每项：
 - `accountId`、`accountName`
-- `month`（当月 1 日起）、`quarter`（自然季度首日起）、`year`（1 月 1 日起），都到 `asOfDate` 为止，两端包含：`startDate`、`endDate`、`closedCount`、`realizedPnlTotal`、`option` 和 `stock`（各有 `closedCount`、`realizedPnl`）。与网页盈亏分析页的"已实现"选同一账户、同一日期范围时相同
+- `month`（当月 1 日起）、`quarter`（自然季度首日起）、`year`（1 月 1 日起），都到 `asOfDate` 为止，两端包含：`startDate`、`endDate`、`closedCount`、`realizedPnlTotal`、`option` 和 `stock`（各有 `closedCount`、`realizedPnl`），以及该周期的 `dividends`（股息）和 `interest`（利息），没有时为 `"0.00"`。与网页盈亏分析页的"已实现"选同一账户、同一日期范围时相同
 - `unrealized`：当前未实现盈亏快照，内容同 `get_unrealized_pnl` 的 `summary`，另有自己的 `asOfDate`
 
 读数字时注意：
 - 周期数字**只是已实现盈亏**，不含仍持有的持仓；`unrealized` 是现在的快照，不是周期内的变化，两者不要相加
+- 已实现盈亏不含股息、利息，它们单独列出（`dividends`、`interest`），不要加进已实现
 - 不含账户费用（FEAT-067，券商收取的、不属于某笔交易的费用），费用在网页的盈亏分析页（总览）里看
 - 三个周期互相包含，不能相加；没有跨账户合计，需要时由调用方自己加
 - 被指派 / 行权的期权记 1 笔，盈亏 = 被覆盖开仓批次的开仓净额（含手续费），计入 `option`；权利金不计入股票成本或卖出实收（FEAT-061）
@@ -193,6 +206,7 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | 疑似重复（Q289、Q304） | JSON：`{"code": "DUPLICATE_SUSPECTED", "message": "疑似重复录入：本账户已有相同的记录（交易 id 2：…），本次没有录入。…allowDuplicate: true…", "existingTradeIds": [2], "existingTrades": [...]}` |
 | 被指派 / 行权 / 作废的写入请求超时、断线、5xx 或响应不是 JSON | 同本表对应的情况，另写明 `可能已经记入，不要直接重试；先用 list_option_positions 和 list_stock_positions 核对`（5xx 在 `hint` 中） |
 | 拆股、零股入账、交割现金的写入请求超时、断线、5xx 或响应不是 JSON | 同上，提示分别为 `可能已经记入，不要直接重试；先用 list_stock_positions 核对（有期权时也用 list_option_positions）`、`可能已经记入，不要直接重试；先用 list_stock_positions 核对该零股是否还在待入账`、`可能已经保存，不要直接重试；先用 list_option_positions 核对该合约的 deliverableCashPerContract` |
+| `record_cash_income` 的写入请求超时、断线、5xx 或响应不是 JSON | 同上，提示为 `可能已经记入；用同样的参数再调一次（不加 allowDuplicate），由防重复检查判断` |
 | 后端连不上 | 文本：`Option Manager 后端没有运行（<地址> 连不上），请先运行 start.cmd` |
 | `refresh_quotes` 超过 120 秒 | 文本：`刷新超过 120 秒还没有完成（<地址>）。后端可能仍在刷新，请不要马上再次刷新；等 1–2 分钟后用 get_unrealized_pnl 查看报价时间` |
 | 后端超时（其它工具，15 秒） | 文本：`Option Manager 后端没有响应（<地址> 超时），请确认后端正在运行（start.cmd）后重试` |
@@ -201,7 +215,7 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 | 地址配置无效 | 文本：`OPTIONMGR_API_URL 配置无效（<值>）：只允许 localhost 或 127.0.0.1。…` |
 | 参数类型不对（schema） | MCP 输入校验错误，如 `金额请用字符串（如 "120.35"），不要用数字 at netAmount` |
 
-### 防重复（Q289、Q304、Q313、Q326）
+### 防重复（Q289、Q304、Q313、Q326、FEAT-070）
 
 期权录入前用 `GET /api/option-trades` 查同账户、同合约、同方向、同张数、同净额（按数值比较）、成交时间在同一分钟（美东）的已有记录；有就拒绝并给出已有交易 id，不写入。确认是另一笔相同的交易时，传 `allowDuplicate: true` 跳过检查。
 - 指定批次平仓没带 `contracts` 时不比较张数
@@ -217,6 +231,13 @@ Option Manager 后端必须在运行（仓库根 `start.cmd`），默认地址 `
 
 拆股录入前用 `GET /api/stock-trades?type=SPLIT` 查同账户、同标的、同比例的已有拆股 / 合股记录，**不看生效日**（Q326）；有就返回 `DUPLICATE_SUSPECTED`，`existingTrades[]` 只列 id、标的、生效日、比例。没有查完时不写入，被 4xx 拒绝时由写接口返回错误。零股入账和交割现金不查重。
 
+股息、利息录入前用 `GET /api/cash/ledger` 查同账户、同类型、同金额（按数值比较）、同一美东日期的已有记录：
+- 两边都填了标的且不同时不算重复；任一边没填就算
+- 同一天、同金额的**入金**也算，可能以前按入金记录过
+- `existingTradeIds` 是资金记录 id，与录入时返回的 `id` 相同；`existingTrades[]` 只列 id、类型、标的、金额、时间、备注
+- 没有查完时不写入；被 4xx 拒绝，或金额、时间格式不对、利息带了标的时，由写接口返回错误
+- 查重和写入不是一个整体：两次调用同时进行时可能都查不到对方，所以要逐笔调用
+
 ## 不提供
 
-修改 / 删除（含拆股、零股入账）、清空调整后合约的交割现金、入金出金（Q291）；选择哪一笔期权批次被指派 / 行权（Q260，总是最早的整笔批次）；根据行情判断到期结果；设置 / 清除手动价、只刷新某个标的或账户、Greeks；跨账户合计，上个月 / 去年或任意日期范围的盈亏，已实现盈亏的逐笔、按标的明细；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。
+修改 / 删除（含拆股、零股入账、股息、利息）、查询资金流水、清空调整后合约的交割现金、入金、出金、费用（Q291）；选择哪一笔期权批次被指派 / 行权（Q260，总是最早的整笔批次）；根据行情判断到期结果；设置 / 清除手动价、只刷新某个标的或账户、Greeks；跨账户合计，上个月 / 去年或任意日期范围的盈亏，已实现盈亏的逐笔、按标的明细，按标的的股息；股票交易历史查询；dryRun（Q290）。这些请在 Option Manager 网页上做。

@@ -1,6 +1,7 @@
 /**
  * 按账户查看当月 / 当前季度 / 今年的已实现盈亏和当前未实现盈亏快照（FEAT-057，与 MCP 协议无关，便于单元测试）。
- * 金额、笔数原样取自后端：不跨账户、不跨周期、不把期权与股票相加，也不把 null 换成 0；这里只推出各周期的起点。
+ * 金额、笔数原样取自后端：不跨账户、不跨周期、不把期权与股票相加；这里只推出各周期的起点。
+ * null 照旧保留，只有周期的股息、利息例外：后端没有时是 null，这里给 "0.00"（FEAT-070 规则 11）。
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { BackendClient, BackendRequest, BackendResult } from "./backend.js";
@@ -35,13 +36,15 @@ function accountOf(data: unknown): Account {
 }
 
 function periodOf(data: unknown, startDate: string, endDate: string): Record<string, unknown> {
-  const summary = take(data, ["startDate", "endDate", "closedCount", "realizedPnlTotal", "option", "stock"]);
+  const summary = take(data, ["startDate", "endDate", "closedCount", "realizedPnlTotal", "option", "stock", "dividends", "interest"]);
   // 后端回显实际使用的范围；不是所请求的范围时，数字不属于这个周期
   if (summary["startDate"] !== startDate || summary["endDate"] !== endDate) throw new ShapeError();
   return {
     ...summary,
     option: take(summary["option"], ["closedCount", "realizedPnl"]),
     stock: take(summary["stock"], ["closedCount", "realizedPnl"]),
+    dividends: summary["dividends"] ?? "0.00",
+    interest: summary["interest"] ?? "0.00",
   };
 }
 

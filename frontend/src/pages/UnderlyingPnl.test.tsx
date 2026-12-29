@@ -618,7 +618,7 @@ describe('UnderlyingGroupsPage card summaries (FEAT-023)', () => {
 
     expect(screen.getByTestId('underlying-hint').textContent).toBe(UNDERLYING_HINT)
     expect(UNDERLYING_HINT).toBe(
-      '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考',
+      '按标的列出当前账户正在持有的期权和股票，只读；操作请到持仓页。已实现盈亏为该标的全部历史（含手续费）；市值和未实现盈亏按 mark / 现价计算，未扣平仓手续费，仅供参考。合计含股息。',
     )
     const page = screen.getByTestId('underlying-page')
     expect(within(page).queryAllByRole('button')).toEqual([])

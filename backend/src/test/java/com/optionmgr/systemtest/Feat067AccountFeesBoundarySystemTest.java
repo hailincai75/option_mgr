@@ -304,7 +304,7 @@ class Feat067AccountFeesBoundarySystemTest extends Feat067AccountFeesSystemTestB
     }
 
     @Test
-    @DisplayName("费用时间晚于现在 → 400；类型缺失 → 400 VALIDATION_ERROR；类型不是三个取值之一 → 400 BAD_REQUEST，字段 type")
+    @DisplayName("费用时间晚于现在 → 400；类型缺失 → 400 VALIDATION_ERROR；类型不是五个取值之一（FEAT-068） → 400 BAD_REQUEST，字段 type")
     void invalidTimeAndType() {
         setNow("2026-12-16T16:30");
         depositId("1000.00", "2026-12-14T09:35");
@@ -314,7 +314,7 @@ class Feat067AccountFeesBoundarySystemTest extends Feat067AccountFeesSystemTestB
         ObjectNode noType = transferJson("FEE", "25.00", X_AT, null);
         noType.remove("type");
         rejected400(post(TRANSFERS, noType.toString()), before, TRANSFERS, "type=请选择类型");
-        for (String type : List.of("INTEREST", "费用", "FEES")) {
+        for (String type : List.of("BONUS", "费用", "FEES")) {
             Resp r = postTransfer(type, "25.00", X_AT, null);
             badRequest(r, before, TRANSFERS);
             assertThat(r.body().get("details").get(0).get("field").asText()).as(type).isEqualTo("type");

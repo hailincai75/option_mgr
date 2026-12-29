@@ -12,6 +12,7 @@ import {
 } from '../trade/tradeFormSupport'
 import {
   normalizeAmount,
+  symbolField,
   REMARK_MAX_LENGTH,
   validateAmount,
   validateOccurredAt,
@@ -22,6 +23,8 @@ import { isTransferType, transferTypeLabel } from './transferTypes'
 
 interface EditTransferValues {
   type: CashTransferType
+  /** Only while 股息 is selected. */
+  symbol?: string
   amount: string
   occurredAtLocal: string
   remark: string
@@ -29,20 +32,21 @@ interface EditTransferValues {
 
 const FIELD_NAMES: readonly (keyof EditTransferValues)[] = [
   'type',
+  'symbol',
   'amount',
   'occurredAtLocal',
   'remark',
 ]
 
 interface EditTransferModalProps {
-  /** A DEPOSIT / WITHDRAWAL / FEE ledger entry; `sourceId` is the transfer id. */
+  /** The ledger entry of a cash transfer; `sourceId` is the transfer id. */
   entry: CashLedgerEntry
   onDone: () => void
 }
 
 /**
- * 修改入金 / 出金 / 费用 dialog (FEAT-005, Q24; FEAT-067): type, amount, time and remark, prefilled from the ledger
- * entry (amount without its sign, time in New York). `PUT /api/cash/transfers/{id}`.
+ * 修改入金 / 出金 / 股息 / 利息 / 费用 dialog (FEAT-005, Q24; FEAT-067, FEAT-068): type, symbol of a
+ * dividend, amount, time and remark, prefilled from the ledger entry (amount without its sign, time in New York). `PUT /api/cash/transfers/{id}`.
  */
 export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
   const [form] = Form.useForm<EditTransferValues>()
@@ -54,6 +58,7 @@ export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
     mutationFn: (values: EditTransferValues) =>
       updateCashTransfer(entry.sourceId, {
         type: values.type,
+        ...symbolField(values.type, values.symbol),
         amount: normalizeAmount(values.amount),
         occurredAtLocal: values.occurredAtLocal,
         remark: values.remark.trim() === '' ? null : values.remark,
@@ -86,6 +91,7 @@ export function EditTransferModal({ entry, onDone }: EditTransferModalProps) {
         layout="vertical"
         initialValues={{
           type: isTransferType(entry.sourceType) ? entry.sourceType : undefined,
+          symbol: entry.symbol ?? '',
           // The ledger amount is signed; the transfer amount is the same digits without the sign.
           amount: entry.amount.replace(/^[-+]/, ''),
           occurredAtLocal: toLocalDateTimeInputNY(entry.occurredAt),

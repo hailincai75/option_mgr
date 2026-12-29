@@ -107,7 +107,7 @@ describe('盈亏分析 总览: value history (FEAT-064)', () => {
     expect(byTestId('perf-range-pnl-note')).toHaveTextContent('2026-12-14 ~ 2026-12-16')
     expect(byTestId('perf-account-name')).toHaveTextContent('默认账户')
     expect(screen.getAllByTestId('plot-DualAxes')).toHaveLength(2)
-    expect(byTestId('perf-note')).toHaveTextContent('利息、股息未计入盈利')
+    expect(byTestId('perf-note')).toHaveTextContent('股息、利息计入盈利')
     expect(screen.queryByTestId('perf-issues-toggle')).not.toBeInTheDocument()
     expect(screen.queryByTestId('perf-one-point')).not.toBeInTheDocument()
 

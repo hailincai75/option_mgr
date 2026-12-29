@@ -253,6 +253,8 @@ class AccountFeeControllerTest {
                   "stock": { "realizedPnl": "0.00", "unrealizedPnlChange": "50.00", "unrealizedPnlFrom": "50.00", "unrealizedPnlTo": "100.00", "pnl": "50.00" },
                   "option": { "realizedPnl": "68.70", "unrealizedPnlChange": "0.65", "unrealizedPnlFrom": "-0.65", "unrealizedPnlTo": "0.00", "pnl": "69.35" },
                   "total": { "realizedPnl": "68.70", "unrealizedPnlChange": "50.65", "unrealizedPnlFrom": "49.35", "unrealizedPnlTo": "100.00", "pnl": "94.35" },
+                  "dividends": null,
+                  "interest": null,
                   "accountFees": "-25.00",
                   "pendingFraction": null,
                   "unclassified": null
@@ -316,12 +318,13 @@ class AccountFeeControllerTest {
                     "quotesLastSuccessAtLocal": "2026-12-16T16:20:00"
                   },
                   "realizedPlusUnrealized": { "option": "68.70", "stock": "100.00", "total": "168.70" },
-                  "accountFees": "-25.00",
+                  "dividends": null, "interest": null, "accountFees": "-25.00",
                   "realizedPlusUnrealizedAfterFees": "143.70",
                   "period": { "asOfDate": "2026-12-16", "range": "ALL", "startDate": "2026-12-14", "endDate": "2026-12-16" },
                   "allTime": {
                     "option": { "realizedPnl": "68.70", "unrealizedPnl": "0.00", "pnl": "68.70" },
                     "stock": { "realizedPnl": "0.00", "unrealizedPnl": "100.00", "pnl": "100.00" },
+                    "dividends": null, "interest": null,
                     "beforeFees": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "168.70" },
                     "accountFees": "-25.00",
                     "total": { "realizedPnl": "68.70", "unrealizedPnl": "100.00", "pnl": "143.70" }
@@ -333,6 +336,11 @@ class AccountFeeControllerTest {
                   "symbolRanking": [
                     { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
                       "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" } }
+                  ],
+                  "symbolTable": [
+                    { "symbol": "ZEXA", "closedCount": 1, "realizedPnl": "68.70",
+                      "option": { "closedCount": 1, "realizedPnl": "68.70" }, "stock": { "closedCount": 0, "realizedPnl": "0.00" },
+                      "dividends": null }
                   ]
                 }"""));
         JsonNode feeDay = read(1, "/api/pnl-summary?startDate=2026-12-15&endDate=2026-12-15");
@@ -353,6 +361,7 @@ class AccountFeeControllerTest {
                   "currentMonthRealizedPnl": { "closedCount": 1, "total": "68.70" },
                   "positions": { "positionCount": 0, "frozenTotal": "0.00", "expiringWithin7DaysCount": 0, "expiredUnprocessedCount": 0 },
                   "stockPositions": { "positionCount": 1 },
+                  "dividends": null, "interest": null,
                   "accountFees": { "total": "-25.00", "currentMonth": "-25.00" }
                 }"""));
         at("2027-01-04T10:00:00");
@@ -495,7 +504,7 @@ class AccountFeeControllerTest {
 
     @Test
     void validation_asForWithdrawals() throws Exception {
-        JsonNode e = send(1, post(TRANSFERS), transferBody("INTEREST", "1.00", "2026-12-14T09:00", null), 400);
+        JsonNode e = send(1, post(TRANSFERS), transferBody("BONUS", "1.00", "2026-12-14T09:00", null), 400);
         assertThat(e.get("code").asText()).isEqualTo("BAD_REQUEST");
         assertThat(e.at("/details/0/field").asText()).isEqualTo("type");
         for (String[] bad : new String[][] {{"-1.00", "2026-12-14T09:00", "amount"}, {"0", "2026-12-14T09:00", "amount"},

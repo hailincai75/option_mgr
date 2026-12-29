@@ -202,3 +202,38 @@ export const STATISTICS_ALL: StatisticsResponse = {
     ],
   },
 }
+
+const stocks = (closedCount: number, realizedPnl: string) => ({
+  closedCount, realizedPnl, option: NONE, stock: { closedCount, realizedPnl },
+})
+
+/** FEAT-070 scenario J (fictional tickers), `range=ALL`: AC 1. */
+export const SUMMARY_DIVIDENDS: PnlSummary = {
+  ...SUMMARY_ALL,
+  closedCount: 2,
+  realizedPnlTotal: '98.70',
+  option: { closedCount: 1, realizedPnl: '68.70' },
+  stock: { closedCount: 1, realizedPnl: '30.00' },
+  byMonth: [
+    { month: '2026-12', ...stocks(2, '98.70'), option: { closedCount: 1, realizedPnl: '68.70' }, stock: { closedCount: 1, realizedPnl: '30.00' } },
+  ],
+  dividends: '70.00',
+  interest: '3.20',
+  accountFees: '-25.00',
+  allTime: {
+    option: allTimeRow('68.70', '0.00', '68.70'),
+    stock: allTimeRow('30.00', '100.00', '130.00'),
+    dividends: '70.00',
+    interest: '3.20',
+    beforeFees: allTimeRow('98.70', '100.00', '271.90'),
+    accountFees: '-25.00',
+    total: allTimeRow('98.70', '100.00', '246.90'),
+  },
+  symbolRanking: [symbolRow('ZEXA', 1, '68.70'), { symbol: 'QRTV', ...stocks(1, '30.00') }],
+  symbolTable: [
+    { ...symbolRow('ZEXA', 1, '68.70'), dividends: '45.00' },
+    { symbol: 'QRTV', ...stocks(1, '30.00'), dividends: '12.00' },
+    { symbol: 'MNOX', ...stocks(0, '0.00'), dividends: '8.00' },
+    { symbol: null, ...stocks(0, '0.00'), dividends: '5.00' },
+  ],
+}

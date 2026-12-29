@@ -50,7 +50,7 @@ com.optionmgr
 ### 现金流水模型（FEAT-007，供 FEAT-001/004/005 及 M2 接入）
 - 表（`V2__cash_account.sql`）：
   - `cash_account`：唯一一行（id=1，USD）。所有改变现金的事务先 `SELECT ... FOR UPDATE` 锁这一行，保证"重放检查 + 写入"串行
-  - `cash_transfer`：用户录入的入金/出金原始记录（金额为正）
+  - `cash_transfer`：用户录入的资金记录：入金 / 出金 / 费用 / 股息 / 利息（金额为正；股息可带 `symbol`）
   - `cash_ledger_entry`：**所有来源**的统一现金流水。`amount` 带符号的现金变动；`frozen_change` 带符号的冻结变动（入金/出金为 0）；`source_type` + `source_id` 指向原始记录；`description` 系统生成说明；`remark` 用户备注；`id` = 录入顺序
 - 余额不落库：总现金、冻结、可用、每条之后的余额都在读取时按 `(occurred_at, id)` 重放计算（`cash/domain/CashReplay`，纯 Java）
 - Q19 检查：`CashReplay.checkInsertion(existing, CashMovement.pending(...))` 把新变动放在同一时间已有记录之后，从它起每一步之后 总现金 ≥ 0 且 可用 ≥ 0，返回 `InsertionCheck`（插入点之前的余额、第一个违规点）
@@ -262,12 +262,21 @@ com.optionmgr
 
 ### 账户费用（FEAT-067，后端）
 - **资金记录的第三种类型** `FEE`（`TransferType`、`CashSourceType`）。流水为负，现金检查、重放、审计与出金相同；净投入仍只取 `DEPOSIT` / `WITHDRAWAL` 流水。`V27__account_fee.sql` 只放宽 `cash_transfer.type` 的 CHECK，不改数据
-- **费用合计只从 `cash_transfer` 读**：`cash/service/AccountFeeService` → `cash/domain/AccountFees`（按美东日期求和，结果为负；没有费用为 `null`）。账户表现、盈亏汇总、首页共用。不要改成从流水读：账户表现用它核对流水，同一来源就查不出不一致
+- **费用合计只从 `cash_transfer` 读**：`cash/service/NonTradeItemService` → `cash/domain/NonTradeItems`（FEAT-068 起与股息、利息共用；按美东日期求和，费用为负；没有为 `null`）。账户表现、盈亏汇总、首页共用。不要改成从流水读：账户表现用它核对流水，同一来源就查不出不一致
 - **不变式多一项**：累计盈亏 = 股票已实现 + 期权已实现 + 股票未实现 + 期权未实现 − 待入账零股成本 − 累计费用（`PnlParts.accountFees`，正数）；`RangeBreakdown.accountFees` 是区间内的费用（负数）
 - **费用不进 `PnlSummary`**，所以笔数、按标的、按月、统计都不含费用；"扣除费用后合计"由 `RealizedPlusUnrealized.totalAfterFees` 计算
-- **资金类型新增取值时**：不要写"不是入金就是出金"。要一起看 `CashTransferService.create`（现金检查）、`CashTransferEditService`（`TRANSFER_SOURCES`、`typeLabel`）、`CashLedgerService.isTransfer`、`AccountValueHistoryService.load`（是否计入净投入）
-- **加迁移时**：`MigrationV24PremiumNotInStockCostTest` 有 `UNDO_V27`；失败夹具现为 `V28__simulated_failure.sql`
-- **测试**：`cash/domain/AccountFeesTest`、`performance/domain/RangeBreakdownTest` 的 `feat067_*`（边界日、周末、缺口、流水与记录不一致）、`performance/web/AccountFeeControllerTest`（场景 F，验收 1–10）、`account/MigrationV27AccountFeeTest`
+- **资金类型新增取值时**：不要写"不是入金就是出金"。编译器会指出 `TransferType.signedAmount`（决定符号和是否检查现金）和 `CashTransferEditService.typeLabel`；其余地方用 `TransferType.sourceTypes()`。编译器不会指出的：`AccountValueHistoryService.load`（净投入白名单）、`NonTradeItemService.TYPES`、`cash_transfer.type` 的 CHECK
+- **测试**：`cash/domain/NonTradeItemsTest`、`performance/domain/RangeBreakdownTest` 的 `feat067_*`（边界日、周末、缺口、流水与记录不一致）、`performance/web/AccountFeeControllerTest`（场景 F，验收 1–10）、`account/MigrationV27AccountFeeTest`
+
+### 股息和利息（FEAT-068，后端）
+- **两种资金类型** `DIVIDEND`、`INTEREST`：现金增加，录入时不检查现金，不计入净投入，所以自动成为累计盈亏的一部分。`V28__dividends_interest.sql` 放宽类型 CHECK，加可空的 `cash_transfer.symbol` 和"只有股息能带标的"的 CHECK，不改数据
+- **合计**与费用同一来源（`NonTradeItems.Totals`：股息、利息为正，费用为负，没有为 `null`），一次查询取出全部账户。`AllTimePnl`、`RealizedPlusUnrealized.totalAfterFees`、`RangeBreakdown`、首页共用；不进 `PnlSummary`
+- **按标的的股息（FEAT-070）**：`NonTradeItems.dividendsBySymbol`（与 `Totals.dividends` 同一筛选，各项之和相等；`null` 键 = 未填标的）。`pnl-summary` 的 `symbolTable` 由 `trade/domain/SymbolTable` 把它并到 `symbolRanking` 上并排序；图仍用 `symbolRanking`，所以那里没有 0 笔的行。标的卡片（`UnderlyingSummary`）取该账户全部时间的股息，`totalPnl` 包含它，但股息不会多出一张卡片（Q196）
+- **不变式再多两项**：累计盈亏 = …（见 FEAT-067）+ 累计股息 + 累计利息
+- **标的** 只存在 `cash_transfer`；流水按页一次取出（`CashLedgerService.withTransferDetails`）。请求里的 `symbol` 用 `cash/web/DividendSymbol` 区分缺省（Java `null`，`PUT` 时保持原值）和 JSON `null` / 空白（清空）
+- **审计快照** 新增 `symbol`；旧记录没有这个键，不补写
+- **加迁移时**：失败夹具现为 `V29__simulated_failure.sql`。`MigrationV24PremiumNotInStockCostTest` 有 `UNDO_V28`：先删约束再删列，不能只删历史行。`MigrationV18CloseLotsTest` 拷贝旧库时去掉 `symbol` 列
+- **测试**：`cash/domain/NonTradeItemsTest`、`RangeBreakdownTest` 的 `feat068_*`、`AllTimePnlTest`、`performance/web/DividendInterestControllerTest`（场景 H，验收 1–9）、`trade/domain/SymbolTableTest` 和 `performance/web/DividendsBySymbolControllerTest`（FEAT-070 场景 J，验收 1–6 的后端部分）、`account/MigrationV28DividendsInterestTest`（有旧数据的 V27 文件库）
 
 ### 展期链（FEAT-024，后端）
 - **只存用户的决定**：`V26__option_roll_link.sql` 的 `option_roll_link` 一对（平仓，开仓）一行，`MANUAL` 或 `DISMISSED`。自动关联、链和所有数字每次请求由当前记录推导，交易写入不需要同步
@@ -275,7 +284,7 @@ com.optionmgr
 - **连通**：只有关联和 BTC / STC 的所选批次连接；作废、指派、行权、拆股只附加到链，只计本链批次。平仓带到的链外批次归入本链，否则"累计净收 = 已实现 + 未平开仓净额"不成立
 - **未实现** 取 `UnrealizedValuationService.optionRow(…).lots()`，不另写公式
 - **接入**：`RollLinkService` 的写操作持账户锁；`OptionTradeEditService` 修改后调用 `removeInvalid`（检查整个账户的手动关联）、删除前调用 `removeOf`（外键），移除的手动关联写入审计连带变化 `rollLink`
-- **加迁移时**：回退迁移的测试要一起改（`MigrationV24PremiumNotInStockCostTest` 的 `UNDO_V26`、`MigrationV18CloseLotsTest` 的新表排除、systemtest 的 `V26OptionRollLinkUndo`），失败夹具随之改名（现状见 FEAT-067 一节）
+- **加迁移时**：回退迁移的测试要一起改（`MigrationV24PremiumNotInStockCostTest` 的 `UNDO_V26`、`MigrationV18CloseLotsTest` 的新表排除、systemtest 的 `V26OptionRollLinkUndo`），失败夹具随之改名（现状见 FEAT-068 一节）
 - **测试**：`roll/domain/RollDomainTest`、`roll/web/RollControllerTest`（场景 R，验收 1–10）
 
 ### 到期 / 指派提醒（FEAT-065，后端）
@@ -316,19 +325,20 @@ com.optionmgr
 - `ErrorCode` 新增值时同步更新契约中的错误码表
 - 已知限制：在 Spring MVC 之外（servlet filter 中）抛出的异常会走 Spring Boot 默认的 `/error` 响应，格式不同于统一格式（已配置不输出堆栈和异常信息）。目前没有自定义 filter，加 filter 时需要处理
 
-### MCP server（`mcp/`，FEAT-053、FEAT-055 – FEAT-058、FEAT-060）
+### MCP server（`mcp/`，FEAT-053、FEAT-055 – FEAT-058、FEAT-060、FEAT-070）
 - Node 22 + TypeScript（strict）+ `@modelcontextprotocol/sdk` 1.32.2 + zod 4，stdio 传输，不开端口；测试 vitest（模拟 HTTP + SDK `InMemoryTransport` 的真实 MCP 客户端）
-- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（18 个工具的 schema 与 description、刷新时的进度通知）、`src/tools.ts`（账户与期权开仓 / 平仓的处理逻辑、防重复、翻页查重、错误转换）、`src/optionEvents.ts`（被指派 / 行权 / 作废；`writeOnce` 只发一次写请求）、`src/splits.ts`（拆股试算 / 记录、零股入账、交割现金）、`src/stocks.ts`（4 个股票工具的处理逻辑、防重复）、`src/quotes.ts`（刷新报价、未实现盈亏）、`src/periodPnl.ts`（当月 / 本季 / 今年的盈亏）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
-- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`、`POST /api/option-trades/assignments`、`POST /api/option-trades/exercises`、`POST /api/option-trades/expirations/batch`、`GET /api/stock-positions`、`GET /api/stock-trades`（防重复查询）、`POST /api/stock-trades`、`GET /api/positions/unrealized-summary`、`GET /api/dashboard`（只取 `asOfDate`）、`GET /api/pnl-summary`（以上除账户列表外都带 `X-Account-Id`）、`GET /api/accounts/{id}`、`POST /api/market-data/refresh`、`GET /api/market-data/status`（不分账户）；不做业务计算，后端错误体原样返回（加 `httpStatus`）
+- 文件：`src/index.ts`（入口，读 `OPTIONMGR_API_URL`，日志只写 stderr）、`src/server.ts`（19 个工具的 schema 与 description、刷新时的进度通知）、`src/tools.ts`（账户与期权开仓 / 平仓的处理逻辑、防重复、翻页查重、错误转换）、`src/optionEvents.ts`（被指派 / 行权 / 作废；`writeOnce` 只发一次写请求）、`src/splits.ts`（拆股试算 / 记录、零股入账、交割现金）、`src/stocks.ts`（4 个股票工具的处理逻辑、防重复）、`src/cashIncome.ts`（股息、利息）、`src/quotes.ts`（刷新报价、未实现盈亏）、`src/periodPnl.ts`（当月 / 本季 / 今年的盈亏）、`src/backend.ts`（fetch 封装：成功 / 后端错误 / 连不上 / 非 JSON）、`src/config.ts`（地址校验，只允许 localhost / 127.0.0.1）
+- 只包装 `GET /api/accounts`、`GET /api/option-positions`、`GET /api/option-trades`（防重复查询）、`POST /api/option-trades`、`POST /api/option-trades/closes`、`POST /api/option-trades/assignments`、`POST /api/option-trades/exercises`、`POST /api/option-trades/expirations/batch`、`GET /api/stock-positions`、`GET /api/stock-trades`（防重复查询）、`POST /api/stock-trades`、`GET /api/cash/ledger`（防重复查询）、`POST /api/cash/transfers`、`GET /api/positions/unrealized-summary`、`GET /api/dashboard`（只取 `asOfDate`）、`GET /api/pnl-summary`（以上除账户列表外都带 `X-Account-Id`）、`GET /api/accounts/{id}`、`POST /api/market-data/refresh`、`GET /api/market-data/status`（不分账户）；不做业务计算，后端错误体原样返回（加 `httpStatus`）
 - 每次调用都新建请求，后端后启动无需重启 MCP；`dist/` 不进 git，使用前 `npm run build`。使用说明见 `mcp/README.md`
 - 股票写工具按类型拆成买入 / 卖出 / 转入三个（Q302），各自的 description 自带规则 5 的全部说明；schema 为 strict（未知参数报错，避免写错的批次参数被忽略而变成 FIFO）
 - 股票防重复（Q304）：买入 / 卖出查成交当天、比较同一分钟；转入不按日期筛选，所以翻完该标的全部转入页；金额用 `decimalKey` 按数值比较（不经过浮点数）；查询只有被 4xx 拒绝时才跳过检查，连不上 / 5xx / 响应不符合约定时不写入
 - `refresh_quotes`（FEAT-056）：后端刷新是同步的，所以该请求单独等 120 秒（`BackendRequest.timeoutMs`），其它请求 15 秒；不重试。客户端给了 `progressToken` 时每 10 秒发进度通知，避免客户端先超时。`message` 只按 `results[]` 每个标的的结果拼，不看 `status.warning`
 - `get_unrealized_pnl`（FEAT-056）：并行读 4 个接口，任一失败则整个失败；数字原样返回。约定字段缺失视为响应异常，不当作 `null`（`null` 的意思是"无法计算"）
-- `get_period_pnl`（FEAT-057）：先取账户和一次 `asOfDate`，再并行读每个账户的 3 个周期和未实现合计；任一失败则整个失败。周期起点只从 `asOfDate` 字符串推出（不经过 `Date`，与本机时钟、时区无关）；不做任何加总。后端回显的日期范围与请求不符时视为响应异常
+- `get_period_pnl`（FEAT-057）：先取账户和一次 `asOfDate`，再并行读每个账户的 3 个周期和未实现合计；任一失败则整个失败。周期起点只从 `asOfDate` 字符串推出（不经过 `Date`，与本机时钟、时区无关）；不做任何加总。后端回显的日期范围与请求不符时视为响应异常。FEAT-070 起带出周期的股息、利息，这是唯一把 `null` 换成 `"0.00"` 的地方；缺少这两个键（旧后端）仍是响应异常
 - 被指派 / 行权 / 作废（FEAT-058）：三种记录不能修改、MCP 不能删除，所以靠 description 要求结果由用户或券商确认（Q314，工具不比对行情）。每个工具自带全部说明并短于 2048 个字符（有的客户端会截断更长的），防止记错类型的内容在最前。作废一律走批量接口（Q312）；被指派 / 行权按同合约、类型、张数查重，不看日期（Q313）
 - 这三个工具的写请求只发一次。`BackendResult` 的 `unreachable.notSent` 区分"连接没有建立"（ECONNREFUSED 等，用 Q286 提示）与"可能已送达"（超时、断线）；后者以及 5xx、非 JSON 的响应都提示"可能已经记入，不要直接重试"。其它写工具的提示不变
 - 拆股 / 合股（FEAT-060）：`preview_stock_split`（`POST /api/stock-splits/preview`，只读，Q325）、`record_stock_split`（先 `GET /api/stock-trades?type=SPLIT` 按同标的同比例查重、不看生效日（Q326），再 `POST /api/stock-splits`；`adjustedOptions` 映射为后端 `optionAdjustments`）、`record_fractional_cash`（`POST /api/stock-splits/{fractionId}/fraction-cash`，不查重）、`set_adjusted_option_cash`（`PUT /api/adjusted-contracts/deliverable-cash`，不查重、不能清空）。三个写工具都用 `writeOnce`，各带自己的"可能已经记入，先核对"提示。`list_stock_positions` 带出 `pendingFractions[]` / `splitAdjustments[]`（Q327），`list_option_positions` 带出 `averageNetPerContract` 与 FEAT-062 调整后合约字段，`symbol` 过滤也匹配 `deliverableSymbol`
+- 股息 / 利息（FEAT-070）：`record_cash_income` 查重时按时间倒序翻流水，读到早于到账日就停（`findInAllPages` 的可选 `PageRules`）；同一天、同金额的入金也算重复。MCP 没有查看流水的工具，所以结果不明时的提示是"用同样的参数再调一次"，与其它写工具的"不要直接重试"相反，靠查重防止记两笔
 - 后端接口变化（字段改名、错误格式变化）时要同步检查 `mcp/`
 
 ## Frontend（frontend-dev 维护）
@@ -361,7 +371,7 @@ frontend/
     ├── components/       跨页面复用组件：QueryError（查询错误 + 重试）、DeleteConfirmModal（删除确认，FEAT-005）
     │   ├── calendar/     FEAT-009 交易日历：tradingCalendar（月份范围、`useNonTradingDays` 按月取非交易日、`useTradingCalendarStatus`、文案）、TradingCalendarStaleAlert（"休市日数据未更新"提示，持仓页与录入页顶部）、AdhocClosureAlerts（FEAT-042 临时休市提醒，首页与持仓页顶部）
     │   ├── account/      AccountSwitcher（顶部账户切换器，FEAT-033；FEAT-035 加"全部账户"）、AllAccountsPlaceholder / SingleAccountOnly（FEAT-035 占位与路由守卫；FEAT-047 起只用于审计页与录入页）、AccountNameCell / rowAccountKey（FEAT-035 账户列与跨账户唯一行 key）、HistoryLink（FEAT-046 行上的"历史"：全部账户下先切到该行账户再打开审计页，Q231）
-    │   ├── cash/         CashSummaryCard（可复用现金汇总）、CashTransferForm + cashTransferValidation、CashLedgerTable、TransferTypeField + transferTypes（FEAT-067 三种类型的唯一定义）
+    │   ├── cash/         CashSummaryCard（可复用现金汇总）、CashTransferForm + cashTransferValidation、CashLedgerTable、TransferTypeField + transferTypes（五种类型的唯一定义，FEAT-067、068）
     │   └── trade/        TradeEntryForm（录入交易，开仓 + 平仓）、ExpirationDatePicker（FEAT-009 到期日选择器：antd DatePicker，禁用后端返回的非交易日，表单值仍为 `YYYY-MM-DD` 字符串）、EditTradeModal（修改交易，FEAT-005）+ openTradeValidation、TradeConfirmation（开/平仓确认，含被平批次与已实现盈亏；导出 CoveredLotTable，作废结果共用）、tradeFormSupport（字段错误映射、保存后刷新、净额标签）；TradeFilterForm、TradeTable、tradeListFilters（FEAT-002 列表筛选与 URL 状态）；tradeLabels（方向文案、`isExpiryAction`、正负颜色，共用）
     │   ├── audit/        AuditTable（可展开修改前后）、auditSearch（审计页 URL 状态与校验）、auditLinks（各行"历史"链接）（FEAT-005）
     │   ├── analysis/     FEAT-069 盈亏分析页：analysisSearch（URL 状态、校验、旧地址换算 `legacySearch`）、AnalysisRange（范围按钮 + 自定义日期）、OverviewTab（OverviewCards、PnlComposition）、RealizedTab、TradesTab、rangeFieldErrors、analysisLabels（文案）
@@ -461,7 +471,7 @@ frontend/
 - 修改 / 删除（FEAT-005）：对话框里不可改字段只显示；`PUT` 整体替换可改字段（每次发送全部可改字段）；422 原文显示、输入保留；删除用通用确认框，被拒时对话框不关闭。审计记录的 `changes[].text`、`sideEffects[].text` 原样显示
 - 已平仓（FEAT-006）：筛选复用 `TradeFilterForm`（参数 `actions`、`dateLabelPrefix`、`testIdPrefix`）与 `tradeListFilters`（`validateTradeFilters` 可传允许的方向）；笔数、合计、每张平均、盈亏全部取后端值
 - 已平仓的股票卖出（FEAT-040）：`ClosedTrade` 是按 `type` 区分的联合类型（`ClosedOptionRecord` / `ClosedStockRecord`），渲染按 `type` 分支；行 key、"历史"（`OPTION_TRADE` / `STOCK_TRADE`）都用类型 + id（两类 id 可能相同）。股票行：标的链接 `stocksUrlForSymbol`、方向为橙色"卖出"标签（无空头 / 多头）、`N 股`、成本 / 实收下方 `每股 X.XXXX`（后端 4 位小数原样）、展开为被卖出批次（时间：转入只显示日期；来源 买入 / 转入；股数；带符号成本）。`TradeFilterForm` 的 `recordType` 选项加"类型 不限 / 期权 / 股票"（`optionTypeLabel` 把 Call/Put 那项改名为"Call / Put"以免两个"类型"）：选"股票"时到期日 / 行权价 / Call·Put / 方向禁用，切换到或离开"股票"时清空这四项（地址里带来的值在切换前保留并禁用显示）；类型"不限"且这四项有值时显示提示。类型的合法性在前端按契约文案校验，后端 `details[].field = "type"` 也显示在类型下
-- 盈亏分析（FEAT-069）：范围和 tab 只存在 URL，切换写入浏览器历史，拆分展开用 `replace`；改地址一律用 `useUpdateSearch`（基于最新地址，不用渲染时的 `searchParams`，BUG-012）；每次请求都明确带 `range`。只请求当前 tab 的数据，`useAccountQuery` 都在页面层，按 tab 启用。累计盈亏和组成表取 `pnl-summary` 的 `allTime`（最新行情），总值、净投入、区间盈亏、曲线取 `account-value-history`（收盘）；月份图用 `monthSeries`，标的图表用 `symbolRanking`，前端不求和、不补月份、不排序。`pnl-summary` 响应没有 `period`（旧后端，会忽略 `range`）时 `getPnlSummary` 报错，不显示日期不对的数字
+- 盈亏分析（FEAT-069）：范围和 tab 只存在 URL，切换写入浏览器历史，拆分展开用 `replace`；改地址一律用 `useUpdateSearch`（基于最新地址，不用渲染时的 `searchParams`，BUG-012）；每次请求都明确带 `range`。只请求当前 tab 的数据，`useAccountQuery` 都在页面层，按 tab 启用。累计盈亏和组成表取 `pnl-summary` 的 `allTime`（最新行情），总值、净投入、区间盈亏、曲线取 `account-value-history`（收盘）；月份图用 `monthSeries`，标的图用 `symbolRanking`、标的表用 `symbolTable`（FEAT-070），前端不求和、不补月份、不排序。`pnl-summary` 响应没有 `period`（旧后端，会忽略 `range`）时 `getPnlSummary` 报错，不显示日期不对的数字
 - 已实现 tab（FEAT-040）：期权 / 股票列按 `closedCount === 0` 显示 `—`，否则正绿负红；合计列加粗；不相加，全部取后端的 `option` / `stock` / 合计
 - 首页 / 已实现 tab（FEAT-008）：所有金额和个数取后端值，汇总表的合计行用响应的总计，前端不相加；前端只做日期计算（月份首末日、与当前范围取交集）
 - 持仓 DTE、到期状态、平均净额、冻结等全部取后端字段显示（`expirationStatus` 决定"今天到期"/红色"已过期 N 天"），前端不做日期或金额计算
@@ -470,6 +480,7 @@ frontend/
 - 区间盈亏拆分（FEAT-066）：数据是同一响应的 `summary.breakdown`，前端不加减；字段缺失（旧后端）按 `null` 处理。展开状态放在 URL `breakdown=1`：换账户时页面会重新挂载，组件状态留不住，URL 会保留；换范围时一并带上，展开 / 收起用 `replace`，不增加历史记录。卡片整块可点，但键盘入口和 `aria-expanded` 在卡片里的"查看拆分"按钮上，它的点击冒泡到卡片；问号是并列的另一个按钮，点击（含说明浮层内的点击，React 事件会穿过 portal 冒泡）不传到卡片。两张表用外层 `overflow-x` 滚动，不用 antd `scroll.x`：它会在隐藏的测量行里重复列标题和其中的 testid。
 - 收盘走势（FEAT-064，总览 tab）：前端不算任何盈亏，后端字符串只在画图时经 `plotNumber` 转数字，卡片 / 悬停 / 表格都用原字符串格式化。日期轴用后端 `points` 的日期逐日排列，不补周末。`GAP` 的值为 `null`（不是 0），线在此断开；`ESTIMATED` 为空心点。45 天以内每天画点，更长时只画估算点和两侧都是缺口的孤立点。缺口日也能悬停：由每天都有值的净投入线 / 0 线提供日期。悬停内容用 `textContent` 构建（账户名是用户输入）。两图左右留白固定相同，日期对齐。空状态看 `firstValuedDate === null`，单点提示看 `summary.valuedCount === 1`；原因直接显示后端 `message`，全部账户时前面加 `accountName`。`['account-value-history']` 由 `refreshAfterChange`（所有写操作）和 `refreshQuotes`（立即刷新、手动值）失效
 - 账户费用（FEAT-067）：类型名称、选项、提示都取自 `components/cash/transferTypes.ts`，录入表单和修改窗口共用 `TransferTypeField`；不写"不是入金就是出金"，不认识的类型原样显示。三处汇总字段 `accountFees`（区间拆分、总览、首页）已是带符号的后端值，直接格式化，不取反、不相加；`null` 或缺失（旧后端）时不显示。全部账户只读，不显示流水上方"改成费用"的说明。testid：`{cash-transfer|transfer-edit}-type-fee`、`{cash-transfer|transfer-edit}-fee-hint`、`cash-ledger-fee-hint`、`perf-breakdown-source-row-account-fees`；只含金额的 `pnl-account-fees`、`pnl-combined-account-fees`、`dashboard-account-fees-total`、`dashboard-account-fees-month`，整行文字在 `pnl-account-fees-line`、`dashboard-account-fees`
+- 股息和利息（FEAT-068、070）：请求的 `symbol` 只由 `cashTransferValidation.symbolField` 生成：股息总是带（清空为 `null`），其它类型不带，否则后端拒绝。修改窗口必须从流水预填标的，否则保存会清掉它。带标的的名称用 `withSymbol`。各处的合计是正的后端值，`null` 或缺失（旧后端）时不显示这一行，不相加。按标的表里 `symbol` 为 `null` 是"未填标的"；`closedCount` 为 0 的行没有链接；旧后端没有 `symbolTable` 时退回 `symbolRanking`
 
 ### 展期链（FEAT-024）
 - 路由不变：`/strategies` 现在渲染 `StrategiesPage`（两个标签），`按标的` 标签内仍是原来的 `UnderlyingGroupsPage`，未改动。地址参数：`tab=rolls`（没有或其它值 = 按标的）、`status=IN_PROGRESS|ENDED`（只在展期链标签有效，没有 = 全部；不合法时在筛选下报错、不发请求）。切回按标的时两个参数都去掉。非当前标签的内容不在 DOM 中。

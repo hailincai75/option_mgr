@@ -36,7 +36,8 @@ import { apiTrade, apiTransferInShares } from '../support/trade'
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const MCP_ENTRY = path.resolve(here, '../../mcp/dist/index.js')
+// E2E_MCP_ENTRY: another build, e.g. while mcp/dist is in use
+const MCP_ENTRY = process.env.E2E_MCP_ENTRY ?? path.resolve(here, '../../mcp/dist/index.js')
 
 const PERIOD = 'get_period_pnl'
 const PNL = 'get_unrealized_pnl'
@@ -147,6 +148,8 @@ interface Period {
   realizedPnlTotal: string
   option: Part
   stock: Part
+  dividends: string
+  interest: string
 }
 interface Totals {
   marketValue: string
@@ -196,6 +199,7 @@ function period(startDate: string, endDate: string, option: string, stock: strin
   const t = part(total)
   return {
     startDate, endDate, closedCount: t.closedCount, realizedPnlTotal: t.realizedPnl, option: part(option), stock: part(stock),
+    dividends: '0.00', interest: '0.00', // FEAT-070: never null; with amounts in feat-070-dividends-by-symbol.spec.ts
   }
 }
 /** Realized numbers of account 2 in scenario S; `end` ≤ 2026-12-31 and no closing after 2026-12-03. */
@@ -256,9 +260,11 @@ async function expectSameAsRest(a: AccountPnl, end: string, starts: typeof START
     const range = `startDate=${starts[p]}&endDate=${end}`
     const what = `account ${a.accountId} ${p} ${range}`
     const summary = await restGet<Json>(`/api/pnl-summary?${range}`, a.accountId)
-    expect(a[p], what).toEqual(
-      pick(summary, ['startDate', 'endDate', 'closedCount', 'realizedPnlTotal', 'option', 'stock']),
-    )
+    expect([summary['dividends'], summary['interest']], 'scenario S has neither').toEqual([null, null])
+    expect(a[p], what).toEqual({
+      ...pick(summary, ['startDate', 'endDate', 'closedCount', 'realizedPnlTotal', 'option', 'stock']),
+      dividends: '0.00', interest: '0.00',
+    })
     const closed = await restGet<Json>(`/api/closed-trades?${range}&page=1&size=100`, a.accountId)
     expect([a[p].closedCount, a[p].realizedPnlTotal], what).toEqual([
       closed['filteredCount'], closed['filteredRealizedPnlTotal'],
@@ -676,7 +682,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
     }
   })
 
-  test('AC8: 18 tools (since FEAT-060); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
+  test('AC8: 19 tools (since FEAT-070); get_period_pnl has only the optional accountId; the description carries every point of rule 8', async () => {
     const { tools } = await mcp.client.listTools()
     // the parameters of the other 13 are checked in feat-053 / feat-055 / feat-056 / feat-058
     expect(tools.map((t) => t.name).sort()).toEqual(
@@ -684,7 +690,7 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
         'list_accounts', 'list_option_positions', 'record_option_open', 'record_option_close',
         'list_stock_positions', 'record_stock_buy', 'record_stock_sell', 'record_stock_transfer_in', REFRESH, PNL, PERIOD,
         'record_option_assignment', 'record_option_exercise', 'record_option_expiration',
-        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash',
+        'preview_stock_split', 'record_stock_split', 'record_fractional_cash', 'set_adjusted_option_cash', 'record_cash_income',
       ].sort(),
     )
     const tool = (name: string): (typeof tools)[number] => tools.find((t) => t.name === name)!
@@ -698,7 +704,8 @@ test.describe('FEAT-057 MCP get_period_pnl', () => {
       ['a: closed / expired / assigned / exercised / stock sold', /^(?=[^]*平仓)(?=[^]*作废)(?=[^]*指派)(?=[^]*行权)(?=[^]*卖出)/],
       ['a: not the positions still held', /不(含|包含|包括|计入)[^。；]{0,10}(持有|未平仓|持仓)/],
       ['a: fees included', /手续费[^。；，]{0,4}(计入|扣除)|(已|包?含|计入|扣除)[^。；，]{0,4}手续费/],
-      ['a: no dividends / interest', /不(含|包含|包括|计入)[^。；]{0,20}股息[^。；]{0,4}利息/],
+      ['a: realized without dividends / interest', /已实现盈亏不(含|包含|包括|计入)[^。；]{0,4}股息[^。；]{0,4}利息/],
+      ['a: they are separate fields, not to be added (FEAT-070)', /单独列出[^。；]{0,4}dividends[^。；]{0,4}interest[^。]{0,8}不要加进已实现/],
       ['a: no account fees, they are on the web pages (FEAT-067)', /不(含|包含|包括|计入)[^。；]{0,4}账户费用[^。；]{0,8}网页/],
       ['b: unrealized is a snapshot of now', /unrealized[^。]{0,30}快照/],
       ['b: not the change of a period', /不是[^。]{0,24}变化/],

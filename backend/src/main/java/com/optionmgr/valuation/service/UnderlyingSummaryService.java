@@ -1,6 +1,7 @@
 package com.optionmgr.valuation.service;
 
 import com.optionmgr.account.domain.AccountRows;
+import com.optionmgr.cash.service.NonTradeItemService;
 import com.optionmgr.quote.service.QuoteQueryService;
 import com.optionmgr.quote.service.QuoteViews;
 import com.optionmgr.stock.service.StockPositionService;
@@ -8,6 +9,7 @@ import com.optionmgr.trade.domain.PnlSummary;
 import com.optionmgr.trade.service.OptionPositionService;
 import com.optionmgr.trade.service.PnlSummaryService;
 import com.optionmgr.valuation.domain.UnderlyingSummary;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
  * of {@link UnrealizedValuationService} (one {@code QuoteBook}, the positions' own as-of date), and realized P&amp;L
  * is the by-symbol breakdown of {@link PnlSummaryService#summary} without dates — the same code as
  * {@code GET /api/pnl-summary} — so every number cross-checks with those endpoints by construction.
+ * FEAT-070: the dividends are those of the group's own account, also from the code behind {@code GET /api/pnl-summary}.
  */
 @Service
 public class UnderlyingSummaryService {
@@ -30,13 +33,16 @@ public class UnderlyingSummaryService {
     private final StockPositionService stocks;
     private final QuoteQueryService quotes;
     private final PnlSummaryService pnl;
+    private final NonTradeItemService nonTradeItems;
 
     public UnderlyingSummaryService(OptionPositionService options, StockPositionService stocks,
-                                    QuoteQueryService quotes, PnlSummaryService pnl) {
+                                    QuoteQueryService quotes, PnlSummaryService pnl,
+                                    NonTradeItemService nonTradeItems) {
         this.options = options;
         this.stocks = stocks;
         this.quotes = quotes;
         this.pnl = pnl;
+        this.nonTradeItems = nonTradeItems;
     }
 
     public record Result(LocalDate asOfDate, UnderlyingSummary summary) {
@@ -92,6 +98,8 @@ public class UnderlyingSummaryService {
         for (PnlSummary.SymbolGroup g : pnl.summary(accountId, null, null).bySymbol()) {
             realized.put(g.symbol(), g.breakdown());
         }
-        return UnderlyingSummary.of(optionRows, stockRows, realized::get);
+        Map<String, BigDecimal> dividends =
+                nonTradeItems.items(List.of(accountId)).dividendsBySymbol(null, null);
+        return UnderlyingSummary.of(optionRows, stockRows, realized::get, dividends::get);
     }
 }

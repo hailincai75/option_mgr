@@ -64,7 +64,7 @@ function writes(requests: RecordedRequest[]) {
 }
 
 describe("tools/list", () => {
-  it("registers exactly the 18 tools (4 split tools: splits.test.ts, 3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
+  it("registers exactly the 19 tools (cash income: cashIncome.test.ts, 4 split tools: splits.test.ts, 3 option event tools: optionEvents.test.ts, 4 stock tools: stocks.test.ts, 2 quote tools: quotes.test.ts, period P&L: periodPnl.test.ts) with descriptions saying record-only, US Eastern time, confirm first", async () => {
     const { fetch } = fakeFetch(() => json(200, []));
     const client = await connect({ apiUrl: LOCAL, fetch });
     const { tools } = await client.listTools();
@@ -76,6 +76,7 @@ describe("tools/list", () => {
         "list_option_positions",
         "list_stock_positions",
         "preview_stock_split",
+        "record_cash_income",
         "record_fractional_cash",
         "record_stock_split",
         "set_adjusted_option_cash",
