@@ -45,7 +45,7 @@ export interface RecordCloseArgs {
 // ---------------------------------------------------------------- 结果构造
 
 function jsonText(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(value);
 }
 
 export function success(data: unknown): CallToolResult {
